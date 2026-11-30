@@ -513,7 +513,7 @@ object apidocs extends ScalacvModule {
   */
 object docs extends ScalacvModule {
   def moduleDeps = Seq(core, vision, graphs, zio, examples)
-  def mvnDeps = Seq(mvn"org.scalameta::mdoc:2.9.2") ++ Deps.opencvNatives
+  def mvnDeps = Seq(mvn"org.scalameta::mdoc:2.9.3") ++ Deps.opencvNatives
 
   /** The markdown sources with mdoc snippets. */
   def mdocSources = Task.Source("mdoc")
