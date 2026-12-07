@@ -273,9 +273,9 @@ private object DrawOps:
     *
     * Each `MatOfPoint` is a native allocation the drawing call does not take ownership of, so releasing them
     * is ours to do. Scoped through [[Managed.scope]] rather than a hand-rolled `try`/`finally`: every
-    * `MatOfPoint` is registered with the scope the moment it is created, so a constructor throwing partway
-    * through the list — or a `CvException` from the draw, which is exactly when cleanup is most likely to be
-    * skipped — still releases everything already allocated, in reverse order.
+    * `MatOfPoint` is registered before `fromArray` copies coordinates (`fromArray` calls `alloc` first), so a
+    * copy failure partway through the list — or a `CvException` from the draw, which is exactly when cleanup
+    * is most likely to be skipped — still releases everything already allocated, in reverse order.
     *
     * **This does not make the call allocation-free, and it would be dishonest to claim otherwise.** The
     * generated Java binding for `polylines`, `fillPoly` and `drawContours` runs the input through
@@ -288,5 +288,8 @@ private object DrawOps:
     */
   def withPolygons[A](polygons: Seq[Seq[Point]])(f: java.util.List[MatOfPoint] => A): A =
     Managed.scope: own =>
-      val mats = polygons.map(points => own(MatOfPoint(points.map(_.toCv)*)))
+      val mats = polygons.map: points =>
+        val polygon = own(MatOfPoint())
+        polygon.fromArray(points.map(_.toCv)*)
+        polygon
       f(mats.asJava)

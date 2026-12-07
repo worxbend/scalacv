@@ -117,6 +117,44 @@ class OpenCvLoaderTest extends munit.FunSuite:
     assert(!OpenCv.bulkLoadIsSafe("macosx-arm64"), "macosx-arm64 must never bulk-load")
     assert(!OpenCv.bulkLoadIsSafe("macosx-x86_64"), "macosx-x86_64 must never bulk-load")
 
+  test("keepForLinkRetry retries only an UnsatisfiedLinkError"):
+    assert(keepForLinkRetry(new UnsatisfiedLinkError("missing")))
+    val link = new LinkageError("not a missing library")
+    val linked =
+      try
+        keepForLinkRetry(link)
+        fail("a LinkageError must not be swallowed as a link-order miss")
+      catch case error: LinkageError => error
+    assert(linked eq link)
+    val runtime = new RuntimeException("boom")
+    val escaped =
+      try
+        keepForLinkRetry(runtime)
+        fail("a runtime failure must not be swallowed as a link-order miss")
+      catch case error: RuntimeException => error
+    assert(escaped eq runtime)
+
+  test("keepForLinkRetry restores the interrupt flag and rethrows InterruptedException"):
+    val interrupted = new InterruptedException("stop")
+    try
+      val observed =
+        try
+          keepForLinkRetry(interrupted)
+          fail("interruption must not be treated as a missing library")
+        catch case error: InterruptedException => error
+      assert(observed eq interrupted)
+      assert(Thread.currentThread().isInterrupted)
+    finally Thread.interrupted(): Unit
+
+  test("keepForLinkRetry rethrows an Error instead of retrying the library"):
+    val oom = new OutOfMemoryError("bulk")
+    val observed =
+      try
+        keepForLinkRetry(oom)
+        fail("an Error must not be swallowed as a link-order miss")
+      catch case error: OutOfMemoryError => error
+    assert(observed eq oom)
+
   test("bulkLoadIsSafe fails closed on an unknown or absent platform"):
     // Wrongly declining costs a clear error message; wrongly allowing costs a JVM crash.
     assert(!OpenCv.bulkLoadIsSafe(null), "no platform string means no bulk load")
@@ -162,6 +200,47 @@ class OpenCvLoaderTest extends munit.FunSuite:
   test("withinRoot allows a null root, which cannot be judged"):
     assert(OpenCv.withinRoot(null, new File("/anything")), "no root means no containment claim")
 
+  test("withinRoot drops a path whose canonicalization fails for a non-interrupt reason"):
+    val denied = new java.io.IOException("denied")
+    assert(!Thread.currentThread().isInterrupted)
+    assert(!OpenCv.withinRoot(new File("scalacv-root"), new CanonicalFailure("libopencv_core.so", denied)))
+    assert(!Thread.currentThread().isInterrupted)
+
+  test("withinRoot rethrows an interrupt from canonicalization and restores the flag"):
+    val closed = new java.nio.channels.ClosedByInterruptException
+    val blocked = new java.io.InterruptedIOException("blocked")
+    try
+      val closedObserved =
+        try
+          OpenCv.withinRoot(new File("scalacv-root"), new CanonicalFailure("libopencv_core.so", closed))
+          fail("a closed-by-interrupt failure must not be reported as outside the root")
+        catch case error: java.nio.channels.ClosedByInterruptException => error
+      assert(closedObserved eq closed)
+      assert(Thread.currentThread().isInterrupted)
+      Thread.interrupted(): Unit
+      val blockedObserved =
+        try
+          OpenCv.withinRoot(new File("scalacv-root"), new CanonicalFailure("libopencv_core.so", blocked))
+          fail("an interrupted read must not be reported as outside the root")
+        catch case error: java.io.InterruptedIOException => error
+      assert(blockedObserved eq blocked)
+      assert(Thread.currentThread().isInterrupted)
+    finally Thread.interrupted(): Unit
+
+  test("collectLibs propagates an interrupt instead of dropping the library"):
+    val closed = new java.nio.channels.ClosedByInterruptException
+    val root = new File("scalacv-extraction-root")
+    val lib = new CanonicalFailure(new File(root, "libopencv_core.so").getPath, closed)
+    try
+      val observed =
+        try
+          OpenCv.collectLibs(root, lib)
+          fail("cancellation must not be reported as an empty payload")
+        catch case error: java.nio.channels.ClosedByInterruptException => error
+      assert(observed eq closed)
+      assert(Thread.currentThread().isInterrupted)
+    finally Thread.interrupted(): Unit
+
   test("collectLibs drops an extracted alias pointing at the system OpenCV"):
     // The shape found in a real ~/.javacpp cache on a host with OpenCV 5.x installed:
     // libopencv_highgui.so -> /usr/lib/libopencv_highgui.so.5.0.0. isNativeLib says yes to both names,
@@ -179,3 +258,17 @@ class OpenCvLoaderTest extends munit.FunSuite:
         OpenCv.collectLibs(root.toFile, root.toFile).map(_.getName).sorted,
         List(real.toFile.getName)
       )
+
+  private final class CanonicalFailure(path: String, failure: java.io.IOException) extends File(path):
+    override def getCanonicalPath: String = throw failure
+
+  private def keepForLinkRetry(thrown: Throwable): Boolean =
+    val method = OpenCv.getClass.getDeclaredMethod("keepForLinkRetry", classOf[Throwable])
+    method.setAccessible(true)
+    try
+      method.invoke(OpenCv, thrown) match
+        case flag: java.lang.Boolean => flag.booleanValue
+        case other => fail(s"keepForLinkRetry returned $other")
+    catch
+      case wrapped: java.lang.reflect.InvocationTargetException =>
+        throw Option(wrapped.getCause).getOrElse(wrapped)

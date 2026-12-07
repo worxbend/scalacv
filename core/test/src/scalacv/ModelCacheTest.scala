@@ -45,20 +45,14 @@ class ModelCacheTest extends munit.FunSuite:
     try
       require(firstChunkBytes >= 0 && firstChunkBytes < bytes.length)
       server.setExecutor(executor)
+      val serveModel =
+        if firstChunkBytes == 0 then modelAfterGate(bytes, entered, release)
+        else modelPrefixBeforeGate(bytes, firstChunkBytes, entered, release)
       server.createContext(
         "/model",
         exchange =>
           requests.incrementAndGet()
-          try
-            if firstChunkBytes > 0 then
-              exchange.sendResponseHeaders(200, bytes.length.toLong)
-              exchange.getResponseBody.write(bytes, 0, firstChunkBytes)
-              exchange.getResponseBody.flush()
-            entered.countDown()
-            if !release.await(10, TimeUnit.SECONDS) then
-              throw new java.io.IOException("test response gate timed out")
-            if firstChunkBytes == 0 then exchange.sendResponseHeaders(200, bytes.length.toLong)
-            exchange.getResponseBody.write(bytes, firstChunkBytes, bytes.length - firstChunkBytes)
+          try serveModel(exchange)
           finally exchange.close()
       )
       server.createContext(
@@ -77,6 +71,27 @@ class ModelCacheTest extends munit.FunSuite:
       server.stop(0)
       executor.shutdownNow()
       assert(executor.awaitTermination(10, TimeUnit.SECONDS))
+
+  private def modelAfterGate(bytes: Array[Byte], entered: CountDownLatch, release: CountDownLatch)(
+      exchange: HttpExchange
+  ): Unit =
+    entered.countDown()
+    if !release.await(10, TimeUnit.SECONDS) then throw new java.io.IOException("test response gate timed out")
+    exchange.sendResponseHeaders(200, bytes.length.toLong)
+    exchange.getResponseBody.write(bytes, 0, bytes.length)
+
+  private def modelPrefixBeforeGate(
+      bytes: Array[Byte],
+      firstChunkBytes: Int,
+      entered: CountDownLatch,
+      release: CountDownLatch
+  )(exchange: HttpExchange): Unit =
+    exchange.sendResponseHeaders(200, bytes.length.toLong)
+    exchange.getResponseBody.write(bytes, 0, firstChunkBytes)
+    exchange.getResponseBody.flush()
+    entered.countDown()
+    if !release.await(10, TimeUnit.SECONDS) then throw new java.io.IOException("test response gate timed out")
+    exchange.getResponseBody.write(bytes, firstChunkBytes, bytes.length - firstChunkBytes)
 
   test("simultaneous cached misses download once and all callers receive verified bytes"):
     withDirectory: dir =>

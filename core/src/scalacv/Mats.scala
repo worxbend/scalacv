@@ -1,5 +1,7 @@
 package scalacv
 
+import scala.util.control.{ControlThrowable, NonFatal}
+
 import org.opencv.core.{CvType, Mat}
 
 /** Helpers that do not belong on a Mat: the single place a destination Mat is allocated ([[Mats.produce]]),
@@ -36,7 +38,8 @@ object Mats:
     * Private, and the single place a destination Mat is created, so the ownership contract is enforced in one
     * spot rather than at every operation in this file. If the native call throws, the destination is released
     * before the exception propagates — otherwise every failed operation would leak a Mat that no caller ever
-    * saw and therefore could not free.
+    * saw and therefore could not free. A throwing release follows `Using`'s precedence, the same rule as
+    * [[Managed.use]], so the fill failure stays attached instead of being replaced.
     */
   private[scalacv] def produce(operation: String)(fill: Mat => Unit): Managed[Mat] =
     val dst = Mat()
@@ -44,9 +47,8 @@ object Mats:
       Cv.orThrow(operation)(fill(dst))
       Managed(dst)
     catch
-      case e: Throwable =>
-        dst.release()
-        throw e
+      case original: Throwable =>
+        rethrowAfterRelease(original)(dst.release())
 
   /** A single-channel greyscale version of `mat`, owned by the caller.
     *
@@ -104,7 +106,7 @@ object Mats:
     *
     * The write is guarded because it is the one step that can fail after the allocation: between a bare
     * `Mat(...)` and the caller taking ownership there is nobody to free it, so a throwing `put` would strand
-    * a native buffer no one ever saw.
+    * a native buffer no one ever saw. A throwing release is attached the same way as [[produce]].
     */
   private[scalacv] def column(values: Seq[Double]): Mat =
     require(values.nonEmpty, "a column Mat needs at least one value")
@@ -113,9 +115,32 @@ object Mats:
       m.put(0, 0, values*): Unit
       m
     catch
-      case e: Throwable =>
-        m.release()
-        throw e
+      case original: Throwable =>
+        rethrowAfterRelease(original)(m.release())
+
+  /** Ranks two failures the way `scala.util.Using` does, so a release here cannot disagree with
+    * [[Managed.use]]. A higher score wins; the loser is suppressed on the winner.
+    */
+  private def preferFailure(primary: Throwable, secondary: Throwable): Throwable =
+    def score(thrown: Throwable): Int = thrown match
+      case _: VirtualMachineError => 4
+      case _: LinkageError => 3
+      case _: InterruptedException | _: ThreadDeath => 2
+      case _: ControlThrowable => 0
+      case other if !NonFatal(other) => 1
+      case _ => -1
+    val winner = if score(secondary) > score(primary) then secondary else primary
+    val loser = if winner eq secondary then primary else secondary
+    if loser ne winner then winner.addSuppressed(loser)
+    winner
+
+  private def rethrowAfterRelease(primary: Throwable)(release: => Unit): Nothing =
+    throw try
+      release
+      primary
+    catch
+      case secondary: Throwable =>
+        preferFailure(primary, secondary)
 
   /** Shared kernel validation. OpenCV's own check lives in native code and aborts with a `CvException`
     * quoting a C++ expression; failing here names the parameter the caller actually passed.

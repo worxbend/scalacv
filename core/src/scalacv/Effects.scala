@@ -38,8 +38,20 @@ extension (self: Mat)
     */
   def pencilSketch(strength: Float = 60, detail: Float = 0.07f, shade: Float = 0.02f): Managed[Mat] =
     val both = pencilSketchBoth(strength, detail, shade)
-    both.grey.release()
-    both.colour
+    // Grey is dropped before the colour plate is returned. A throwing grey release must still free colour,
+    // or that plate is neither returned nor released.
+    def colourReleasingGrey(pair: PencilSketchPair): Managed[Mat] =
+      try
+        pair.grey.release()
+        pair.colour
+      catch
+        case original: Throwable =>
+          try pair.colour.release()
+          catch
+            case cleanup: Throwable =>
+              if cleanup ne original then original.addSuppressed(cleanup)
+          throw original
+    colourReleasingGrey(both)
 
   /** Both halves of a pencil sketch: the colour rendering **and** the greyscale one OpenCV computes on the
     * way — the colour plate and the grey plate of the same drawing. [[pencilSketch]] pays for the grey output
@@ -55,9 +67,19 @@ extension (self: Mat)
   ): PencilSketchPair =
     Mats.require8Bit3Channel("pencilSketchBoth", self)
     // Not `Mats.produce` — there are two destinations here, so the ownership contract (release everything
-    // on failure) is spelled out by hand.
+    // on failure) is spelled out by hand. Colour is allocated only once grey's release is armed: the
+    // constructor can throw, and the fill `catch` below would free grey a second time.
+    def secondPlate(first: Mat)(allocate: => Mat): Mat =
+      try allocate
+      catch
+        case original: Throwable =>
+          try first.release()
+          catch
+            case cleanup: Throwable =>
+              if cleanup ne original then original.addSuppressed(cleanup)
+          throw original
     val grey = Mat()
-    val colour = Mat()
+    val colour = secondPlate(grey)(Mat())
     try
       Cv.orThrow("pencilSketch")(Photo.pencilSketch(self, grey, colour, strength, detail, shade))
       PencilSketchPair(Managed(colour), Managed(grey))

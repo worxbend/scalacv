@@ -100,6 +100,43 @@ class FiltersTest extends munit.FunSuite:
       pair.grey.release()
       img.close()
 
+  test("a throwing colour allocation releases grey and keeps that failure"):
+    val allocation = new IllegalStateException("colour allocation")
+    val releaseFailure = new IllegalStateException("grey release")
+    val grey = new Mat:
+      override def release(): Unit =
+        super.release()
+        throw releaseFailure
+    val observed = intercept[IllegalStateException](secondPlate(grey)(throw allocation))
+    assert(observed eq allocation)
+    assertEquals(observed.getSuppressed.toSeq, Seq(releaseFailure))
+    assertEquals(grey.dataAddr(), 0L, "the grey plate must be released when colour allocation throws")
+
+  test("a throwing grey release frees the colour sketch and keeps the grey failure"):
+    val greyFailure = new IllegalStateException("grey release")
+    val colourFailure = new IllegalStateException("colour release")
+    val greyMat = new Mat()
+    val colourMat = new Mat()
+    val grey = Managed(greyMat)(using
+      _ =>
+        greyMat.release()
+        throw greyFailure
+    )
+    val colour = Managed(colourMat)(using
+      _ =>
+        colourMat.release()
+        throw colourFailure
+    )
+    try
+      val observed = intercept[IllegalStateException](colourReleasingGrey(PencilSketchPair(colour, grey)))
+      assert(observed eq greyFailure)
+      assertEquals(observed.getSuppressed.toSeq, Seq(colourFailure))
+      assertEquals(greyMat.dataAddr(), 0L)
+      assertEquals(colourMat.dataAddr(), 0L, "the colour sketch must not escape a throwing grey release")
+    finally
+      if greyMat.dataAddr() != 0L then greyMat.release()
+      if colourMat.dataAddr() != 0L then colourMat.release()
+
   test("inpaint fills a masked hole from its surroundings"):
     val holed = Image
       .blank(60, 60, Scalar(255, 255, 255))
@@ -173,3 +210,29 @@ class FiltersTest extends munit.FunSuite:
     assertEquals(Filter.grayscale.andThen(Filter.invert).name, "grayscale+invert")
     val four = Filter.grayscale.andThen(Filter.invert).andThen(Filter.warm).andThen(Filter.cool)
     assertEquals(four.name, "grayscale+…+cool")
+
+  /** Local pencil-sketch steps are JVM-private, so a throwing constructor or releaser is substituted here. */
+  private def invokeEffects(prefix: String, args: AnyRef*): AnyRef =
+    val moduleClass = Class.forName("scalacv.Effects$package$")
+    val module = java.lang.invoke.MethodHandles
+      .lookup()
+      .findStaticGetter(moduleClass, "MODULE$", moduleClass)
+      .invoke()
+    val method = moduleClass.getDeclaredMethods
+      .find(_.getName.startsWith(prefix))
+      .getOrElse(fail(s"$prefix is missing from the pencil-sketch owner"))
+    method.setAccessible(true)
+    try method.invoke(module, args*)
+    catch
+      case wrapped: java.lang.reflect.InvocationTargetException =>
+        throw Option(wrapped.getCause).getOrElse(wrapped)
+
+  private def secondPlate(first: Mat)(allocate: => Mat): Mat =
+    invokeEffects("secondPlate", first, () => allocate) match
+      case plate: Mat => plate
+      case other => fail(s"secondPlate returned $other")
+
+  private def colourReleasingGrey(pair: PencilSketchPair): Managed[Mat] =
+    invokeEffects("colourReleasingGrey", pair) match
+      case plate: Managed[?] => plate.asInstanceOf[Managed[Mat]]
+      case other => fail(s"colourReleasingGrey returned $other")

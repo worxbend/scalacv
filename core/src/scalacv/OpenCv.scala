@@ -163,9 +163,11 @@ object OpenCv:
 
   /** Loads every library in `libs`, retrying until a whole pass makes no progress.
     *
-    * Only used on Windows — [[bulkLoadIsSafe]] is the gate — where the linker error is uninformative.
-    * Failures are tolerated: link order is a DAG we do not know, so a library that fails on one pass may
-    * succeed on the next once its dependencies are in, and `highgui` failing is not fatal.
+    * Only used on Windows — [[bulkLoadIsSafe]] is the gate — where the linker error is uninformative. An
+    * [[UnsatisfiedLinkError]] is tolerated: link order is a DAG we do not know, so a library that fails on
+    * one pass may succeed on the next once its dependencies are in, and `highgui` failing is not fatal.
+    * Interruption and every other failure propagate. An interrupt restores the flag before it is rethrown, so
+    * cancellation is not reported later as a missing native library.
     */
   private def bulkLoad(libs: Iterable[File]): Unit =
     var remaining = libs.toList
@@ -176,8 +178,17 @@ object OpenCv:
         try
           Loader.loadGlobal(f.getAbsolutePath)
           false
-        catch case _: Throwable => true
+        catch case thrown: Throwable => keepForLinkRetry(thrown)
       progress = remaining.size < before
+
+  /** `true` only for a missing dependency, which a later pass may satisfy. Everything else is rethrown. */
+  private def keepForLinkRetry(thrown: Throwable): Boolean =
+    thrown match
+      case _: UnsatisfiedLinkError => true
+      case interrupted: InterruptedException =>
+        Thread.currentThread().interrupt()
+        throw interrupted
+      case other => throw other
 
   /** Pulls the missing library's name out of a linker error, on any of the three platforms.
     *
@@ -219,14 +230,21 @@ object OpenCv:
     *
     * A `null` root (an extracted entry sitting at the filesystem root) cannot be judged, so it is allowed; a
     * path that cannot be canonicalised at all is dropped, because a library the filesystem will not resolve
-    * is not one worth loading.
+    * is not one worth loading. An interrupt during canonicalisation is not that case: it is rethrown with the
+    * flag restored, so [[collectLibs]] cannot report cancellation as a missing native library.
     */
   private[scalacv] def withinRoot(root: File | Null, f: File): Boolean =
     root match
       case null => true
       case r =>
+        def restore(interrupted: java.io.IOException): Nothing =
+          Thread.currentThread().interrupt()
+          throw interrupted
         try f.getCanonicalPath.startsWith(r.getCanonicalPath + File.separator)
-        catch case _: java.io.IOException => false
+        catch
+          case interrupted: java.io.InterruptedIOException => restore(interrupted)
+          case interrupted: java.nio.channels.ClosedByInterruptException => restore(interrupted)
+          case _: java.io.IOException => false
 
   /** The library-name prefix comes from javacpp rather than being hardcoded, because Windows has none: module
     * libraries are `libopencv_core.so.413` on Linux, `libopencv_core.413.dylib` on macOS and

@@ -2,6 +2,8 @@ package scalacv
 
 import java.nio.file.Files
 
+import scala.util.control.ControlThrowable
+
 import org.opencv.core.{CvException, CvType, Mat}
 import org.opencv.objdetect.CascadeClassifier
 import org.opencv.videoio.VideoCapture
@@ -266,6 +268,73 @@ class CoreOwnershipRegressionTest extends munit.FunSuite:
     assertEquals(observed.getSuppressed.toSeq, Seq(cleanup))
     assert(handle.isReleased)
 
+  test("produce releases the destination when fill throws and keeps that failure"):
+    val primary = IllegalArgumentException("fill")
+    val held = new java.util.concurrent.atomic.AtomicReference[Mat]
+    val observed = intercept[IllegalArgumentException]:
+      Mats.produce("ownership"): mat =>
+        held.set(mat)
+        throw primary
+    val mat = Option(held.get).getOrElse(fail("fill did not run"))
+    assert(observed eq primary)
+    assertEquals(observed.getSuppressed.toSeq, Seq.empty)
+    assertEquals(mat.dataAddr(), 0L)
+
+  test("preferFailure suppresses an ordinary release failure on the fill failure"):
+    val primary = IllegalArgumentException("fill")
+    val cleanup = RuntimeException("release")
+    val observed = prefer(primary, cleanup)
+    assert(observed eq primary)
+    assertEquals(observed.getSuppressed.toSeq, Seq(cleanup))
+    val same = prefer(primary, primary)
+    assert(same eq primary)
+    assertEquals(primary.getSuppressed.toSeq, Seq(cleanup))
+
+  test("preferFailure lets a LinkageError release replace an interrupted fill"):
+    val fill = new InterruptedException("fill")
+    val link = new LinkageError("release")
+    val observed = prefer(fill, link)
+    assert(observed eq link)
+    assertEquals(link.getSuppressed.toSeq, Seq(fill))
+
+  test("preferFailure lets a virtual-machine release replace a LinkageError fill"):
+    val fill = new LinkageError("fill")
+    val release = new OutOfMemoryError("release")
+    val observed = prefer(fill, release)
+    assert(observed eq release)
+    assertEquals(release.getSuppressed.toSeq, Seq(fill))
+
+  test("preferFailure lets a control-flow release replace an ordinary fill"):
+    final class ProbeControl extends ControlThrowable
+    val fill = new RuntimeException("fill")
+    val control = new ProbeControl
+    val observed = prefer(fill, control)
+    assert(observed eq control)
+    // Suppression is disabled on ControlThrowable, so Using discards the lesser failure instead of attaching it.
+    assertEquals(control.getSuppressed.toSeq, Seq.empty)
+    assertEquals(fill.getSuppressed.toSeq, Seq.empty)
+
+  test("rethrowAfterRelease keeps the fill failure when release throws"):
+    val primary = IllegalArgumentException("fill")
+    val cleanup = RuntimeException("release")
+    val released = new java.util.concurrent.atomic.AtomicBoolean
+    val observed = intercept[IllegalArgumentException]:
+      rethrow(primary):
+        released.set(true)
+        throw cleanup
+    assert(released.get)
+    assert(observed eq primary)
+    assertEquals(observed.getSuppressed.toSeq, Seq(cleanup))
+
+  test("rethrowAfterRelease lets a fatal release replace the fill failure"):
+    val primary = IllegalArgumentException("fill")
+    val fatal = new LinkageError("release")
+    val observed =
+      try rethrow(primary)(throw fatal)
+      catch case error: LinkageError => error
+    assert(observed eq fatal)
+    assertEquals(fatal.getSuppressed.toSeq, Seq(primary))
+
   test("Scoped.using cannot turn a programmer failure into a cleanup Left"):
     val primary = IllegalArgumentException("body")
     val cleanup = CvError.NativesMissing("cleanup")
@@ -303,3 +372,22 @@ class CoreOwnershipRegressionTest extends munit.FunSuite:
     finally
       successor.foreach(_.close())
       Files.deleteIfExists(png): Unit
+
+  private def matsMethod(name: String, params: Class[?]*): java.lang.reflect.Method =
+    val method = Mats.getClass.getDeclaredMethod(name, params*)
+    method.setAccessible(true)
+    method
+
+  private def prefer(primary: Throwable, secondary: Throwable): Throwable =
+    matsMethod("preferFailure", classOf[Throwable], classOf[Throwable])
+      .invoke(Mats, primary, secondary)
+      .asInstanceOf[Throwable]
+
+  private def rethrow(primary: Throwable)(release: => Unit): Nothing =
+    try
+      matsMethod("rethrowAfterRelease", classOf[Throwable], classOf[() => Unit])
+        .invoke(Mats, primary, () => release)
+      fail("rethrowAfterRelease returned")
+    catch
+      case wrapped: java.lang.reflect.InvocationTargetException =>
+        throw Option(wrapped.getCause).getOrElse(wrapped)

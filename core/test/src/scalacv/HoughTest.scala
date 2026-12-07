@@ -28,8 +28,7 @@ class HoughTest extends munit.FunSuite:
     * recovered y is 50" ambiguous by the bar's own width.
     */
   private def edges(): Mat =
-    val canvas = Mat.zeros(Height, Width, CvType.CV_8UC1)
-    try
+    cannyEdges: canvas =>
       Imgproc.line(
         canvas,
         Point(Margin.toDouble, HorizontalY.toDouble).toCv,
@@ -44,14 +43,13 @@ class HoughTest extends munit.FunSuite:
         Scalar.White.toCv,
         1
       )
-      val out = Mat()
-      Imgproc.Canny(canvas, out, 50, 150)
-      out
-    finally canvas.release()
 
-  private def blankEdges(): Mat =
+  private def blankEdges(): Mat = cannyEdges(_ => ())
+
+  private def cannyEdges(draw: Mat => Unit): Mat =
     val canvas = Mat.zeros(Height, Width, CvType.CV_8UC1)
     try
+      draw(canvas)
       val out = Mat()
       Imgproc.Canny(canvas, out, 50, 150)
       out
