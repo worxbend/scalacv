@@ -62,10 +62,16 @@ extension (self: Mat)
       Cv.orThrow("pencilSketch")(Photo.pencilSketch(self, grey, colour, strength, detail, shade))
       PencilSketchPair(Managed(colour), Managed(grey))
     catch
-      case e: Throwable =>
-        grey.release()
-        colour.release()
-        throw e
+      case original: Throwable =>
+        try grey.release()
+        catch
+          case cleanup: Throwable =>
+            if cleanup ne original then original.addSuppressed(cleanup)
+        try colour.release()
+        catch
+          case cleanup: Throwable =>
+            if cleanup ne original then original.addSuppressed(cleanup)
+        throw original
 
   /** Detail enhancement — boosts local contrast and texture. Needs 8-bit 3-channel input. */
   def detailEnhance(strength: Float = 10, detail: Float = 0.15f): Managed[Mat] =

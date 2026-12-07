@@ -18,6 +18,7 @@ import scalacv.*
 final class OccupancyGrid private (val cols: Int, val rows: Int, val resolution: Double):
 
   import OccupancyGrid.{Clamp, LogHit, LogMiss}
+  import java.math.{BigDecimal as Decimal, MathContext}
 
   private val logOdds = Array.fill(cols * rows)(0.0)
 
@@ -59,7 +60,6 @@ final class OccupancyGrid private (val cols: Int, val rows: Int, val resolution:
       obstacleY: Double
   ): Option[(Int, Int, Int, Int, Boolean)] =
     require(Seq(fromX, fromY, obstacleX, obstacleY).forall(_.isFinite), "ray coordinates must be finite")
-    import java.math.{BigDecimal as Decimal, MathContext}
     def coordinate(value: Double, offset: Int): Decimal =
       val scaled = value / resolution
       require(scaled.isFinite, "ray exceeds finite grid coordinate range")
@@ -74,9 +74,33 @@ final class OccupancyGrid private (val cols: Int, val rows: Int, val resolution:
     val y1 = coordinate(obstacleY, rows / 2)
     val dx = x1.subtract(x0)
     val dy = y1.subtract(y0)
+    val maxX = Decimal.valueOf(cols.toLong - 1)
+    val maxY = Decimal.valueOf(rows.toLong - 1)
+    type Fraction = (Decimal, Decimal)
+    clipFractions(dx, dy, x0, y0).map: (enter, leave) =>
+      def endpoint(origin: Decimal, delta: Decimal, t: Fraction, max: Int): Int =
+        val v =
+          origin.multiply(t._2).add(delta.multiply(t._1)).divide(t._2, MathContext.DECIMAL128).doubleValue()
+        math.max(0L, math.min(max.toLong, math.round(v))).toInt
+      val ax = endpoint(x0, dx, enter, cols - 1)
+      val ay = endpoint(y0, dy, enter, rows - 1)
+      val bx = endpoint(x0, dx, leave, cols - 1)
+      val by = endpoint(y0, dy, leave, rows - 1)
+      val hitInside =
+        x1.signum() >= 0 && x1.compareTo(maxX) <= 0 && y1.signum() >= 0 && y1.compareTo(maxY) <= 0
+      (ax, ay, bx, by, hitInside)
+
+  private def clipFractions(
+      dx: Decimal,
+      dy: Decimal,
+      x0: Decimal,
+      y0: Decimal
+  ): Option[((Decimal, Decimal), (Decimal, Decimal))] =
     // Keep clipping parameters as exact fractions. Double interpolation collapses both endpoints
     // onto the same cell for very distant rays (e.g. +/-1e100); only bounded endpoints are rounded.
     type Fraction = (Decimal, Decimal)
+    val maxX = Decimal.valueOf(cols.toLong - 1)
+    val maxY = Decimal.valueOf(rows.toLong - 1)
     var enter: Fraction = (Decimal.ZERO, Decimal.ONE)
     var leave: Fraction = (Decimal.ONE, Decimal.ONE)
     def compare(a: Fraction, b: Fraction): Int = a._1.multiply(b._2).compareTo(b._1.multiply(a._2))
@@ -88,22 +112,9 @@ final class OccupancyGrid private (val cols: Int, val rows: Int, val resolution:
           if compare(t, enter) > 0 then enter = t
         else if compare(t, leave) < 0 then leave = t
         compare(enter, leave) <= 0
-    val maxX = Decimal.valueOf(cols.toLong - 1)
-    val maxY = Decimal.valueOf(rows.toLong - 1)
     if clip(dx.negate(), x0) && clip(dx, maxX.subtract(x0)) &&
       clip(dy.negate(), y0) && clip(dy, maxY.subtract(y0))
-    then
-      def endpoint(origin: Decimal, delta: Decimal, t: Fraction, max: Int): Int =
-        val v =
-          origin.multiply(t._2).add(delta.multiply(t._1)).divide(t._2, MathContext.DECIMAL128).doubleValue()
-        math.max(0L, math.min(max.toLong, math.round(v))).toInt
-      val ax = endpoint(x0, dx, enter, cols - 1)
-      val ay = endpoint(y0, dy, enter, rows - 1)
-      val bx = endpoint(x0, dx, leave, cols - 1)
-      val by = endpoint(y0, dy, leave, rows - 1)
-      val hitInside =
-        x1.signum() >= 0 && x1.compareTo(maxX) <= 0 && y1.signum() >= 0 && y1.compareTo(maxY) <= 0
-      Some((ax, ay, bx, by, hitInside))
+    then Some((enter, leave))
     else None
 
   /** Occupancy probability in `[0, 1]` at world `(x, y)` — `0.5` for an unobserved or out-of-bounds cell. */

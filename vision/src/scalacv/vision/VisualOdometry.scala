@@ -91,26 +91,36 @@ object VisualOdometry:
           if essential.empty || essential.cols != 3 || essential.rows % 3 != 0 then Seq.empty
           else
             val candidates = (0 until essential.rows by 3).flatMap: row =>
-              Managed.scope: candidateOwn =>
-                val e = candidateOwn(essential.rowRange(row, row + 3))
-                val mask = candidateOwn(robustMask.clone())
-                val rotation = candidateOwn(Mat())
-                val translation = candidateOwn(Mat())
-                val support = Calib3d.recoverPose(e, a, b, identity, rotation, translation, mask)
-                val r = Mats.readMatrix(rotation, 3, 3)
-                val t = Mats.readColumn(translation, 3)
-                val parallax = a.toArray
-                  .zip(b.toArray)
-                  .zipWithIndex
-                  .collect:
-                    case ((p, q), i) if mask.get(i, 0)(0) != 0 =>
-                      val ray = Vector(p.x, p.y, 1.0)
-                      val rotated = r.map(v => v.zip(ray).map(_ * _).sum)
-                      math.hypot(rotated(0) / rotated(2) - q.x, rotated(1) / rotated(2) - q.y)
-                // Rotation-compensated normalized displacement: 0.001 radians is a heuristic
-                // observability gate, not a confidence interval or metric translation accuracy.
-                val usable = support >= 5 && r.flatten.forall(_.isFinite) && t.forall(_.isFinite) &&
-                  parallax.nonEmpty && parallax.sorted.apply(parallax.length / 2) > 0.001
-                Option.when(usable)(CameraMotion(r, t, support))
+              recoveredMotion(essential, row, robustMask, a, b, identity)
             candidates.sortBy(-_.inliers)
       }.getOrElse(Seq.empty)
+
+  private def recoveredMotion(
+      essential: Mat,
+      row: Int,
+      robustMask: Mat,
+      fromPoints: MatOfPoint2f,
+      toPoints: MatOfPoint2f,
+      identity: Mat
+  ): Option[CameraMotion] =
+    Managed.scope: candidateOwn =>
+      val e = candidateOwn(essential.rowRange(row, row + 3))
+      val mask = candidateOwn(robustMask.clone())
+      val rotation = candidateOwn(Mat())
+      val translation = candidateOwn(Mat())
+      val support = Calib3d.recoverPose(e, fromPoints, toPoints, identity, rotation, translation, mask)
+      val r = Mats.readMatrix(rotation, 3, 3)
+      val t = Mats.readColumn(translation, 3)
+      val parallax = fromPoints.toArray
+        .zip(toPoints.toArray)
+        .zipWithIndex
+        .collect:
+          case ((p, q), i) if mask.get(i, 0)(0) != 0 =>
+            val ray = Vector(p.x, p.y, 1.0)
+            val rotated = r.map(v => v.zip(ray).map(_ * _).sum)
+            math.hypot(rotated(0) / rotated(2) - q.x, rotated(1) / rotated(2) - q.y)
+      // Rotation-compensated normalized displacement: 0.001 radians is a heuristic
+      // observability gate, not a confidence interval or metric translation accuracy.
+      val usable = support >= 5 && r.flatten.forall(_.isFinite) && t.forall(_.isFinite) &&
+        parallax.nonEmpty && parallax.sorted.apply(parallax.length / 2) > 0.001
+      Option.when(usable)(CameraMotion(r, t, support))

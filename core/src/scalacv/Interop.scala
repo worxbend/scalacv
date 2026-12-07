@@ -67,10 +67,20 @@ private[scalacv] object Interop:
         val bgr = BufferedImage(w, h, BufferedImage.TYPE_3BYTE_BGR)
         val g = bgr.getGraphics
         try g.drawImage(image, 0, 0, null)
-        finally g.dispose()
+        catch
+          case original: Throwable =>
+            try g.dispose()
+            catch
+              case cleanup: Throwable =>
+                if cleanup ne original then original.addSuppressed(cleanup)
+            throw original
+        g.dispose()
         mat.put(0, 0, bgr.getRaster.getDataBuffer.asInstanceOf[DataBufferByte].getData)
       mat
     catch
-      case e: Throwable =>
-        mat.release()
-        throw e
+      case original: Throwable =>
+        try mat.release()
+        catch
+          case cleanup: Throwable =>
+            if cleanup ne original then original.addSuppressed(cleanup)
+        throw original

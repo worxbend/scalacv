@@ -81,24 +81,27 @@ object Recorder:
       s"a recorder needs a frame size of at least one whole pixel per side, got $size"
     )
     val vw = VideoWriter()
-    // `vw` is a native object with no owner until it reaches `new Recorder`, so every exit that does not get
-    // there has to release it by hand. Failure arrives in two shapes: `vw.open` can throw at the codec
-    // boundary, which `Cv.attempt` turns into a `Left` so `flatMap` never runs its body, or it can return
-    // without throwing while leaving the writer closed. Releasing once, after the whole attempt, whenever the
-    // outcome is a `Left` covers both — the same discipline `Video.openCapture` applies to its capture.
+    // `vw` has no owner until `new Recorder`. `Cv.attempt` returns Left for an OpenCV failure but rethrows
+    // RuntimeException and Error, so a null codec or a throw from `isOpened` never becomes a Left. Those
+    // paths release here. A Left still releases below. A Right is owned only by Managed.
     val outcome =
-      Cv.attempt(s"VideoWriter.open('$path')")(vw.open(path, codec.fourcc, fps, size.toCv, color))
-        .flatMap: opened =>
-          if opened && vw.isOpened then Right(new Recorder(Managed(vw), size))
-          else
-            Left(
-              CvError.LoadFailed(
-                path,
-                s"VideoWriter could not open with codec $codec — the codec may be unavailable in this OpenCV " +
-                  "build, or the path may not be writable. Try Codec.Mjpg with an .avi extension, which " +
-                  "encodes with the built-in codecs."
+      try
+        Cv.attempt(s"VideoWriter.open('$path')")(vw.open(path, codec.fourcc, fps, size.toCv, color))
+          .flatMap: opened =>
+            if opened && vw.isOpened then Right(new Recorder(Managed(vw), size))
+            else
+              Left(
+                CvError.LoadFailed(
+                  path,
+                  s"VideoWriter could not open with codec $codec — the codec may be unavailable in this OpenCV " +
+                    "build, or the path may not be writable. Try Codec.Mjpg with an .avi extension, which " +
+                    "encodes with the built-in codecs."
+                )
               )
-            )
+      catch
+        case e: Throwable =>
+          vw.release()
+          throw e
     if outcome.isLeft then vw.release()
     outcome
 

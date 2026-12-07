@@ -61,7 +61,7 @@ final case class Contour(points: Seq[Point]):
     if isEmpty then 0.0
     else
       // arcLength takes MatOfPoint2f specifically, not the MatOfPoint the other two accept.
-      Managed(MatOfPoint2f(cvPoints*))
+      Managed(fillNative(MatOfPoint2f())(m => m.fromArray(cvPoints*)))
         .use(m => Cv.orThrow("arcLength")(Imgproc.arcLength(m, true)))
 
   /** The centroid (centre of mass) from image moments, or `None` where it is undefined: an empty contour, or
@@ -97,7 +97,7 @@ final case class Contour(points: Seq[Point]):
     require(epsilon >= 0, s"approx epsilon cannot be negative, got $epsilon")
     if isEmpty then this
     else
-      Managed(MatOfPoint2f(cvPoints*)).use: src =>
+      Managed(fillNative(MatOfPoint2f())(m => m.fromArray(cvPoints*))).use: src =>
         Managed(MatOfPoint2f()).use: dst =>
           Cv.orThrow("approxPolyDP")(Imgproc.approxPolyDP(src, dst, epsilon, closed))
           Contour(dst.toArray.toIndexedSeq.map(Point.from))
@@ -111,7 +111,22 @@ final case class Contour(points: Seq[Point]):
 
   /** Materialises the points as a native `MatOfPoint` for the duration of `f`, then frees it. */
   private def withPointMat[A](f: MatOfPoint => A): A =
-    Managed(MatOfPoint(cvPoints*)).use(f)
+    Managed(fillNative(MatOfPoint())(m => m.fromArray(cvPoints*))).use(f)
+
+  /** Empty-allocates, then copies. The varargs constructors call `create` before the copy, so a throw after
+    * that never reaches `Managed`.
+    */
+  private def fillNative[M <: Mat](empty: M)(fill: M => Unit): M =
+    try
+      fill(empty)
+      empty
+    catch
+      case original: Throwable =>
+        try empty.release()
+        catch
+          case cleanup: Throwable =>
+            if cleanup ne original then original.addSuppressed(cleanup)
+        throw original
 
 object Contour:
 
@@ -163,13 +178,29 @@ extension (mat: Mat)
     // MatOfPoint OpenCV managed to fill in before a failure — there is no single value for a scope to own.
     Managed.use(Mat()): hierarchy =>
       val found = java.util.ArrayList[MatOfPoint]()
+      var original: Option[Throwable] = None
       try
         Cv.orThrow("findContours")(
           Imgproc.findContours(mat, found, hierarchy, retrieval.cvValue, approximation.cvValue)
         )
         found.asScala.iterator.map(Contour.from).toIndexedSeq
+      catch
+        case thrown: Throwable =>
+          original = Some(thrown)
+          throw thrown
       finally
         // In the finally block, not after the map: if findContours or the copy throws, OpenCV has
         // still allocated whatever it managed to fill in, and that is precisely when a leak goes
-        // unnoticed.
-        found.asScala.foreach(_.release())
+        // unnoticed. One release failure must not skip the contours still in the list.
+        val failure = found.asScala.foldLeft(original): (primary, contour) =>
+          try
+            contour.release()
+            primary
+          catch
+            case cleanup: Throwable =>
+              primary match
+                case Some(caught) =>
+                  if cleanup ne caught then caught.addSuppressed(cleanup)
+                  Some(caught)
+                case None => Some(cleanup)
+        if original.isEmpty then failure.foreach(cleanup => throw cleanup)
