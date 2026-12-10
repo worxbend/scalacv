@@ -1,5 +1,7 @@
 package scalacv.vision
 
+import java.util.concurrent.atomic.AtomicInteger
+
 import scala.collection.mutable
 
 import scalacv.*
@@ -47,6 +49,11 @@ final class ObjectTracker private (
   )
 
   private val tracks = mutable.ArrayBuffer.empty[Trk]
+  private val gate = new Object
+  // An update that passed the closed check. close waits until that call has left predict and
+  // correct (and the rest of the update) before freeing filters, and does not hold this lock
+  // across those native calls.
+  private val updatesInFilters = new AtomicInteger
   private var nextId = 0
   private var total = 0
   // No Managed handle wraps this class (unlike Tracker and Kalman, whose handle.get throws after release),
@@ -63,23 +70,29 @@ final class ObjectTracker private (
     * Throws `IllegalStateException` if this tracker has been closed.
     */
   def update(detections: Seq[Rect]): Seq[ObjectTrack] =
-    if closed then
-      throw IllegalStateException(
-        "this ObjectTracker has already been closed — updating it now would spawn tracks and allocate " +
-          "native KalmanFilters on a dead object (a native leak). Create a fresh tracker instead."
-      )
-    predictTracks()
+    gate.synchronized:
+      if closed then
+        throw IllegalStateException(
+          "this ObjectTracker has already been closed — updating it now would spawn tracks and allocate " +
+            "native KalmanFilters on a dead object (a native leak). Create a fresh tracker instead."
+        )
+      updatesInFilters.incrementAndGet(): Unit
+    try
+      predictTracks()
 
-    val matched = greedyMatch(detections)
-    val matchedDets = matched.values.toSet
+      val matched = greedyMatch(detections)
+      val matchedDets = matched.values.toSet
 
-    correctMatches(matched, detections)
+      correctMatches(matched, detections)
 
-    spawnUnmatched(detections, matchedDets)
+      spawnUnmatched(detections, matchedDets)
 
-    retireStaleTracks()
+      retireStaleTracks()
 
-    confirmedTracks
+      confirmedTracks
+    finally
+      gate.synchronized:
+        if updatesInFilters.decrementAndGet() == 0 then gate.notifyAll()
 
   private def predictTracks(): Unit =
     tracks.foreach: t =>
@@ -142,9 +155,21 @@ final class ObjectTracker private (
     * is nothing left to free.
     */
   def close(): Unit =
-    tracks.foreach(_.kalman.close())
-    tracks.clear()
-    closed = true
+    // Publish closed and detach the buffer before any kalman.close(). The wait observes updates that
+    // already entered predict or correct; those native calls do not run under this lock.
+    val detached =
+      try
+        gate.synchronized:
+          closed = true
+          while updatesInFilters.get() > 0 do gate.wait()
+          val retiring = tracks.toList
+          tracks.clear()
+          retiring
+      catch
+        case interrupted: InterruptedException =>
+          Thread.currentThread().interrupt()
+          throw interrupted
+    detached.foreach(_.kalman.close())
 
 object ObjectTracker:
 

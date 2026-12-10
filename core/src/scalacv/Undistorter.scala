@@ -44,16 +44,14 @@ final class Undistorter private (
     val width = src.cols()
     val height = src.rows()
     dst.create(height, width, src.`type`())
-    val stripeHeight = Undistorter.stripeHeight(width, height)
-    var y = 0
-    while y < height do
-      val end = math.min(y + stripeHeight, height)
-      Managed.scope: own =>
-        val first = own(coordinates.submat(y, end, 0, width))
-        val second = own(fractions.submat(y, end, 0, width))
-        val output = own(dst.submat(y, end, 0, width))
-        Imgproc.remap(src, output, first, second, Imgproc.INTER_LINEAR, Core.BORDER_CONSTANT)
-      y = end
+    Undistorter
+      .stripes(width, height)
+      .foreach: (y, end) =>
+        Managed.scope: own =>
+          val first = own(coordinates.submat(y, end, 0, width))
+          val second = own(fractions.submat(y, end, 0, width))
+          val output = own(dst.submat(y, end, 0, width))
+          Imgproc.remap(src, output, first, second, Imgproc.INTER_LINEAR, Core.BORDER_CONSTANT)
 
   /** Releases both map buffers. Idempotent; previously returned images remain valid. */
   override def close(): Unit = Using.resources(map1, map2)((_, _) => ())
@@ -99,6 +97,16 @@ object Undistorter:
 
   private def stripeHeight(width: Int, height: Int): Int = math.min(math.max(1, 4096 / width), height)
 
+  // One cursor for map init and float remap. Those calls must keep the same row spans or a map
+  // coordinate can round onto a different interpolation bin than the remap that consumes it.
+  private def stripes(width: Int, height: Int): Iterator[(Int, Int)] =
+    val band = stripeHeight(width, height)
+    Iterator.unfold(0): y =>
+      if y < height then
+        val end = math.min(y + band, height)
+        Some(((y, end), end))
+      else None
+
   private def fillMaps(
       intrinsics: Intrinsics,
       size: Size,
@@ -118,10 +126,7 @@ object Undistorter:
       // OpenCV 4.14 undistort computes maps in ~4096-pixel stripes, shifting cy for each stripe.
       // Preserve that floating-point evaluation order: a single full-height init can round a map
       // coordinate differently at interpolation-bin boundaries. These map views are preparation-only.
-      val stripeHeight = Undistorter.stripeHeight(width, height)
-      var y = 0
-      while y < height do
-        val end = math.min(y + stripeHeight, height)
+      stripes(width, height).foreach: (y, end) =>
         Managed.scope: stripe =>
           val first = observe(stripe(map1.submat(y, end, 0, width)))
           val second = observe(stripe(map2.submat(y, end, 0, width)))
@@ -136,4 +141,3 @@ object Undistorter:
             first,
             second
           )
-        y = end

@@ -131,6 +131,24 @@ class PoseTest extends munit.FunSuite:
         assertEqualsDouble(viaSize.yaw, viaApprox.yaw, 1e-9)
         assertEqualsDouble(viaSize.pitch, viaApprox.pitch, 1e-9)
         assertEqualsDouble(viaSize.roll, viaApprox.roll, 1e-9)
+        val frontal = Face(
+          box = Rect((cx - 40).toInt, (cy - 40).toInt, 80, 90),
+          landmarks = Seq(
+            Point(cx - 30, cy - 20),
+            Point(cx + 30, cy - 20),
+            Point(cx, cy),
+            Point(cx - 20, cy + 25),
+            Point(cx + 20, cy + 25)
+          ),
+          score = 0.99f
+        )
+        HeadPose.estimate(frontal, size) match
+          case Some(front) =>
+            assert(
+              math.abs(viaSize.yaw - front.yaw) > 20,
+              s"turned yaw ${viaSize.yaw} should differ from frontal yaw ${front.yaw} by more than 20 degrees"
+            )
+          case None => fail("solvePnP should converge on the frontal face too")
       case other => fail(s"both estimates should converge on a valid face, got $other")
 
   test("a pose cannot be built with fewer keypoints than its topology names"):
@@ -143,10 +161,18 @@ class PoseTest extends munit.FunSuite:
       Pose(Seq.tabulate(4)(i => Keypoint(s"k$i", Point(0, 0), 0.9f)), topo)
     assert(tooMany.getMessage.contains("one keypoint per topology entry"), tooMany.getMessage)
 
-  test("drawSkeleton renders a pose without error"):
+  test("drawSkeleton paints the bone and leaves the rest of the canvas alone"):
     val pose = Pose(
       Seq(Keypoint("a", Point(10, 10), 0.9f), Keypoint("b", Point(40, 40), 0.9f)),
       PoseTopology(Seq("a", "b"), Seq((0, 1)))
     )
-    val out = Image.blank(80, 80).drawSkeleton(pose).bytes(".png")
-    assert(out.isRight, s"expected an encoded skeleton, got $out")
+    val blank = Image.blank(80, 80)
+    val boneBefore = blank.mat.get(25, 25)
+    val offBefore = blank.mat.get(5, 70)
+    val drawn = blank.drawSkeleton(pose)
+    try
+      val boneAfter = drawn.mat.get(25, 25)
+      val offAfter = drawn.mat.get(5, 70)
+      assert(!boneBefore.sameElements(boneAfter), s"bone pixel (25, 25) stayed ${boneBefore.mkString(",")}")
+      assert(offBefore.sameElements(offAfter), s"off-skeleton pixel changed to ${offAfter.mkString(",")}")
+    finally drawn.close()

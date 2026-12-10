@@ -1871,7 +1871,7 @@ object scalacv.Undistorter
   implements java.io.Serializable
   def prepare(scalacv.Intrinsics, scalacv.Size): scalacv.Undistorter
   def prepareObserved(scalacv.Intrinsics, scalacv.Size, scala.Function1<org.opencv.core.Mat, scala.runtime.BoxedUnit>): scalacv.Undistorter
-  def scalacv$Undistorter$$$stripeHeight(int, int): int
+  def scalacv$Undistorter$$$stripes(int, int): scala.collection.Iterator<scala.Tuple2<java.lang.Object, java.lang.Object>>
 object scalacv.Video
   extends java.lang.Object
   implements java.io.Serializable

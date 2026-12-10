@@ -83,13 +83,48 @@ class ArTest extends munit.FunSuite:
     assert(corners.drop(4).forall(_.z > 0.0), "the top rises toward the camera")
 
   test("drawMarkerAxes and drawMarkerCube annotate without changing the frame size"):
-    val intr = Intrinsics.approx(markerScene().size)
-    val axed = markerScene().drawMarkerAxes(intr, markerLength = 0.1)
-    try assertEquals((axed.width, axed.height), (320, 320))
-    finally axed.close()
-    val cubed = markerScene().drawMarkerCube(intr, markerLength = 0.1)
-    try assertEquals((cubed.width, cubed.height), (320, 320))
-    finally cubed.close()
+    // The generated marker is one channel. Red and green live in later channels, so on that image
+    // both overlays write a zero and a pixel compare cannot see them. Promote the scene to BGR first.
+    val intr = Intrinsics.approx(Size(320, 320))
+    val axesScene = markerScene().convert(ColorConversion.GrayToBgr)
+    val axesBefore = axesScene.copy
+    try
+      val axed = axesScene.drawMarkerAxes(intr, markerLength = 0.1)
+      try
+        assertEquals((axed.width, axed.height), (320, 320))
+        val marker = axesBefore.arucoMarkers().head
+        val pose = Ar.estimatePose(marker, markerLength = 0.1, intr) match
+          case Some(solved) => solved
+          case None => fail("the axis scene should solve a pose")
+        val axis = Ar.project(Seq(Point3(0, 0, 0), Point3(0.05, 0, 0)), pose, intr)
+        assertSegmentPainted(axesBefore, axed, axis(0), axis(1), "axis")
+      finally axed.close()
+    finally axesBefore.close()
+    val cubeScene = markerScene().convert(ColorConversion.GrayToBgr)
+    val cubeBefore = cubeScene.copy
+    try
+      val cubed = cubeScene.drawMarkerCube(intr, markerLength = 0.1)
+      try
+        assertEquals((cubed.width, cubed.height), (320, 320))
+        val marker = cubeBefore.arucoMarkers().head
+        val pose = Ar.estimatePose(marker, markerLength = 0.1, intr) match
+          case Some(solved) => solved
+          case None => fail("the cube scene should solve a pose")
+        val corners = Ar.project(Ar.cubeCorners(0.1), pose, intr)
+        assertSegmentPainted(cubeBefore, cubed, corners(0), corners(4), "cube edge")
+      finally cubed.close()
+    finally cubeBefore.close()
+
+  /** True when `draw` changed at least one pixel of the projected segment. A no-op draw fails this. */
+  private def assertSegmentPainted(before: Image, after: Image, from: Point, to: Point, what: String): Unit =
+    val steps = math.max(1, math.hypot(to.x - from.x, to.y - from.y).round.toInt)
+    val changed = (0 to steps).exists: step =>
+      val t = step.toDouble / steps
+      val col = math.round(from.x + (to.x - from.x) * t).toInt
+      val row = math.round(from.y + (to.y - from.y) * t).toInt
+      row >= 0 && row < before.height && col >= 0 && col < before.width &&
+      !before.mat.get(row, col).sameElements(after.mat.get(row, col))
+    assert(changed, s"$what did not change any pixel on its projected segment")
 
   test("estimatePose rejects a marker without four corners"):
     intercept[IllegalArgumentException](

@@ -131,31 +131,32 @@ final class Camera private (private val handle: Managed[VideoCapture], sourceLab
   ): Either[CvError, Long] =
     val source = info
     val outFps = if fps > 0 then fps else if source.fps > 0 then source.fps else 30.0
+    var recorder: Option[Recorder] = None
+    var written = 0L
     // The recorder waits for a real frame rather than taking its geometry from `info`. Every field of `info`
     // is a CAP_PROP_* query, and a camera that has not delivered a frame yet answers 0x0 — which would hit
     // Recorder.open's positive-size precondition and throw an IllegalArgumentException out of a method that
     // promises a Left for a recorder that cannot open. A decoded frame cannot misreport its own size. fps has
     // no equivalent source of truth, so it keeps the advisory-with-fallback treatment above.
-    var recorder: Option[Recorder] = None
-    var written = 0L
+    def writeFrame(processed: Image): Unit =
+      val rec = recorder.getOrElse:
+        val opened = Recorder.open(path, processed.size, outFps, codec).fold(throw _, identity)
+        recorder = Some(opened)
+        opened
+      // A source that renegotiates its resolution mid-stream (adaptive RTSP, an MSMF format change) is
+      // not the transform's mistake, so it is reported rather than left to Recorder.write's `require`,
+      // whose IllegalArgumentException would escape this method's Either entirely.
+      if processed.size != rec.size then
+        throw CvError.EncodeFailed(
+          path,
+          s"the frame size changed mid-stream: the recorder was opened at ${rec.size}, then a frame " +
+            s"arrived at ${processed.size}"
+        )
+      rec.write(processed).fold(e => throw e, _ => written += 1)
     try
       foreach(attemptsPerFrame): frame =>
         val processed = transform(frame)
-        try
-          val rec = recorder.getOrElse:
-            val opened = Recorder.open(path, processed.size, outFps, codec).fold(throw _, identity)
-            recorder = Some(opened)
-            opened
-          // A source that renegotiates its resolution mid-stream (adaptive RTSP, an MSMF format change) is
-          // not the transform's mistake, so it is reported rather than left to Recorder.write's `require`,
-          // whose IllegalArgumentException would escape this method's Either entirely.
-          if processed.size != rec.size then
-            throw CvError.EncodeFailed(
-              path,
-              s"the frame size changed mid-stream: the recorder was opened at ${rec.size}, then a frame " +
-                s"arrived at ${processed.size}"
-            )
-          rec.write(processed).fold(e => throw e, _ => written += 1)
+        try writeFrame(processed)
         finally processed.close()
       Right(written)
     catch case e: CvError => Left(e)
