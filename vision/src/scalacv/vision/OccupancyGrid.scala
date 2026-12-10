@@ -20,6 +20,13 @@ final class OccupancyGrid private (val cols: Int, val rows: Int, val resolution:
   import OccupancyGrid.{Clamp, LogHit, LogMiss}
   import java.math.{BigDecimal as Decimal, MathContext}
 
+  /** A clipping parameter kept as an exact `numerator / denominator` fraction. */
+  private type Fraction = (Decimal, Decimal)
+
+  /** The largest cell index on each axis, exact, for clipping rays against the grid. */
+  private val maxX = Decimal.valueOf(cols.toLong - 1)
+  private val maxY = Decimal.valueOf(rows.toLong - 1)
+
   private val logOdds = Array.fill(cols * rows)(0.0)
 
   /** The `(column, row)` cell containing world point `(x, y)`, rounded to nearest (ties toward +infinity).
@@ -74,9 +81,6 @@ final class OccupancyGrid private (val cols: Int, val rows: Int, val resolution:
     val y1 = coordinate(obstacleY, rows / 2)
     val dx = x1.subtract(x0)
     val dy = y1.subtract(y0)
-    val maxX = Decimal.valueOf(cols.toLong - 1)
-    val maxY = Decimal.valueOf(rows.toLong - 1)
-    type Fraction = (Decimal, Decimal)
     clipFractions(dx, dy, x0, y0).map: (enter, leave) =>
       def endpoint(origin: Decimal, delta: Decimal, t: Fraction, max: Int): Int =
         val v =
@@ -95,12 +99,9 @@ final class OccupancyGrid private (val cols: Int, val rows: Int, val resolution:
       dy: Decimal,
       x0: Decimal,
       y0: Decimal
-  ): Option[((Decimal, Decimal), (Decimal, Decimal))] =
+  ): Option[(Fraction, Fraction)] =
     // Keep clipping parameters as exact fractions. Double interpolation collapses both endpoints
     // onto the same cell for very distant rays (e.g. +/-1e100); only bounded endpoints are rounded.
-    type Fraction = (Decimal, Decimal)
-    val maxX = Decimal.valueOf(cols.toLong - 1)
-    val maxY = Decimal.valueOf(rows.toLong - 1)
     var enter: Fraction = (Decimal.ZERO, Decimal.ONE)
     var leave: Fraction = (Decimal.ONE, Decimal.ONE)
     def compare(a: Fraction, b: Fraction): Int = a._1.multiply(b._2).compareTo(b._1.multiply(a._2))
@@ -141,13 +142,9 @@ final class OccupancyGrid private (val cols: Int, val rows: Int, val resolution:
     // `CvError.NativeCall` naming this method, not a raw CvException.
     val mat = Cv.orThrow("OccupancyGrid.toImage")(Mat(rows, cols, CvType.CV_8UC1))
     val handle = Managed(mat)
-    try
+    Cleanup.releasingOnFailure(handle.release()):
       mat.put(0, 0, bytes): Unit
       Image.wrap(handle)
-    catch
-      case e: Throwable =>
-        handle.release()
-        throw e
 
   private def sigmoid(l: Double): Double = 1.0 - 1.0 / (1.0 + math.exp(l))
 

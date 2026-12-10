@@ -99,12 +99,13 @@ class PropertyTest extends munit.ScalaCheckSuite:
         src.close()
         back.close()
 
-  property("resize up then back down preserves the original dimensions"):
+  property("resize up doubles the dimensions, and back down restores them"):
     forAll(genDims, genChannels, Gen.choose(0, 1_000_000)): (dims, ch, seed) =>
       val (w, h) = dims
-      val src = build(w, h, ch, seed)
-      val out = src.resize(w * 2, h * 2).resize(w, h)
-      try out.width == w && out.height == h
+      val up = build(w, h, ch, seed).resize(w * 2, h * 2)
+      val upDims = (up.width, up.height)
+      val out = up.resize(w, h)
+      try upDims == (w * 2, h * 2) && out.width == w && out.height == h
       finally out.close()
 
   property("canny always yields a single-channel 8-bit image"):
@@ -226,9 +227,9 @@ class PropertyTest extends munit.ScalaCheckSuite:
   property("every chart's bounds lie inside its width×height box for any data"):
     forAll(Gen.nonEmptyListOf(Gen.choose(-100.0, 100.0)), Gen.choose(10, 200), Gen.choose(10, 200)):
       (values, w, h) =>
-        // Bars only fit while gap·(n+1) + n·barWidth ≤ width, i.e. n ≤ (width − gap) / (gap + 1) with
-        // the default gap of 4; past that Chart.bars runs off the right edge, so the series is bounded.
-        val bounded = values.take(math.max(1, (w - 4) / 5))
+        // Chart.bars shrinks its gaps to fit but rejects more bars than horizontal pixels, so the series is
+        // capped at one bar per pixel of width.
+        val bounded = values.take(w)
         inside(Chart.line(values, w, h), w, h)
         && inside(Chart.area(values, w, h), w, h)
         && inside(Chart.scatter(values.zipWithIndex.map((v, i) => (i.toDouble, v)), w, h, radius = 3), w, h)

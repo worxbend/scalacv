@@ -48,15 +48,12 @@ object Features:
         Managed(ORB.create(maxFeatures)).use: orb =>
           Managed.use(MatOfKeyPoint()): keypoints =>
             val descriptors = Mat() // transferred to the returned Descriptors, so not released here
-            try
+            // Until that transfer nobody else owns it, so a failure frees it here.
+            Cleanup.releasingOnFailure(descriptors.release()):
               Managed.use(Mat()): noMask =>
                 Cv.orThrow("ORB.detectAndCompute")(orb.detectAndCompute(gray, noMask, keypoints, descriptors))
               val points = keypoints.toArray.map(kp => Point.from(kp.pt)).toSeq
               new Descriptors(points, Managed(descriptors))
-            catch
-              case e: Throwable =>
-                descriptors.release() // no ownership transfer happened, so free it
-                throw e
 
   /** Matches two descriptor sets with a brute-force Hamming matcher and cross-check (each match is mutually
     * best), keeps those within `maxDistance`, and returns them best (smallest distance) first.
@@ -72,13 +69,7 @@ object Features:
     * constructing the immutable [[FeatureMatch]] results. Both descriptor sets are borrowed, not consumed.
     */
   def countMatches(a: Descriptors, b: Descriptors, maxDistance: Float = 64f): Int =
-    withMatches(a, b): matches =>
-      var count = 0
-      var i = 0
-      while i < matches.length do
-        if matches(i).distance <= maxDistance then count += 1
-        i += 1
-      count
+    withMatches(a, b)(_.count(_.distance <= maxDistance))
 
   private def withMatches[A](a: Descriptors, b: Descriptors)(f: Array[DMatch] => A): A =
     if a.isEmpty || b.isEmpty then f(Array.empty[DMatch])

@@ -1,0 +1,23 @@
+package scalacv.vision
+
+import org.opencv.core.Mat
+
+import scalacv.*
+
+/** The binary change mask both frame comparisons share: a greyscale difference thresholded to 0/255, then
+  * dilated so the fragments of one moving object merge into a single blob. [[Screen.diff]] and
+  * [[MotionDetector.frameDifference]] both use it, so the two cannot drift apart on what counts as a change.
+  */
+private[vision] object ChangeMask:
+
+  /** Dilation radius, in pixels, that merges nearby changed fragments into one blob. */
+  val MergeRadius: Int = 2
+
+  /** Builds the change mask of `greyDiff` (borrowed) and lends it to `f`. Both intermediate Mats are released
+    * when `f` returns or throws, the merged mask first.
+    */
+  def use[A](greyDiff: Mat, threshold: Int)(f: Mat => A): A =
+    greyDiff
+      .threshold(threshold.toDouble, 255)
+      .image
+      .use(mask => mask.dilate(radius = MergeRadius).use(f))

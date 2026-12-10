@@ -19,6 +19,9 @@ final class Recorder private (private val handle: Managed[VideoWriter], val size
   /** Appends `image` as the next frame. The image is **borrowed**, not consumed. `Left` if OpenCV rejects the
     * write; throws [[IllegalArgumentException]] if the frame size does not match the recorder's, or if the
     * frame is not 8-bit.
+    *
+    * @throws IllegalArgumentException
+    *   if the frame size does not match [[size]], or if the frame is not 8-bit (`CV_8U` depth).
     */
   def write(image: Image): Either[CvError, Unit] = write(image.mat)
 
@@ -26,6 +29,9 @@ final class Recorder private (private val handle: Managed[VideoWriter], val size
     * `Video.frames` can be recorded without the per-frame clone an [[Image]] would require. The Mat is
     * **borrowed**, not consumed. `Left` if OpenCV rejects the write; throws [[IllegalArgumentException]] if
     * the frame size does not match the recorder's, or if the frame is not 8-bit.
+    *
+    * @throws IllegalArgumentException
+    *   if the frame size does not match [[size]], or if the frame is not 8-bit (`CV_8U` depth).
     */
   def write(frame: Mat): Either[CvError, Unit] =
     require(
@@ -66,6 +72,8 @@ object Recorder:
     * @return
     *   `Left` if the writer cannot open — most often an unavailable codec for this build, or an unwritable
     *   path. OpenCV reports that by leaving `isOpened` false rather than throwing.
+    * @throws IllegalArgumentException
+    *   if `fps` is not positive and finite, or if `size` truncates to less than one whole pixel per side.
     */
   def open(
       path: String,
@@ -85,7 +93,7 @@ object Recorder:
     // RuntimeException and Error, so a null codec or a throw from `isOpened` never becomes a Left. Those
     // paths release here. A Left still releases below. A Right is owned only by Managed.
     val outcome =
-      try
+      Cleanup.releasingOnFailure(vw.release()):
         Cv.attempt(s"VideoWriter.open('$path')")(vw.open(path, codec.fourcc, fps, size.toCv, color))
           .flatMap: opened =>
             if opened && vw.isOpened then Right(new Recorder(Managed(vw), size))
@@ -98,10 +106,6 @@ object Recorder:
                     "encodes with the built-in codecs."
                 )
               )
-      catch
-        case e: Throwable =>
-          vw.release()
-          throw e
     if outcome.isLeft then vw.release()
     outcome
 
@@ -111,6 +115,9 @@ object Recorder:
     * The whole `use` body runs inside [[Cv.attempt]], as in [[Image.reading]]: a [[CvError.NativeCall]]
     * thrown by an operation inside the block comes back as a `Left` rather than escaping past the `Either`.
     * Programmer errors (`IllegalArgumentException`, use-after-close) still throw.
+    *
+    * @throws IllegalArgumentException
+    *   if `fps` is not positive and finite, or if `size` truncates to less than one whole pixel per side.
     */
   def using[A](
       path: String,

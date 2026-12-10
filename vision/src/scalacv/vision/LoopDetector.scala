@@ -50,11 +50,7 @@ final class LoopDetector private (
 
   private def store(current: Descriptors): Int =
     val id = nextId
-    try keyframes.append((id, current))
-    catch
-      case e: Throwable =>
-        current.close()
-        throw e
+    Cleanup.releasingOnFailure(current.close())(keyframes.append((id, current))): Unit
     nextId += 1
     while keyframes.size > maxKeyframes do keyframes.removeHead()._2.close()
     id
@@ -68,28 +64,19 @@ final class LoopDetector private (
   private def score(current: Descriptors): Option[LoopClosure] =
     if current.isEmpty then None
     else
-      var bestIndex = -1
-      var bestMatches = 0
+      // maxByOption keeps the earliest keyframe on a tie; minMatches > 0, so a zero-match best never passes.
       keyframes.iterator
         .takeWhile(_._1 < nextId - recentExclusion)
-        .foreach: (id, kf) =>
-          val count = Features.countMatches(current, kf)
-          if count > bestMatches then
-            bestMatches = count
-            bestIndex = id
-      Option.when(bestMatches >= minMatches)(
-        LoopClosure(bestIndex, bestMatches, bestMatches.toDouble / math.max(1, current.size))
-      )
+        .map((id, kf) => (id, Features.countMatches(current, kf)))
+        .maxByOption(_._2)
+        .filter(_._2 >= minMatches)
+        .map((id, matches) => LoopClosure(id, matches, matches.toDouble / math.max(1, current.size)))
 
   /** Detects then records a keyframe, extracting its owned descriptors only once. */
   def process(image: Image): Option[LoopClosure] =
     checkId()
     val current = Features.detect(image, maxFeatures)
-    val loop = try score(current)
-    catch
-      case e: Throwable =>
-        current.close()
-        throw e
+    val loop = Cleanup.releasingOnFailure(current.close())(score(current))
     store(current): Unit
     loop
 

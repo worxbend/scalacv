@@ -218,6 +218,7 @@ class FaceDetectTest extends munit.FunSuite:
         assertEquals(FaceDetect.detect(det, blank), Seq.empty)
       // Noise too, so "no faces" is not merely "no gradients anywhere".
       Managed.use(Mat(320, 320, CvType.CV_8UC3)): noise =>
+        Core.setRNGSeed(1234) // a fixed seed, so a failure reproduces on the same noise
         Core.randu(noise, 0, 255)
         assertEquals(FaceDetect.detect(det, noise), Seq.empty)
     }

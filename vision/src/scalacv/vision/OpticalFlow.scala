@@ -2,6 +2,7 @@ package scalacv.vision
 
 import org.opencv.core.{MatOfByte, MatOfFloat, MatOfPoint, MatOfPoint2f}
 import org.opencv.imgproc.Imgproc
+import org.opencv.video.Video as CvVideo
 
 import scalacv.*
 
@@ -58,7 +59,7 @@ object OpticalFlow:
         // needs somewhere to write it.
         val err = own(MatOfFloat())
         Cv.orThrow("calcOpticalFlowPyrLK")(
-          org.opencv.video.Video.calcOpticalFlowPyrLK(prevGray, currentGray, prevPts, nextPts, status, err)
+          CvVideo.calcOpticalFlowPyrLK(prevGray, currentGray, prevPts, nextPts, status, err)
         )
         val next = nextPts.toArray
         val kept = status.toArray

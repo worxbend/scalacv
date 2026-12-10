@@ -13,6 +13,7 @@ import com.goyeau.mill.scalafix.ScalafixModule
 object Deps {
   val opencv = "4.14.0-1.5.14"
   val openblas = "0.3.34-1.5.14"
+  val zio = "2.1.26"
 
   /** The Scala version every module compiles with. Read by `ScalacvModule.scalaVersion` and baked into the
     * generated `scalacv.BuildValues` so `Build.scalaVersion` cannot drift from it.
@@ -27,16 +28,6 @@ object Deps {
     * that is actually on the classpath.
     */
   val opencvRelease = opencv.takeWhile(_ != '-')
-
-  /** Options for test sources: deliberately looser than main. The leak-catchers
-    * (`-Wvalue-discard`/`-Wnonunit-statement`), `-Werror` and the rest of `-Wunused:all` are for the
-    * published surface, not for `intercept[…]` and `Files.deleteIfExists` cleanup that legitimately discard,
-    * nor for deliberately-unused test bindings. Unused *imports* are the exception: scalafix's
-    * `OrganizeImports.removeUnused` needs the compiler to report them, so test sources get that one warning
-    * (never fatal) and `<module>.test.fix --check` keeps dead imports out.
-    */
-  val looseTestScalacOptions =
-    Seq("-deprecation", "-feature", "-unchecked", "-Wunused:imports", "-java-output-version", "17")
 
   /** The bytedeco classifier for the machine running the build.
     *
@@ -147,6 +138,25 @@ object Deps {
   )
 }
 
+/** The JDK a module compiles and forks with, shared by main modules ([[ScalacvModule]]) and test modules
+  * ([[ScalacvTestIsolation]]) so the two cannot select differently.
+  *
+  * The `//| mill-jvm-version:` header selects the JVM *Mill itself* runs on; [[jvmId]] selects the one
+  * modules are compiled and forked with. They are separate on purpose: CI needs to vary the module JDK per
+  * matrix rung, and the header cannot vary — it would freeze every rung to a single JDK and make the matrix
+  * decorative. `actions/setup-java` cannot steer Mill either, since Mill 1.1.7 ignores JAVA_HOME and
+  * MILL_JVM_VERSION for module execution.
+  *
+  * Test modules define it too although Mill 1.1.9's `JavaTests` already forwards `jvmId` from the enclosing
+  * module: the explicit definition keeps `jvmMajor`/`forkArgs` self-contained for every test framework.
+  */
+trait JvmSelection extends mill.javalib.JavaHomeModule {
+  def jvmId = Task.Input(Task.env.getOrElse("MILL_JVM_ID", Deps.defaultJvmId))
+
+  /** The major version behind [[jvmId]], for flags that do not exist on older JDKs. */
+  def jvmMajor = Task(Deps.jvmMajorOf(jvmId()))
+}
+
 /** Shared settings for every Scala module in the build.
   *
   * Scala 3.3.8 (LTS) rather than the newest release: TASTy is not forward-compatible, so a library published
@@ -157,21 +167,8 @@ object Deps {
   * and `MILL_JVM_VERSION` when it runs modules, so the header is the only thing that actually selects a JDK —
   * `actions/setup-java` cannot.
   */
-trait ScalacvModule extends ScalaModule with ScalafixModule {
+trait ScalacvModule extends ScalaModule with ScalafixModule with JvmSelection {
   def scalaVersion = Deps.scala
-
-  /** The JDK modules compile and run on.
-    *
-    * The `//| mill-jvm-version:` header selects the JVM *Mill itself* runs on; this selects the one modules
-    * are compiled and forked with. They are separate on purpose: CI needs to vary the module JDK per matrix
-    * rung, and the header cannot vary — it would freeze every rung to a single JDK and make the matrix
-    * decorative. `actions/setup-java` cannot steer Mill either, since Mill 1.1.7 ignores JAVA_HOME and
-    * MILL_JVM_VERSION for module execution.
-    */
-  def jvmId = Task.Input(Task.env.getOrElse("MILL_JVM_ID", Deps.defaultJvmId))
-
-  /** The major version behind [[jvmId]], for flags that do not exist on older JDKs. */
-  def jvmMajor = Task(Deps.jvmMajorOf(jvmId()))
 
   def forkArgs = Task(Deps.runtimeJvmArgs(jvmMajor()))
 
@@ -205,14 +202,7 @@ trait ScalacvModule extends ScalaModule with ScalafixModule {
   * Separate from [[ScalacvTests]] so the zio-test module (which is not munit) shares exactly the same forking
   * and discovery guard instead of re-implementing a subset of them.
   */
-trait ScalacvTestIsolation extends TestModule {
-  /* Mill 1.1.9's `JavaTests` forwards `jvmId` from the enclosing module (observed: `zio.test.jvmId`
-   * honours `MILL_JVM_ID` with no local definition); this duplicate is defensive and keeps
-   * `jvmMajor`/`forkArgs` self-contained. The default and the fallback live in Deps so that this copy
-   * and ScalacvModule's cannot drift apart. */
-  def jvmId = Task.Input(Task.env.getOrElse("MILL_JVM_ID", Deps.defaultJvmId))
-  def jvmMajor = Task(Deps.jvmMajorOf(jvmId()))
-
+trait ScalacvTestIsolation extends TestModule with JvmSelection {
   /* Natives are loaded by dlopen from the caller's classloader, and OpenCV's own error
    * reporting is chatty on stderr. Forking keeps a crashed native call from taking the
    * whole test run with it, and headless=true (see Deps.headlessJvmArgs) makes a GUI-toolkit
@@ -230,18 +220,43 @@ trait ScalacvTestIsolation extends TestModule {
   }
 }
 
-/** munit test settings. Test sources stay looser than main: the leak-catchers
-  * (`-Wvalue-discard`/`-Wnonunit-statement`) and `-Werror` are for the published surface, not for
-  * `intercept[…]` and `Files.deleteIfExists` cleanup that legitimately discard, and dead test helpers are
-  * common. Dead *imports* are linted all the same: `-Wunused:imports` (Deps.looseTestScalacOptions) feeds
-  * scalafix's `OrganizeImports.removeUnused`, and `<module>.test.fix --check` is a CI gate.
+/** Compiler and lint settings for every test module, whatever its framework.
+  *
+  * Test sources are deliberately looser than main. The leak-catchers (`-Wvalue-discard`/`-Wnonunit-statement`),
+  * `-Werror` and the rest of `-Wunused:all` are for the published surface, not for `intercept[…]` and
+  * `Files.deleteIfExists` cleanup that legitimately discard, nor for deliberately-unused test bindings. Unused
+  * *imports* are the exception: scalafix's `OrganizeImports.removeUnused` needs the compiler to report them, so
+  * test sources get that one warning (never fatal) and `<module>.test.fix --check` keeps dead imports out.
   */
-trait ScalacvTests extends TestModule.Munit with ScalacvTestIsolation with ScalafixModule {
-  def mvnDeps = Seq(mvn"org.scalameta::munit:1.3.6")
+trait ScalacvTestModule extends ScalacvTestIsolation with ScalafixModule {
+  def scalacOptions = Task(
+    Seq("-deprecation", "-feature", "-unchecked", "-Wunused:imports", "-java-output-version", "17")
+  )
 
   /* ScalafixModule is a ScalaModule, so this trait sees both JavaModule.defaultTask and
    * TestModule.defaultTask; pick the test one, exactly as Mill's own JavaTests does. */
   override def defaultTask(): String = "testForked"
+}
+
+/** munit test settings. Every munit suite in this build touches OpenCV, so the natives come with the trait. */
+trait ScalacvTests extends TestModule.Munit with ScalacvTestModule {
+  def mvnDeps = Seq(mvn"org.scalameta::munit:1.3.6") ++ Deps.opencvNatives
+}
+
+/** JVM flags for a module that forks an app which must never open a window: the CI-built examples, the
+  * leak harness and the benchmarks. See [[Deps.headlessJvmArgs]].
+  */
+trait HeadlessApp extends ScalacvModule {
+  def forkArgs = Task(Deps.headlessJvmArgs(jvmMajor()))
+}
+
+/** Compiles core.test's tracked `PixelHash.scala` into the module, so tests and benchmarks share one
+  * pixel-exact regression key instead of copies that can drift. Only that source is shared, not core.test's
+  * compiled suites or dependencies: no test-module dependency cycle, and no vision/zio on the classpath.
+  */
+trait SharedPixelHash extends JavaModule {
+  def sharedPixelHash = Task.Source(core.test.moduleDir / "src" / "scalacv" / "PixelHash.scala")
+  def sources = Task(super.sources() :+ sharedPixelHash())
 }
 
 /** Everything that ships to Maven Central.
@@ -325,15 +340,13 @@ object core extends ScalacvPublishModule {
   }
 
   object test extends ScalaTests with ScalacvTests {
-    def scalacOptions = Task(Deps.looseTestScalacOptions)
-
     /* Owning unit suites live in vision.test and graphs.test. Cross-module integration,
      * ownership/property laws and the API/POM contract gates stay here with all four published
      * modules on their classpath. These TEST-only edges never reach core's published POM. */
     def moduleDeps = super.moduleDeps ++ Seq(vision, graphs, zio)
     // munit-scalacheck (pinned to the munit version) powers the property/invariant suite — roundtrip
     // and identity laws over generated Mat type/size/channel combinations.
-    def mvnDeps = super.mvnDeps() ++ Deps.opencvNatives ++ Seq(mvn"org.scalameta::munit-scalacheck:1.3.1")
+    def mvnDeps = super.mvnDeps() ++ Seq(mvn"org.scalameta::munit-scalacheck:1.3.1")
 
     /* PublishedPomTest asserts on the real generated POMs rather than on a fixture, so that a
      * regression in the build cannot be hidden by an out-of-date expectation. All four
@@ -355,10 +368,7 @@ object vision extends ScalacvPublishModule {
   def moduleDeps = Seq(core)
   def mvnDeps = Seq(Deps.opencvApi)
 
-  object test extends ScalaTests with ScalacvTests {
-    def scalacOptions = Task(Deps.looseTestScalacOptions)
-    def mvnDeps = super.mvnDeps() ++ Deps.opencvNatives
-  }
+  object test extends ScalaTests with ScalacvTests
 }
 
 /** The 2D graphics layer: the `Picture` scene graph, charts, GIF animation and the RGBA `Color` palette.
@@ -369,32 +379,22 @@ object graphs extends ScalacvPublishModule {
   def moduleDeps = Seq(core)
   def mvnDeps = Seq(Deps.opencvApi)
 
-  object test extends ScalaTests with ScalacvTests {
-    def scalacOptions = Task(Deps.looseTestScalacOptions)
-    def mvnDeps = super.mvnDeps() ++ Deps.opencvNatives
-
-    /* Only the pixel-hash fixture is shared, not core.test's compiled suites/dependencies.
-     * Both modules compile this tracked source against core, preserving one hash definition
-     * without a test-module dependency cycle or pulling vision/zio into graphs.test. */
-    def sharedPixelHash = Task.Source(core.test.moduleDir / "src" / "scalacv" / "PixelHash.scala")
-    def sources = Task(super.sources() :+ sharedPixelHash())
-  }
+  object test extends ScalaTests with ScalacvTests with SharedPixelHash
 }
 
 object zio extends ScalacvPublishModule {
   def artifactName = "scalacv-zio"
   def moduleDeps = Seq(core)
-  def mvnDeps = Seq(mvn"dev.zio::zio:2.1.26", mvn"dev.zio::zio-streams:2.1.26")
+  def mvnDeps = Seq(mvn"dev.zio::zio:${Deps.zio}", mvn"dev.zio::zio-streams:${Deps.zio}")
 
   /* zio-test rather than munit here (D6): the module under test is ZIO, so its own effects are
    * the natural thing to write assertions in. Natives are still needed at run time. Same one-JVM-
    * per-suite isolation and empty-discovery guard as the munit modules (ScalacvTestIsolation). */
-  object test extends ScalaTests with ScalacvTestIsolation with ScalafixModule {
-    def scalacOptions = Task(Deps.looseTestScalacOptions)
+  object test extends ScalaTests with ScalacvTestModule {
     def testFramework = "zio.test.sbt.ZTestFramework"
     def mvnDeps = Seq(
-      mvn"dev.zio::zio-test:2.1.26",
-      mvn"dev.zio::zio-test-sbt:2.1.26"
+      mvn"dev.zio::zio-test:${Deps.zio}",
+      mvn"dev.zio::zio-test-sbt:${Deps.zio}"
     ) ++ Deps.opencvNatives
 
     /* ScalacvZioSpec scans zio/src/scalacv/zio/package.scala for `ZIO.attempt` on the compute executor.
@@ -408,18 +408,14 @@ object zio extends ScalacvPublishModule {
 }
 
 /** Headless examples. Built in CI, so nothing here may touch a GUI toolkit. */
-object examples extends ScalacvModule {
+object examples extends ScalacvModule with HeadlessApp {
   def moduleDeps = Seq(core, vision, graphs, zio)
   def mvnDeps = Deps.opencvNatives
-  def forkArgs = Task(Deps.headlessJvmArgs(jvmMajor()))
 
   /* The Track D gate is "CannyEdges + QrDecode produce asserted file output in CI". That means
    * the examples need real assertions, not just successful compilation, so each example is a
    * pure function returning its result and this suite drives them. */
-  object test extends ScalaTests with ScalacvTests {
-    def scalacOptions = Task(Deps.looseTestScalacOptions)
-    def mvnDeps = super.mvnDeps() ++ Deps.opencvNatives
-  }
+  object test extends ScalaTests with ScalacvTests
 }
 
 /** Native-leak regression tests, in their own module so they run in a **dedicated forked JVM** with a single
@@ -429,17 +425,13 @@ object examples extends ScalacvModule {
   * for exactly that isolation — the shape, and why the bound is a ceiling rather than zero, is written up
   * under "Guard against native leaks with an RSS assertion" in docs/mdoc/testing.md.
   */
-object leaks extends ScalacvModule {
+object leaks extends ScalacvModule with HeadlessApp {
   // zio is here too: its Scope-mapped release paths (Mat.scoped, frameStream) are ownership code like
   // any other, and the RSS canary is the only gate that would see them leak.
   def moduleDeps = Seq(core, vision, graphs, zio)
   def mvnDeps = Deps.opencvNatives
-  def forkArgs = Task(Deps.headlessJvmArgs(jvmMajor()))
 
-  object test extends ScalaTests with ScalacvTests {
-    def scalacOptions = Task(Deps.looseTestScalacOptions)
-    def mvnDeps = super.mvnDeps() ++ Deps.opencvNatives
-  }
+  object test extends ScalaTests with ScalacvTests
 }
 
 /** Performance benchmarks. Never published and never a CI gate — a developer-facing harness for measuring the
@@ -452,17 +444,12 @@ object leaks extends ScalacvModule {
   * many measurement iterations, steady-state coefficient-of-variation reporting and blackhole consumption to
   * defeat dead-code elimination — see `Bench.scala`.
   */
-object benchmarks extends ScalacvModule {
+object benchmarks extends ScalacvModule with HeadlessApp with SharedPixelHash {
   def moduleDeps = Seq(core, vision, graphs)
   def mvnDeps = Deps.opencvNatives
-  // Headless (via Deps.headlessJvmArgs) keeps toBufferedImage benchmarks from opening a window; the
-  // GC/JIT flags used for a run are printed by the harness so a run is reproducible.
-  def forkArgs = Task(Deps.headlessJvmArgs(jvmMajor()))
-
-  /* The pixel-exact regression key is the one the tests use (same as graphs.test): compile the tracked
-   * fixture source rather than keep a second copy of the hash that can drift from it. */
-  def sharedPixelHash = Task.Source(core.test.moduleDir / "src" / "scalacv" / "PixelHash.scala")
-  def sources = Task(super.sources() :+ sharedPixelHash())
+  // HeadlessApp keeps toBufferedImage benchmarks from opening a window; the GC/JIT flags used for a run
+  // are printed by the harness so a run is reproducible. SharedPixelHash gives the benchmarks the same
+  // pixel-exact regression key the tests use.
 }
 
 /** JavaFX examples. Deliberately excluded from CI and never published: OpenJFX resolves per-host through the
@@ -524,45 +511,40 @@ object docs extends ScalacvModule {
     // website/docs (Mill forbids a task writing into the source tree).
     val out = Task.dest / "site"
     os.makeDir.all(out)
-    val cp = runClasspath().map(_.path)
+    runMdoc(runClasspath(), mdocSources(), out, Task.dest)
+    PathRef(out)
+  }
+
+  /** The CI form: mdoc with `--check` fails on a snippet that no longer compiles instead of rewriting it.
+    * This is what makes the docs a gate rather than a courtesy.
+    */
+  def mdocCheck = Task {
+    runMdoc(runClasspath(), mdocSources(), Task.dest / "check", Task.dest, Seq("--check"))
+  }
+
+  /** Runs `mdoc.Main` over `in` against the natives runtime classpath, writing into `out`. */
+  private def runMdoc(
+      classpath: Seq[PathRef],
+      in: PathRef,
+      out: os.Path,
+      cwd: os.Path,
+      extraArgs: Seq[String] = Seq.empty
+  )(using mill.api.TaskCtx): Unit = {
+    val cp = classpath.map(_.path)
     mill.util.Jvm.callProcess(
       mainClass = "mdoc.Main",
       classPath = cp,
       mainArgs = Seq(
         "--in",
-        mdocSources().path.toString,
+        in.path.toString,
         "--out",
         out.toString,
         "--classpath",
         cp.mkString(java.io.File.pathSeparator)
-      ),
+      ) ++ extraArgs,
       stdout = os.Inherit,
       stderr = os.Inherit,
-      cwd = Task.dest
-    )
-    mill.api.PathRef(out)
-  }
-
-  /** The CI form: mdoc with `--check-only` fails on a snippet that no longer compiles instead of rewriting
-    * it. This is what makes the docs a gate rather than a courtesy.
-    */
-  def mdocCheck = Task {
-    val cp = runClasspath().map(_.path)
-    mill.util.Jvm.callProcess(
-      mainClass = "mdoc.Main",
-      classPath = cp,
-      mainArgs = Seq(
-        "--in",
-        mdocSources().path.toString,
-        "--out",
-        (Task.dest / "check").toString,
-        "--classpath",
-        cp.mkString(java.io.File.pathSeparator),
-        "--check"
-      ),
-      stdout = os.Inherit,
-      stderr = os.Inherit,
-      cwd = Task.dest
+      cwd = cwd
     )
     ()
   }

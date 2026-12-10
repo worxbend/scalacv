@@ -7,12 +7,8 @@ import org.opencv.imgproc.Imgproc
 
 /* Drawing primitives, as extension methods on the Mat they draw into.
  *
- * **These mutate the receiver.** That is the exact opposite of the rest of the library: every other
- * operation leaves its input alone and hands back a new, caller-owned Mat. OpenCV's drawing functions have
- * no out-of-place form — they rasterise straight into the image you give them — so pretending otherwise
- * would mean cloning a full frame per annotation, which is precisely what a per-frame overlay cannot afford.
- * Instead the mutation is made obvious in the names: everything here is `drawSomething` or `fillSomething`
- * and returns `Unit`, so no call site can mistake one for a pure transform.
+ * **These mutate the receiver** — the one documented exception to the ownership contract in the Scaladoc
+ * of `Mats`, which explains why. Every name here is `drawSomething` or `fillSomething` and returns `Unit`.
  *
  * These live in `core`, not in a GUI module, and reference nothing from highgui or JavaFX. Drawing is
  * ordinary raster work: annotating detections before `imwrite`, rendering a mask, burning a timestamp into a

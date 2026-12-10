@@ -14,13 +14,23 @@ import scalacv.vision.*
   */
 object Fixtures:
 
+  /** A `rows x cols` canvas of `cvType` filled with `background`, then handed to `paint`.
+    *
+    * The Mat is owned before the first stroke, so a throwing `paint` cannot leak it: the canvas is released
+    * and the paint failure propagates, with any release failure suppressed on it ([[Cleanup]]'s ranking).
+    */
+  def drawn(rows: Int, cols: Int, cvType: Int, background: CvScalar)(paint: Mat => Unit): Managed[Mat] =
+    val canvas = Managed(Mat(rows, cols, cvType, background))
+    Cleanup.releasingOnFailure(canvas.release()):
+      paint(canvas.get)
+      canvas
+
   /** A scene with hard geometric edges, for the Canny example. */
   def shapes(size: Int = 240): Managed[Mat] =
-    val m = Mat(size, size, CvType.CV_8UC3, CvScalar(30, 30, 30))
-    Imgproc.rectangle(m, CvPoint(40, 40), CvPoint(120, 120), CvScalar(220, 220, 220), -1)
-    Imgproc.circle(m, CvPoint(170, 160), 45, CvScalar(200, 200, 200), -1)
-    Imgproc.line(m, CvPoint(10, 220), CvPoint(230, 210), CvScalar(255, 255, 255), 3)
-    Managed(m)
+    drawn(size, size, CvType.CV_8UC3, CvScalar(30, 30, 30)): m =>
+      Imgproc.rectangle(m, CvPoint(40, 40), CvPoint(120, 120), CvScalar(220, 220, 220), -1)
+      Imgproc.circle(m, CvPoint(170, 160), 45, CvScalar(200, 200, 200), -1)
+      Imgproc.line(m, CvPoint(10, 220), CvPoint(230, 210), CvScalar(255, 255, 255), 3)
 
   /** A QR code carrying `payload`, scaled up past the detector's resolution floor.
     *

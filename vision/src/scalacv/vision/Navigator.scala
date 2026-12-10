@@ -1,6 +1,7 @@
 package scalacv.vision
 
-import org.opencv.core.Core
+import org.opencv.core.{Core, CvType, Mat, Point as CvPoint, Scalar as CvScalar, Size as CvSize}
+import org.opencv.imgproc.Imgproc
 
 import scalacv.*
 
@@ -34,6 +35,12 @@ final case class Guidance(
   */
 object Navigator:
 
+  /** Side of the square local-mean window, in pixels; smaller only when a band is narrower than this. */
+  private val LocalWindow = 5
+
+  /** Rounding slack below `1.0` within which a normalised nearness counts as fully saturated. */
+  private val SaturationEpsilon = 1e-12
+
   /** Heuristic steering from measured disparity with explicit pixel thresholds. Invalid correspondence pixels
     * are conservatively treated as blocked. Guidance nearness is relative to `blockedPixels`. Uses a maximum
     * 5x5 local mean to retain narrow supported obstacles while reducing isolated noise. This is a
@@ -45,18 +52,18 @@ object Navigator:
       "pixel thresholds must be finite, positive and ordered"
     )
     disparity.pixelsCopy.use: pixels =>
-      pixels.convertTo(pixels, org.opencv.core.CvType.CV_64F)
+      pixels.convertTo(pixels, CvType.CV_64F)
       disparity.validityCopy.use: validity =>
-        Managed.use(org.opencv.core.Mat()): invalid =>
+        Managed.use(Mat()): invalid =>
           Core.bitwise_not(validity, invalid)
-          org.opencv.imgproc.Imgproc.threshold(
+          Imgproc.threshold(
             pixels,
             pixels,
             blockedPixels,
             blockedPixels,
-            org.opencv.imgproc.Imgproc.THRESH_TRUNC
+            Imgproc.THRESH_TRUNC
           )
-          pixels.setTo(org.opencv.core.Scalar(blockedPixels), invalid)
+          pixels.setTo(CvScalar(blockedPixels), invalid)
           guidance(pixels, dangerPixels / blockedPixels, 1.0, blockedPixels)
 
   /** Suggests steering from an 8-bit display map. Thresholds remain brightness fractions, NOT distances. Uses
@@ -79,11 +86,11 @@ object Navigator:
       s"blockedNearness must be in [0, 1], got $blockedNearness"
     )
     val mat = disparity.mat
-    require(!mat.empty() && mat.depth() == org.opencv.core.CvType.CV_8U, "steer needs a non-empty 8-bit map")
+    require(!mat.empty() && mat.depth() == CvType.CV_8U, "steer needs a non-empty 8-bit map")
     Mats.grayscale(mat).use(gray => guidance(gray, dangerNearness, blockedNearness, 255.0))
 
   private def guidance(
-      mat: org.opencv.core.Mat,
+      mat: Mat,
       dangerNearness: Double,
       blockedNearness: Double,
       scale: Double
@@ -97,19 +104,19 @@ object Navigator:
 
     def nearness(x0: Int, x1: Int): Double =
       Managed.use(mat.submat(Rect(x0, 0, x1 - x0, height).toCv)): band =>
-        Managed.use(org.opencv.core.Mat()): local =>
+        Managed.use(Mat()): local =>
           // Fixed local support, not whole-band dilution or a noise-sensitive single-pixel maximum.
-          org.opencv.imgproc.Imgproc.boxFilter(
+          Imgproc.boxFilter(
             band,
             local,
-            org.opencv.core.CvType.CV_64F,
-            org.opencv.core.Size(math.min(5, band.cols), math.min(5, band.rows)),
-            org.opencv.core.Point(-1, -1),
+            CvType.CV_64F,
+            CvSize(math.min(LocalWindow, band.cols), math.min(LocalWindow, band.rows)),
+            CvPoint(-1, -1),
             true,
             Core.BORDER_DEFAULT | Core.BORDER_ISOLATED
           )
           val value = Core.minMaxLoc(local).maxVal / scale
-          if value >= 1.0 - 1e-12 then 1.0 else math.max(0.0, value)
+          if value >= 1.0 - SaturationEpsilon then 1.0 else math.max(0.0, value)
 
     val left = nearness(0, third)
     val centre = nearness(third, third * 2)

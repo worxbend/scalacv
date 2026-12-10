@@ -2,6 +2,7 @@ package scalacv
 
 import java.nio.file.Files
 
+import org.bytedeco.javacpp.Loader
 import org.opencv.core.CvType
 
 /** The Track D gate: the examples must produce asserted output, not merely compile.
@@ -13,6 +14,9 @@ import org.opencv.core.CvType
 class ExamplesTest extends munit.FunSuite:
 
   override def beforeAll(): Unit = OpenCv.load()
+
+  /** The windows classifier jar ships an empty `share/`, so no cascade can be resolved there. */
+  private val cascadesShipped: Boolean = !Loader.getPlatform.startsWith("windows")
 
   test("CannyEdges writes a non-trivial PNG whose edges are real"):
     val png = Fixtures.shapes().use(m => CannyEdges.run(m).fold(throw _, identity))
@@ -56,9 +60,25 @@ class ExamplesTest extends munit.FunSuite:
     Fixtures.shapes().use { m =>
       FaceDetectHaar.run(m) match
         case Right(faces) => assert(faces.isEmpty, s"a blank scene produced $faces")
-        case Left(err) =>
-          assume(
-            err.getMessage.toLowerCase.contains("windows"),
-            s"unexpected cascade failure: ${err.getMessage}"
-          )
+        case Left(err) if cascadesShipped => fail(s"unexpected cascade failure: ${err.getMessage}")
+        case Left(err) => assume(false, s"this platform ships no Haar cascades: ${err.getMessage}")
     }
+
+  test("Fixtures.drawn hands back the painted canvas"):
+    val canvas = Fixtures.drawn(4, 6, CvType.CV_8UC1, org.opencv.core.Scalar(0))(_.put(1, 2, 9.0): Unit)
+    canvas.use { m =>
+      assertEquals((m.rows, m.cols, m.`type`), (4, 6, CvType.CV_8UC1))
+      assertEquals(m.get(1, 2)(0), 9.0)
+      assertEquals(m.get(0, 0)(0), 0.0)
+    }
+
+  test("Fixtures.drawn releases the canvas when painting throws, and keeps the paint failure"):
+    val boom = IllegalStateException("paint failed")
+    var painted: org.opencv.core.Mat = null
+    val thrown = intercept[IllegalStateException]:
+      Fixtures.drawn(4, 6, CvType.CV_8UC3, org.opencv.core.Scalar(1, 2, 3)) { m =>
+        painted = m
+        throw boom
+      }
+    assert(thrown eq boom, s"expected the paint failure itself, got $thrown")
+    assert(painted.empty(), "the canvas must be released when painting fails")

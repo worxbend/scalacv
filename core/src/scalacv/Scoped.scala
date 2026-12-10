@@ -1,7 +1,8 @@
 package scalacv
 
-/** The one open → use → close ceremony behind the `Either`-returning scoped entry points — [[Camera.using]],
-  * [[Recorder.using]] and [[Image.reading]].
+/** The one open → use → close ceremony behind the `Either`-returning scoped entry points [[Camera.using]] and
+  * [[Recorder.using]]. [[Image.reading]] follows the same `Cv.attempt` policy but closes through its own
+  * `Image.Scope` region instead, so every image derived inside the block is released too.
   *
   * The semantics are exactly what those sites used to spell out by hand: a failed open is passed straight
   * through (there is nothing to close); on a successful open the whole `use` body runs inside [[Cv.attempt]]

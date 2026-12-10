@@ -126,12 +126,10 @@ final class FaceRecognizer private (private val handle: Managed[FaceRecognizerSF
       // used to become a garbage-length embedding that compared fine against nothing. Mirror FaceDetect's
       // column-count check: a wrong shape is a wrong model, reported as a NativeCall.
       if feature.rows != 1 || feature.cols != FaceRecognizer.EmbeddingSize then
-        throw CvError.NativeCall(
+        throw internal.ModelOutput.mismatch(
           "decoding the FaceRecognizerSF feature",
-          IllegalStateException(
-            s"expected a 1x${FaceRecognizer.EmbeddingSize} feature row but the model produced " +
-              s"${feature.rows}x${feature.cols}. This is not the SFace this API decodes."
-          )
+          s"expected a 1x${FaceRecognizer.EmbeddingSize} feature row but the model produced " +
+            s"${feature.rows}x${feature.cols}. This is not the SFace this API decodes."
         )
       // feature() reuses an internal buffer across calls, so copy the row out before it is overwritten.
       // Mat.get throws UnsupportedOperationException for a non-CV_32F Mat, so the element type is checked
@@ -212,10 +210,6 @@ object FaceRecognizer:
         ++ face.landmarks.flatMap(p => Seq(p.x.toFloat, p.y.toFloat))
         :+ face.score).toArray
     val m = Mat(1, FaceDetect.ResultColumns, CvType.CV_32F)
-    try
+    Cleanup.releasingOnFailure(m.release()):
       m.put(0, 0, row): Unit
       m
-    catch
-      case e: Throwable =>
-        m.release()
-        throw e

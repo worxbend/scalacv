@@ -2,6 +2,8 @@ package scalacv.bench
 
 import java.awt.image.{BufferedImage, DataBufferByte}
 
+import scala.util.Using
+
 import org.opencv.core.CvType
 
 import scalacv.*
@@ -18,6 +20,10 @@ object ToBufferedImageBench:
     val data = img.getRaster.getDataBuffer.asInstanceOf[DataBufferByte].getData
     java.util.Arrays.hashCode(data).toLong
 
+  /** A deterministic 8-bit image with `channels` channels, owned by the caller. */
+  private def fixture(width: Int, height: Int, channels: Int): Image =
+    Image.wrap(Managed(BenchImages.filled(width, height, CvType.makeType(CvType.CV_8U, channels))))
+
   def main(args: Array[String]): Unit =
     OpenCv.load()
 
@@ -27,28 +33,15 @@ object ToBufferedImageBench:
     // Correctness: print a hash per (size, channels) so before/after can be diffed by eye and in CI.
     println("=== toBufferedImage output hashes (must be identical before/after) ===")
     for (w, h) <- sizes; ch <- channels do
-      val cvType = ch match
-        case 1 => CvType.CV_8UC1
-        case 3 => CvType.CV_8UC3
-        case _ => CvType.CV_8UC4
-      val mat = BenchImages.filled(w, h, cvType)
-      val img = Image.wrap(Managed(mat))
-      try println(f"${w}x$h%-9s ch=$ch  hash=${hashOf(img.toBufferedImage)}%d")
-      finally img.close()
+      Using.resource(fixture(w, h, ch)): img =>
+        println(f"${w}x$h%-9s ch=$ch  hash=${hashOf(img.toBufferedImage)}%d")
 
     val results =
       for (w, h) <- sizes; ch <- channels yield
-        val cvType = ch match
-          case 1 => CvType.CV_8UC1
-          case 3 => CvType.CV_8UC3
-          case _ => CvType.CV_8UC4
-        val mat = BenchImages.filled(w, h, cvType)
-        val img = Image.wrap(Managed(mat))
         // Warmup/iteration counts scale down for the big frames so the run stays a few seconds.
         val iters = if w >= 3840 then 400 else if w >= 1920 then 1500 else 6000
-        val r = Bench.measure(f"toBufferedImage ${w}x$h ch=$ch", warmup = iters / 3, iterations = iters):
-          Bench.blackhole(img.toBufferedImage.getRaster.getDataBuffer.asInstanceOf[DataBufferByte].getData)
-        img.close()
-        r
+        Using.resource(fixture(w, h, ch)): img =>
+          Bench.measure(f"toBufferedImage ${w}x$h ch=$ch", warmup = iters / 3, iterations = iters):
+            Bench.blackhole(img.toBufferedImage.getRaster.getDataBuffer.asInstanceOf[DataBufferByte].getData)
 
     Bench.report("toBufferedImage", results)

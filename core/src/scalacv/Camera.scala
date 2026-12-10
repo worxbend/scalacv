@@ -125,6 +125,8 @@ final class Camera private (private val handle: Managed[VideoCapture], sourceLab
     *   how many times a frame read is retried before it counts as end-of-stream — see [[foreach]]. The
     *   default of 3 tolerates a flaky live camera; a finite file source can set `1` to avoid the extra
     *   blocking reads at EOF.
+    * @throws IllegalArgumentException
+    *   if `transform` returns a frame that is not 8-bit; [[Recorder.write]] rejects it.
     */
   def recordTo(path: String, fps: Double = 0, codec: Codec = Codec.Mjpg, attemptsPerFrame: Int = 3)(
       transform: Image => Image

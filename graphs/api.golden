@@ -550,6 +550,7 @@ object scalacv.graphs.Color
   def ramp(scalacv.graphs.Color, scalacv.graphs.Color, int): scala.collection.immutable.Seq<scalacv.graphs.Color>
   def rgb(int, int, int): scalacv.graphs.Color
   def rgba(int, int, int, int): scalacv.graphs.Color
+  def scalacv$graphs$Color$$$clampUnit(double): double
   def unapply(scalacv.graphs.Color): scalacv.graphs.Color
   def wheel$default$2(): double
   def wheel$default$3(): double

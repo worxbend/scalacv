@@ -13,7 +13,7 @@ import org.opencv.videoio.{VideoCapture, VideoWriter}
   * with the built-in MJPG/AVI codec, then read them back — so it needs no camera and runs headless. A real
   * device is a separate, opt-in concern (see [[VideoTest]]'s SCALACV_CAMERA test).
   */
-class CameraTest extends munit.FunSuite:
+class CameraTest extends SuiteTempDirectories:
 
   override def beforeAll(): Unit = OpenCv.load()
 
@@ -35,8 +35,7 @@ class CameraTest extends munit.FunSuite:
     * the path.
     */
   private def recordFixture(): Path =
-    val dir = Files.createTempDirectory("scalacv-camera")
-    dir.toFile.deleteOnExit()
+    val dir = suiteTempDirectory("scalacv-camera")
     val file = dir.resolve("fixture.avi")
     Recorder
       .using(file.toString, FrameSize, fps = 10.0, codec = Codec.Mjpg): rec =>
@@ -130,8 +129,7 @@ class CameraTest extends munit.FunSuite:
       case Right(rec) => rec.close(); fail("an unwritable path must not open")
 
   test("the default codec opens a writer on this build"):
-    val dir = Files.createTempDirectory("scalacv-camera-default")
-    dir.toFile.deleteOnExit()
+    val dir = suiteTempDirectory("scalacv-camera-default")
     val out = dir.resolve("default.avi")
     // Deliberately no `codec` argument. Every other case here passes Codec.Mjpg explicitly, which is exactly
     // how a default that no OpenCV build can open stayed unnoticed: nothing exercised it.
@@ -192,8 +190,7 @@ class CameraTest extends munit.FunSuite:
 
   test("recordTo on an exhausted source writes nothing and creates no file"):
     val file = recordFixture()
-    val dir = Files.createTempDirectory("scalacv-camera-empty")
-    dir.toFile.deleteOnExit()
+    val dir = suiteTempDirectory("scalacv-camera-empty")
     val out = dir.resolve("empty.avi")
     val written: Either[CvError, Long] =
       Camera

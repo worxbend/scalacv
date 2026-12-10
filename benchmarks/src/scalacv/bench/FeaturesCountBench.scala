@@ -64,15 +64,12 @@ object FeaturesCountBench:
         sortedSamples(i) = elapsed(Features.matches(a, b).size)
       i += 1
 
-    def result(name: String, samples: Array[Long]): Bench.Result =
-      val mean = samples.iterator.map(_.toDouble).sum / samples.length
-      val variance = samples.iterator.map(n => math.pow(n.toDouble - mean, 2)).sum / (samples.length - 1)
-      Bench.Result(name, mean, math.sqrt(variance), samples.length)
-
-    val sorted = result(s"matches.size n=$budget", sortedSamples)
-    val count = result(s"countMatches n=$budget", countSamples)
-    val difference =
-      result("paired sorted - count (positive wins)", sortedSamples.zip(countSamples).map(_ - _))
+    val sorted = Bench.Result.fromSamples(s"matches.size n=$budget", sortedSamples)
+    val count = Bench.Result.fromSamples(s"countMatches n=$budget", countSamples)
+    val difference = Bench.Result.fromSamples(
+      "paired sorted - count (positive wins)",
+      sortedSamples.zip(countSamples).map(_ - _)
+    )
     Bench.report(s"ORB count-only matching, budget=$budget (alternating pairs)", Seq(sorted, count))
     println(f"paired saving=${difference.meanMicros}%.2f µs ± ${difference.ci95Micros}%.2f (95%%)")
     println(f"count reduction=${100.0 * difference.meanNs / sorted.meanNs}%.2f%%")

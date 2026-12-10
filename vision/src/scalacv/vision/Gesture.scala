@@ -31,7 +31,7 @@ object GestureRecognizer:
       s"gesture recognition needs a Hand21 pose (21 landmarks), got ${pose.topology.size}"
     )
     val kp = pose.keypoints
-    val wrist = kp(0).point
+    val wrist = kp(PoseTopology.Hand21Wrist).point
 
     // A finger is extended when its tip sits farther from the wrist than its middle joint — orientation
     // independent, so it holds whichever way the hand is turned. BOTH landmarks must clear `minScore`:
@@ -41,11 +41,14 @@ object GestureRecognizer:
       kp(tip).score >= minScore && kp(joint).score >= minScore &&
         kp(tip).point.distanceTo(wrist) > kp(joint).point.distanceTo(wrist)
 
-    val thumb = extended(4, 2)
-    val index = extended(8, 6)
-    val middle = extended(12, 10)
-    val ring = extended(16, 14)
-    val pinky = extended(20, 18)
+    def fingerExtended(finger: Int): Boolean =
+      extended(PoseTopology.hand21Tip(finger), PoseTopology.hand21Pip(finger))
+
+    val thumb = fingerExtended(0)
+    val index = fingerExtended(1)
+    val middle = fingerExtended(2)
+    val ring = fingerExtended(3)
+    val pinky = fingerExtended(4)
 
     (thumb, index, middle, ring, pinky) match
       case (false, false, false, false, false) => HandGesture.Fist

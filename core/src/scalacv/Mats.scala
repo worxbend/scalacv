@@ -1,12 +1,48 @@
 package scalacv
 
-import scala.util.control.{ControlThrowable, NonFatal}
-
 import org.opencv.core.{CvType, Mat}
 
-/** Helpers that do not belong on a Mat: the single place a destination Mat is allocated ([[Mats.produce]]),
-  * the shared greyscale reduction, small lifts between native memory and plain Scala data, and the named
-  * preconditions the ops enforce before crossing into native code.
+/** Helpers that do not belong on a Mat: the single place a destination Mat is allocated, the shared greyscale
+  * reduction, small lifts between native memory and plain Scala data, and the named preconditions the ops
+  * enforce before crossing into native code.
+  *
+  * ==The ownership contract==
+  *
+  * Every `Mat` operation in `scalacv` (the imgproc verbs, the effects, the deskew pipeline) is **pure with
+  * respect to its receiver**: it allocates a fresh destination Mat, writes the result there, and hands that
+  * back as a `Managed[Mat]` that the **caller now owns and must release**. The receiver is never written to,
+  * never released, and never aliased into the result — the two Mats have different `dataAddr()`s, so
+  * releasing one cannot invalidate the other. Nothing takes ownership of the receiver either, which is why an
+  * op can be applied to a borrowed Mat (a video frame, a detector's input) without any transfer-of-ownership
+  * ceremony at the call site. There are no in-place variants; if one is ever added it will say so in its name
+  * and return `Unit`, so that a mutating call can never be mistaken for a pure one at a glance.
+  *
+  * The corollary is that a two-step pipeline written naively strands a Mat:
+  *
+  * {{{
+  * val edges = src.gaussianBlur(Size(5, 5), 1.5).use(_.canny(50, 150)) // the blur output is freed,
+  *                                                                     // but `use` returns a Mat that
+  *                                                                     // outlives its own Managed
+  * }}}
+  *
+  * The `pipe` extension on `Managed[Mat]` exists for exactly that shape: it feeds the intermediate to the
+  * next stage and releases it once that stage has produced its own output, so the intermediate cannot be
+  * leaked and cannot be used after the chain moves on. [[chain]] is the n-stage form.
+  *
+  * ==Errors==
+  *
+  * Preconditions that are programmer errors (an even Gaussian kernel, a zero target size) are `require`d and
+  * throw `IllegalArgumentException`. Everything OpenCV itself rejects arrives as a `CvException` from native
+  * code and is rethrown as [[CvError.NativeCall]] naming the operation — see [[Cv]]. In that case the
+  * half-built destination Mat is released before the throw propagates, so a failed op leaks nothing.
+  *
+  * ==The exception: drawing==
+  *
+  * The `draw*` and `fill*` extensions **mutate the receiver**. OpenCV's drawing functions have no
+  * out-of-place form — they rasterise straight into the image you give them — so pretending otherwise would
+  * mean cloning a full frame per annotation, which is precisely what a per-frame overlay cannot afford.
+  * Instead the mutation is made obvious in the names: every drawing call is `drawSomething` or
+  * `fillSomething` and returns `Unit`, so no call site can mistake one for a pure transform.
   */
 object Mats:
 
@@ -36,19 +72,16 @@ object Mats:
   /** Allocates the destination, runs the native call, and wraps the result.
     *
     * Private, and the single place a destination Mat is created, so the ownership contract is enforced in one
-    * spot rather than at every operation in this file. If the native call throws, the destination is released
+    * spot rather than at every operation in Ops.scala. If the native call throws, the destination is released
     * before the exception propagates — otherwise every failed operation would leak a Mat that no caller ever
-    * saw and therefore could not free. A throwing release follows `Using`'s precedence, the same rule as
-    * [[Managed.use]], so the fill failure stays attached instead of being replaced.
+    * saw and therefore could not free. A throwing release follows `Using`'s precedence ([[Cleanup]]), the
+    * same rule as [[Managed.use]], so the fill failure stays attached instead of being replaced.
     */
   private[scalacv] def produce(operation: String)(fill: Mat => Unit): Managed[Mat] =
     val dst = Mat()
-    try
+    Cleanup.releasingOnFailure(dst.release()):
       Cv.orThrow(operation)(fill(dst))
       Managed(dst)
-    catch
-      case original: Throwable =>
-        rethrowAfterRelease(original)(dst.release())
 
   /** A single-channel greyscale version of `mat`, owned by the caller.
     *
@@ -59,7 +92,7 @@ object Mats:
     * question below and no way to notice.
     *
     * The question is what to do when the input is already grey, and the answer is **clone**, not "hand the
-    * receiver back". Every op in this file returns a Mat the caller owns and must release; a `Managed`
+    * receiver back". Every op in Ops.scala returns a Mat the caller owns and must release; a `Managed`
     * wrapping the borrowed receiver would look identical at the call site and would free an image belonging
     * to someone else the moment the `use` block ended — a caller's frame, a detector's input. One extra copy
     * on an already-grey image is the price of a uniform ownership rule, and the alternative is a
@@ -111,36 +144,9 @@ object Mats:
   private[scalacv] def column(values: Seq[Double]): Mat =
     require(values.nonEmpty, "a column Mat needs at least one value")
     val m = Cv.orThrow("Mats.column")(Mat(values.size, 1, CvType.CV_64F))
-    try
+    Cleanup.releasingOnFailure(m.release()):
       m.put(0, 0, values*): Unit
       m
-    catch
-      case original: Throwable =>
-        rethrowAfterRelease(original)(m.release())
-
-  /** Ranks two failures the way `scala.util.Using` does, so a release here cannot disagree with
-    * [[Managed.use]]. A higher score wins; the loser is suppressed on the winner.
-    */
-  private def preferFailure(primary: Throwable, secondary: Throwable): Throwable =
-    def score(thrown: Throwable): Int = thrown match
-      case _: VirtualMachineError => 4
-      case _: LinkageError => 3
-      case _: InterruptedException | _: ThreadDeath => 2
-      case _: ControlThrowable => 0
-      case other if !NonFatal(other) => 1
-      case _ => -1
-    val winner = if score(secondary) > score(primary) then secondary else primary
-    val loser = if winner eq secondary then primary else secondary
-    if loser ne winner then winner.addSuppressed(loser)
-    winner
-
-  private def rethrowAfterRelease(primary: Throwable)(release: => Unit): Nothing =
-    throw try
-      release
-      primary
-    catch
-      case secondary: Throwable =>
-        preferFailure(primary, secondary)
 
   /** Shared kernel validation. OpenCV's own check lives in native code and aborts with a `CvException`
     * quoting a C++ expression; failing here names the parameter the caller actually passed.

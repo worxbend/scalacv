@@ -21,15 +21,18 @@ final class Kalman private (private val handle: Managed[KalmanFilter]) extends A
 
   /** Advances the model one step and returns the predicted position. */
   def predict(): Point =
-    Managed.use(handle.get.predict())(state => Point(state.get(0, 0)(0), state.get(1, 0)(0)))
+    Managed.use(handle.get.predict())(position)
 
   /** Folds `measurement` into the model and returns the corrected (smoothed) position. */
   def correct(measurement: Point): Point =
     Managed.use(Mat(2, 1, CvType.CV_32F)): z =>
       z.put(0, 0, measurement.x, measurement.y)
-      Managed.use(handle.get.correct(z))(state => Point(state.get(0, 0)(0), state.get(1, 0)(0)))
+      Managed.use(handle.get.correct(z))(position)
 
   def close(): Unit = handle.release()
+
+  /** The `(x, y)` position held in the first two rows of a state column. */
+  private def position(state: Mat): Point = Point(state.get(0, 0)(0), state.get(1, 0)(0))
 
 object Kalman:
 
@@ -43,7 +46,7 @@ object Kalman:
     // Owned from construction: if any of the get_*/put setup below throws, the filter is freed rather than
     // stranded (it holds no public release(), so a leak would need the delete bridge to reclaim).
     val handle = Managed(KalmanFilter(4, 2, 0))
-    try
+    Cleanup.releasingOnFailure(handle.release()):
       val kf = handle.get
       // Constant-velocity transition: x += vx, y += vy each step (dt = 1).
       Managed.use(kf.get_transitionMatrix()): t =>
@@ -55,7 +58,3 @@ object Kalman:
       Managed.use(kf.get_errorCovPost())(Core.setIdentity(_, Scalar(1.0).toCv))
       Managed.use(kf.get_statePost())(_.put(0, 0, initial.x, initial.y, 0.0, 0.0): Unit)
       new Kalman(handle)
-    catch
-      case e: Throwable =>
-        handle.release()
-        throw e

@@ -35,22 +35,55 @@ object Filter:
   /** Names an `Image => Image` transform as a filter. */
   def apply(name: String)(run: Image => Image): Filter = new Filter(name, run)
 
-  val grayscale: Filter = Filter("grayscale")(_.saturate(0)) // 3-channel grey, so filters still chain
+  /** Fully desaturated, but still 3-channel, so other filters chain after it. */
+  val grayscale: Filter = Filter("grayscale")(_.saturate(0))
+
+  /** Warm brown sepia tone. */
   val sepia: Filter = Filter("sepia")(_.sepia)
+
+  /** Photographic negative: every channel inverted. */
   val invert: Filter = Filter("invert")(_.invert)
+
+  /** Shifts colour temperature towards red. */
   val warm: Filter = Filter("warm")(_.temperature(0.5))
+
+  /** Shifts colour temperature towards blue. */
   val cool: Filter = Filter("cool")(_.temperature(-0.5))
+
+  /** More saturated, with local detail enhanced. */
   val vivid: Filter = Filter("vivid")(_.saturate(1.5).enhance())
+
+  /** Partially desaturated, softer colour. */
   val muted: Filter = Filter("muted")(_.saturate(0.6))
+
+  /** High-contrast black and white, mid-tones slightly darkened. */
   val noir: Filter = Filter("noir")(_.saturate(0).adjust(contrast = 1.3).gamma(0.9))
+
+  /** Faded sepia with slightly darkened mid-tones. */
   val vintage: Filter = Filter("vintage")(_.sepia.saturate(0.85).gamma(0.9))
+
+  /** Painterly, cartoon-like stylisation. */
   val cartoon: Filter = Filter("cartoon")(_.stylize())
+
+  /** Colour pencil sketch. */
   val sketch: Filter = Filter("sketch")(_.sketch())
+
+  /** Posterised to six tones per channel. */
   val posterize: Filter = Filter("posterize")(_.posterize(6))
+
+  /** Embossed relief via a directional convolution. */
   val emboss: Filter = Filter("emboss")(_.emboss)
+
+  /** A light blur of radius 3. */
   val softBlur: Filter = Filter("softBlur")(_.blur(3))
+
+  /** Unsharp-mask sharpening at the default amount. */
   val sharpen: Filter = Filter("sharpen")(_.sharpen())
+
+  /** Greyscale intensity rendered in the Inferno false-colour map. */
   val heatmap: Filter = Filter("heatmap")(_.gray.colorMap(Colormap.Inferno))
+
+  /** Strong detail enhancement with boosted saturation. */
   val dramatic: Filter = Filter("dramatic")(_.enhance(strength = 20).saturate(1.3))
 
   /** Every built-in filter — handy for a contact sheet or a picker. */

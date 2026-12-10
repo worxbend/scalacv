@@ -83,6 +83,9 @@ final class Image private (private val handle: Managed[Mat]) extends AutoCloseab
   /** A copy of this image as a `java.awt.image.BufferedImage` — for AWT/Swing interop and, notably, automatic
     * display in a notebook (Almond renders a `BufferedImage`). Borrows this image, which stays alive. The
     * image must be 8-bit; a 4-channel image is flattened to BGR.
+    *
+    * @throws IllegalArgumentException
+    *   if the image is empty, is not 8-bit, or has a channel count other than 1, 3 or 4.
     */
   def toBufferedImage: java.awt.image.BufferedImage = Interop.toBufferedImage(handle.get)
 
@@ -217,8 +220,8 @@ final class Image private (private val handle: Managed[Mat]) extends AutoCloseab
   /** Adaptive threshold — a per-neighbourhood threshold that holds up under uneven lighting (document scans,
     * OCR prep). `CV_8UC1` only, so usually after [[gray]].
     *
-    * The parameter order here leads with the two you actually tune (`blockSize`, `c`); the mid-level
-    * `Ops.adaptiveThreshold` instead mirrors OpenCV's own `(maxValue, method, blockSize, c)` order. The
+    * The parameter order here leads with the two you actually tune (`blockSize`, `c`); the mid-level Mat
+    * `adaptiveThreshold` extension instead mirrors OpenCV's own `(maxValue, method, blockSize, c)` order. The
     * divergence is deliberate, and it cannot bite silently: the leading parameters have different types
     * across the tiers (`blockSize: Int` here vs `maxValue: Double` there), so a positional call meant for one
     * tier does not compile against the other. Use named arguments —
@@ -330,7 +333,9 @@ final class Image private (private val handle: Managed[Mat]) extends AutoCloseab
   /** Applies a named, composable [[Filter]] — `image.filter(Filter.vintage)`. */
   def filter(f: Filter): Image = f(this)
 
-  /** Detects the text skew and rotates the image upright — the OCR straightening step. See `Ops.deskew`. */
+  /** Detects the text skew and rotates the image upright — the OCR straightening step. See the Mat `deskew`
+    * extension in Deskew.scala.
+    */
   def deskew(maxAngle: Double = 45.0): Image = transform(_.deskew(maxAngle))
 
   /** A binary mask of the pixels whose channels all fall within `[lo, hi]` — the core of colour segmentation.
@@ -419,7 +424,7 @@ final class Image private (private val handle: Managed[Mat]) extends AutoCloseab
   /** An independent deep copy, so the original can be used again (move semantics otherwise forbid it). Inside
     * a scoped callback both branches remain scope-owned; [[detach]] is the explicit escape hatch.
     */
-  def copy: Image = Image(handle.alongside(Managed(handle.get.clone())))
+  def copy: Image = Image(handle.alongside(Managed(Cv.orThrow("Image.copy")(handle.get.clone()))))
 
   override def toString: String =
     if handle.isReleased then "Image(<closed>)" else s"Image(${width}x$height, ${channels}ch)"
@@ -427,8 +432,8 @@ final class Image private (private val handle: Managed[Mat]) extends AutoCloseab
   // -- internals -----------------------------------------------------------------------------------
 
   /** A pure transform: run `op` on the borrowed Mat (it returns a fresh owned Mat via [[Mats.produce]]), then
-    * release the source. Identical to [[Ops.pipe]]; a failure in `op` still releases the source and `op`'s
-    * own half-built Mat, so nothing leaks.
+    * release the source. Identical to the Mat `pipe` extension in Ops.scala; a failure in `op` still releases
+    * the source and `op`'s own half-built Mat, so nothing leaks.
     */
   private[scalacv] def transform(op: Mat => Managed[Mat]): Image =
     Image(handle.replacing(op))

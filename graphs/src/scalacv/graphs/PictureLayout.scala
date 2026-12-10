@@ -30,7 +30,8 @@ final class PictureLayout(val textMeasurer: TextMeasurer):
   def beside(first: Picture, that: Picture, gap: Double = 8): Picture =
     (bounds(first), bounds(that)) match
       case (Some(a), Some(b)) =>
-        Picture.all(Seq(first, that.translate(a.maxX + gap - b.minX, a.centerY - b.centerY)))
+        val (dx, dy) = offset(a, b, gap, horizontal = true)
+        Picture.all(Seq(first, that.translate(dx, dy)))
       case (Some(_), None) => first
       case (None, _) => that
 
@@ -38,7 +39,8 @@ final class PictureLayout(val textMeasurer: TextMeasurer):
   def above(first: Picture, that: Picture, gap: Double = 8): Picture =
     (bounds(first), bounds(that)) match
       case (Some(a), Some(b)) =>
-        Picture.all(Seq(first, that.translate(a.centerX - b.centerX, a.maxY + gap - b.minY)))
+        val (dx, dy) = offset(a, b, gap, horizontal = false)
+        Picture.all(Seq(first, that.translate(dx, dy)))
       case (Some(_), None) => first
       case (None, _) => that
 
@@ -65,8 +67,7 @@ final class PictureLayout(val textMeasurer: TextMeasurer):
             placed += picture
             accumulated = Some(b)
           case Some(a) =>
-            val dx = if horizontal then a.maxX + gap - b.minX else a.centerX - b.centerX
-            val dy = if horizontal then a.centerY - b.centerY else a.maxY + gap - b.minY
+            val (dx, dy) = offset(a, b, gap, horizontal)
             val translated = picture.translate(dx, dy)
             placed += translated
             // Measure in the actual transform context: translating an existing box changes floating-point
@@ -75,6 +76,12 @@ final class PictureLayout(val textMeasurer: TextMeasurer):
       }
     }
     Picture.all(placed.result())
+
+  /** The shift that puts `b` after `a` along the packing axis, `gap` apart, with centres aligned across it.
+    */
+  private def offset(a: Bounds, b: Bounds, gap: Double, horizontal: Boolean): (Double, Double) =
+    if horizontal then (a.maxX + gap - b.minX, a.centerY - b.centerY)
+    else (a.centerX - b.centerX, a.maxY + gap - b.minY)
 
   /** Uniform cells based on the largest measured picture. Empty pictures retain their cell. */
   def grid(pictures: Seq[Picture], columns: Int, gap: Double = 8): Picture =

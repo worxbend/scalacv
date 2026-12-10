@@ -214,11 +214,23 @@ final case class Threshold(mode: Threshold.Mode, auto: Option[Threshold.Auto] = 
   def computesThreshold: Boolean = auto.isDefined
 
 object Threshold:
+
+  /** What happens to each pixel relative to the threshold `t`. Exactly one mode per [[Threshold]]. */
   enum Mode(val cvValue: Int):
+
+    /** `maxValue` where the pixel is above `t`, `0` elsewhere. */
     case Binary extends Mode(Imgproc.THRESH_BINARY)
+
+    /** `0` where the pixel is above `t`, `maxValue` elsewhere — the inverse of [[Binary]]. */
     case BinaryInv extends Mode(Imgproc.THRESH_BINARY_INV)
+
+    /** `t` where the pixel is above `t`; the pixel unchanged elsewhere. */
     case Truncate extends Mode(Imgproc.THRESH_TRUNC)
+
+    /** The pixel unchanged where it is above `t`, `0` elsewhere. */
     case ToZero extends Mode(Imgproc.THRESH_TOZERO)
+
+    /** `0` where the pixel is above `t`; the pixel unchanged elsewhere — the inverse of [[ToZero]]. */
     case ToZeroInv extends Mode(Imgproc.THRESH_TOZERO_INV)
 
   /** Automatic threshold selection. Mutually exclusive with each other, hence an Option. */
@@ -231,7 +243,14 @@ object Threshold:
     */
   val Binary: Threshold = Threshold(Mode.Binary)
 
+  /** `mode` with the threshold chosen by Otsu's method — best for a bimodal histogram. Single-channel input
+    * only.
+    */
   def otsu(mode: Mode = Mode.Binary): Threshold = Threshold(mode, Some(Auto.Otsu))
+
+  /** `mode` with the threshold chosen by the triangle method — best for a single dominant histogram peak.
+    * 8-bit single-channel input only.
+    */
   def triangle(mode: Mode = Mode.Binary): Threshold = Threshold(mode, Some(Auto.Triangle))
 
 /** What threshold actually returns.
@@ -308,6 +327,12 @@ final case class ImreadFlags(
     if ignoreOrientation then base | Imgcodecs.IMREAD_IGNORE_ORIENTATION else base
 
 object ImreadFlags:
+
+  /** Full-size, 3-channel BGR (`IMREAD_COLOR`) — the default for every read. */
   val Color: ImreadFlags = ImreadFlags(ImreadColor.Color)
+
+  /** Full-size, single-channel greyscale (`IMREAD_GRAYSCALE`). */
   val Grayscale: ImreadFlags = ImreadFlags(ImreadColor.Grayscale)
+
+  /** As stored, alpha and bit depth included (`IMREAD_UNCHANGED`). */
   val Unchanged: ImreadFlags = ImreadFlags(ImreadColor.Unchanged)

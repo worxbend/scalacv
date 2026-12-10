@@ -111,12 +111,12 @@ class ContoursTest extends munit.FunSuite:
 
   test("a Contour built from a mutable buffer is insulated from later edits to the buffer"):
     // Construction copies the points into an immutable Vector: without the copy the lazy metrics would
-    // observe whatever the caller's buffer holds at measurement time, not at construction time.
-    val buf = scala.collection.mutable.ArrayBuffer(Point(0, 0), Point(4, 0), Point(4, 3))
-    val c = Contour(buf.toSeq)
+    // observe whatever the caller's buffer holds at measurement time, not at construction time. The Seq is
+    // a zero-copy view over the array, so mutating the array is visible through any reference that kept it.
+    val backing = Array(Point(0, 0), Point(4, 0), Point(4, 3))
+    val c = Contour(scala.collection.immutable.ArraySeq.unsafeWrapArray(backing))
     val before = c.points
-    buf(0) = Point(-50, -50)
-    buf += Point(100, 100)
+    backing(0) = Point(-50, -50)
     assertEquals(c.points, before)
     assertEquals(c.points, Seq(Point(0, 0), Point(4, 0), Point(4, 3)))
     assertEqualsDouble(c.area, 6.0, 0.001) // the original 3-4-5-right-triangle half, not the mutated buffer

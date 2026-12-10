@@ -161,6 +161,17 @@ class GraphicsDeepTest extends munit.FunSuite:
       assertEquals(written, Right(4L))
     finally Files.deleteIfExists(out): Unit
 
+  test("Animation.frames propagates the frame's own exception after closing the rendered canvases"):
+    val boom = new RuntimeException("boom")
+    val thrown = intercept[RuntimeException] {
+      Animation.frames(4, 20, 20)(i => if i == 2 then throw boom else Picture.dot(Point(10, 10)))
+    }
+    assert(thrown eq boom, "the frame's failure must propagate unchanged")
+    assertEquals(thrown.getSuppressed.toSeq, Seq.empty[Throwable])
+
+  test("Picture.dot is a white marker"):
+    assertEquals(Picture.dot(Point(3, 4), 2), Picture.marker(Point(3, 4), Color.White, 2))
+
   // -- transforms and layout ---------------------------------------------------------------------------
 
   test("transforms apply innermost first: rotate(90) then translate(100, 0) lands where the maths says"):

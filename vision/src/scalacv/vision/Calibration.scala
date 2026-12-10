@@ -30,12 +30,12 @@ final case class ChessboardPattern(columns: Int, rows: Int, squareSize: Double =
   /** Total inner corners the detector should find — `columns × rows`. */
   def corners: Int = columns * rows
 
-  private[scalacv] def patternSize: CvSize = CvSize(columns.toDouble, rows.toDouble)
+  private[vision] def patternSize: CvSize = CvSize(columns.toDouble, rows.toDouble)
 
   /** The inner corners as 3D model points on the `z = 0` plane, in `findChessboardCorners`' row-major order
     * and scaled by [[squareSize]]. Caller-owned; release it.
     */
-  private[scalacv] def objectPoints: MatOfPoint3f =
+  private[vision] def objectPoints: MatOfPoint3f =
     val pts =
       for
         r <- 0 until rows

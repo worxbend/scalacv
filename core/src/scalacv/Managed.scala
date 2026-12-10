@@ -142,6 +142,7 @@ final class Managed[A] private (initial: A, releaser: Releasable[A]) extends Aut
 
   override def close(): Unit = release()
 
+  /** True once this handle has been released or its object moved to another handle. */
   def isReleased: Boolean = ref.get == null
 
   /** Runs `f` synchronously and releases afterwards. A lazy effect returned by `f` is not executed here.
@@ -163,6 +164,7 @@ object Managed:
     */
   private val TrackOwnership: Boolean = java.lang.Boolean.getBoolean("scalacv.trackOwnership")
 
+  /** Takes ownership of `a`: the returned handle frees it exactly once, through `r`, on the first release. */
   def apply[A](a: A)(using r: Releasable[A]): Managed[A] = new Managed(a, r)
 
   /** Scoped acquisition — the form to reach for by default.

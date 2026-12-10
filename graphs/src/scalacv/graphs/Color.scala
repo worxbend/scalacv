@@ -17,7 +17,9 @@ final case class Color(red: Int, green: Int, blue: Int, alpha: Int = 255):
   /** True when fully opaque. */
   def opaque: Boolean = alpha >= 255
 
-  /** The same colour at a new alpha. */
+  /** The same colour at a new alpha, clamped to `[0, 255]` — unlike the constructor, which rejects
+    * out-of-range channels.
+    */
   def withAlpha(a: Int): Color = copy(alpha = clamp(a))
 
   /** Reduces the alpha by `amount` in `[0, 1]` — `fadeOut(0.5)` is half as opaque. */
@@ -25,7 +27,7 @@ final case class Color(red: Int, green: Int, blue: Int, alpha: Int = 255):
 
   /** Mixes `amount` (`[0, 1]`) of `other` into this colour. */
   def blend(other: Color, amount: Double): Color =
-    val t = math.max(0.0, math.min(1.0, amount))
+    val t = Color.clampUnit(amount)
     Color(
       mix(red, other.red, t),
       mix(green, other.green, t),
@@ -50,12 +52,12 @@ final case class Color(red: Int, green: Int, blue: Int, alpha: Int = 255):
   /** More vivid: pushes saturation up by `amount` in `[0, 1]`. */
   def saturate(amount: Double): Color =
     val (h, s, l) = hsl
-    Color.hsl(h, s + (1 - s) * clampUnit(amount), l, alpha)
+    Color.hsl(h, s + (1 - s) * Color.clampUnit(amount), l, alpha)
 
   /** Less vivid: pulls saturation down by `amount` in `[0, 1]`. `desaturate(1)` is grey. */
   def desaturate(amount: Double): Color =
     val (h, s, l) = hsl
-    Color.hsl(h, s * (1 - clampUnit(amount)), l, alpha)
+    Color.hsl(h, s * (1 - Color.clampUnit(amount)), l, alpha)
 
   /** This colour's hue (degrees), saturation and lightness (`[0, 1]`). */
   def hsl: (Double, Double, Double) =
@@ -83,14 +85,16 @@ final case class Color(red: Int, green: Int, blue: Int, alpha: Int = 255):
     */
   def toBgrScalar: Scalar = Scalar(blue.toDouble, green.toDouble, red.toDouble)
 
-  // Internal shorthand for the graphics layer's own call sites; same value as [[toBgrScalar]].
+  // No callers remain: kept only because the 0.4.x jars expose it in bytecode and the japicmp gate
+  // (ci/binary-compatibility.py) forbids removing it. Use [[toBgrScalar]].
   private[scalacv] def toBgr: Scalar = toBgrScalar
 
   private def clamp(v: Int): Int = math.max(0, math.min(255, v))
-  private def clampUnit(v: Double): Double = math.max(0.0, math.min(1.0, v))
   private def mix(a: Int, b: Int, t: Double): Int = (a + (b - a) * t).round.toInt
 
 object Color:
+
+  private def clampUnit(v: Double): Double = math.max(0.0, math.min(1.0, v))
 
   def rgb(red: Int, green: Int, blue: Int): Color = Color(red, green, blue)
   def rgba(red: Int, green: Int, blue: Int, alpha: Int): Color = Color(red, green, blue, alpha)
@@ -105,8 +109,8 @@ object Color:
   def hsl(hue: Double, saturation: Double, lightness: Double, alpha: Int = 255): Color =
     require(hue.isFinite, s"hue must be finite, got $hue")
     val h = ((hue % 360) + 360) % 360 / 360.0
-    val s = math.max(0.0, math.min(1.0, saturation))
-    val l = math.max(0.0, math.min(1.0, lightness))
+    val s = clampUnit(saturation)
+    val l = clampUnit(lightness)
     if s == 0 then gray((l * 255).round.toInt).withAlpha(alpha)
     else
       val q = if l < 0.5 then l * (1 + s) else l + s - l * s

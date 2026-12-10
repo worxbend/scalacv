@@ -2,7 +2,7 @@ package scalacv.vision.internal
 
 import java.io.File
 
-import scalacv.{Cv, CvError, Releasable}
+import scalacv.{Cleanup, Cv, CvError, Releasable}
 
 /** The one way a native model object is loaded from a file in this module.
   *
@@ -71,15 +71,7 @@ private[vision] object ModelLoader:
             )
           )
         else
-          val validation =
-            try validate(a)
-            catch
-              case error: Throwable =>
-                try releasable.release(a)
-                catch
-                  case releaseError: Throwable =>
-                    if releaseError ne error then error.addSuppressed(releaseError)
-                throw error
+          val validation = Cleanup.releasingOnFailure(releasable.release(a))(validate(a))
           validation match
             case Some(reason) =>
               // The handle is real even though the model is not, so it still has to be freed.

@@ -1,7 +1,8 @@
 package scalacv.vision
 
 import org.opencv.core.Rect as CvRect
-import org.opencv.video.Tracker as CvTracker
+import org.opencv.tracking.{TrackerCSRT, TrackerKCF}
+import org.opencv.video.{Tracker as CvTracker, TrackerMIL}
 
 import scalacv.*
 
@@ -81,9 +82,9 @@ object Tracker:
     */
   def create(kind: TrackerKind): Either[CvError, Tracker] =
     val native: CvTracker = kind match
-      case TrackerKind.Csrt => org.opencv.tracking.TrackerCSRT.create()
-      case TrackerKind.Kcf => org.opencv.tracking.TrackerKCF.create()
-      case TrackerKind.Mil => org.opencv.video.TrackerMIL.create()
+      case TrackerKind.Csrt => TrackerCSRT.create()
+      case TrackerKind.Kcf => TrackerKCF.create()
+      case TrackerKind.Mil => TrackerMIL.create()
     // A build without a given algorithm returns null here; wrapping it in Managed would surface later as an
     // opaque "already released" at the first `init`. That is an environment failure, not a programmer error,
     // so it travels in the Either like every other native-resource factory (FaceDetect.create,

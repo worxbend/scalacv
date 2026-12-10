@@ -1,6 +1,6 @@
 package scalacv.vision
 
-import org.opencv.core.{Core, CvType, Mat}
+import org.opencv.core.{Core, CvType, Mat, Scalar as CvScalar}
 import org.opencv.imgproc.Imgproc
 
 import scalacv.*
@@ -56,7 +56,7 @@ object Screen:
     Managed.scope: own =>
       val result = own(Mat())
       Cv.orThrow("matchTemplate")(Imgproc.matchTemplate(img, tmpl, result, Imgproc.TM_CCOEFF_NORMED))
-      val eligible = own(Mat(result.rows, result.cols, CvType.CV_8UC1, org.opencv.core.Scalar(255)))
+      val eligible = own(Mat(result.rows, result.cols, CvType.CV_8UC1, CvScalar(255)))
       val hits = List.newBuilder[TemplateMatch]
       var found = 0
       var searching = true
@@ -73,7 +73,7 @@ object Screen:
           val y0 = math.max(0, y - th + 1)
           val x1 = math.min(result.cols.toLong, x.toLong + tw).toInt
           val y1 = math.min(result.rows.toLong, y.toLong + th).toInt
-          Managed.use(eligible.submat(y0, y1, x0, x1))(patch => patch.setTo(org.opencv.core.Scalar(0)): Unit)
+          Managed.use(eligible.submat(y0, y1, x0, x1))(patch => patch.setTo(CvScalar(0)): Unit)
         else searching = false
       hits.result()
 
@@ -103,12 +103,4 @@ object Screen:
       .use: d =>
         Mats
           .grayscale(d)
-          .use: gray =>
-            gray
-              .threshold(threshold.toDouble, 255)
-              .image
-              .use: mask =>
-                mask
-                  .dilate(radius = 2)
-                  .use: merged =>
-                    Mats.blobs(merged, minArea)
+          .use(gray => ChangeMask.use(gray, threshold)(merged => Mats.blobs(merged, minArea)))

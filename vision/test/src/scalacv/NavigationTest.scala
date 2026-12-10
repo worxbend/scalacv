@@ -116,6 +116,12 @@ class NavigationTest extends munit.FunSuite:
         // recoverPose returns a UNIT translation direction (monocular scale is unobservable)...
         val mag = math.sqrt(motion.translation.map(v => v * v).sum)
         assert(math.abs(mag - 1.0) < 0.05, s"translation should be a unit direction, magnitude was $mag")
+        // The camera moved purely along X, so the direction is (almost) entirely X. Its sign depends on
+        // recoverPose's frame convention, so only the axis is asserted.
+        assert(
+          math.abs(motion.translation(0)) > 0.95,
+          s"translation should lie along X, got ${motion.translation}"
+        )
         // ...and, since the synthetic motion was a pure translation with no turn, a near-identity rotation.
         val rot = motion.rotation
         assert(

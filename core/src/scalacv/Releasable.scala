@@ -159,7 +159,8 @@ private object NativeFinalizer:
       case e: IllegalAccessException =>
         throw CvError.NativesMissing(
           s"cannot disarm ${target.getClass.getName}.nativeObj (${e.getMessage}); refusing to " +
-            "free it, because the binding's finalizer would then free it a second time"
+            "free it, because the binding's finalizer would then free it a second time",
+          e
         )
 
   private def findNativeObj(cls: Class[?]): java.lang.reflect.Field =

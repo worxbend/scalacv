@@ -37,13 +37,9 @@ final class DisparityMeasurement private (
       "display scale must be finite and positive"
     )
     val out = Managed(Mat())
-    try
+    Cleanup.releasingOnFailure(out.release()):
       values.get.convertTo(out.get, CvType.CV_8U, 255.0 / maxDisparityPixels)
       Image.wrap(out)
-    catch
-      case e: Throwable =>
-        out.release()
-        throw e
 
   /** Releases both native buffers. Idempotent. */
   def close(): Unit =
@@ -60,9 +56,9 @@ object DisparityMeasurement:
       "disparity must be nonempty 2-D CV_32FC1 in pixels"
     )
     val values = Managed(pixels.clone())
-    try
+    Cleanup.releasingOnFailure(values.release()):
       val mask = Managed(Mat.zeros(pixels.rows, pixels.cols, CvType.CV_8UC1))
-      try
+      Cleanup.releasingOnFailure(mask.release()):
         val row = new Array[Float](pixels.cols)
         val valid = new Array[Byte](pixels.cols)
         for y <- 0 until pixels.rows do
@@ -73,11 +69,3 @@ object DisparityMeasurement:
           values.get.put(y, 0, row)
           mask.get.put(y, 0, valid)
         new DisparityMeasurement(values, mask)
-      catch
-        case e: Throwable =>
-          mask.release()
-          throw e
-    catch
-      case e: Throwable =>
-        values.release()
-        throw e

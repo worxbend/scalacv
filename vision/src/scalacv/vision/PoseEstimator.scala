@@ -73,12 +73,10 @@ object PoseEstimator:
     // CvException about total-size mismatch. Name it instead, the way FaceDetect names a wrong column count.
     val expected = k * 3
     if output.total() != expected then
-      throw CvError.NativeCall(
+      throw internal.ModelOutput.mismatch(
         "decoding the pose regression output",
-        IllegalStateException(
-          s"expected $expected values (K=$k keypoints × (y, x, score)) but the model produced ${output.total()}. " +
-            "This is not the regression pose model this topology decodes."
-        )
+        s"expected $expected values (K=$k keypoints × (y, x, score)) but the model produced ${output.total()}. " +
+          "This is not the regression pose model this topology decodes."
       )
     require(shape == Vector(k, 3) || shape == Vector(1, 1, k, 3), "regression requires [K,3] or [1,1,K,3]")
     Managed.use(output.reshape(1, k)): flat => // k rows x 3 cols (y, x, score)
@@ -93,12 +91,10 @@ object PoseEstimator:
     // `size(1..3)` reads dimensions that only exist on a 4-D [1, K, H, W] tensor; on anything else it throws a
     // raw CvException. Name the shape mismatch up front, mirroring FaceDetect's wrong-column-count error.
     if output.dims() != 4 then
-      throw CvError.NativeCall(
+      throw internal.ModelOutput.mismatch(
         "decoding the pose heatmap output",
-        IllegalStateException(
-          s"expected a 4-D [1, K, H, W] heatmap tensor but the model produced a ${output.dims()}-D output. " +
-            "This is not the heatmap pose model this topology decodes."
-        )
+        s"expected a 4-D [1, K, H, W] heatmap tensor but the model produced a ${output.dims()}-D output. " +
+          "This is not the heatmap pose model this topology decodes."
       )
     val shape = TensorShape.validate(output, imageSize)
     require(shape.head == 1, "heatmap batch size must be one")
@@ -108,12 +104,10 @@ object PoseEstimator:
     // A plane count that disagrees with the topology is a malformed model output, the same failure class as
     // the dims check above — so it is the same NativeCall, not a programmer-error IllegalArgumentException.
     if k != topology.size then
-      throw CvError.NativeCall(
+      throw internal.ModelOutput.mismatch(
         "decoding the pose heatmap output",
-        IllegalStateException(
-          s"the model has $k keypoints but ${topology.names.size} were named. " +
-            "This is not the heatmap pose model this topology decodes."
-        )
+        s"the model has $k keypoints but ${topology.names.size} were named. " +
+          "This is not the heatmap pose model this topology decodes."
       )
     Managed.use(output.reshape(1, k)): flat => // k rows x (h*w) cols
       val plane = Array.ofDim[Float](h * w)

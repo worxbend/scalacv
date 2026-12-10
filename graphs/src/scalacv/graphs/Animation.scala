@@ -1,5 +1,8 @@
 package scalacv.graphs
 
+import scala.collection.mutable.ArrayBuffer
+import scala.util.control.NonFatal
+
 import org.opencv.core.{Mat, MatOfInt}
 import org.opencv.imgcodecs.{Animation as CvAnimation, Imgcodecs}
 
@@ -25,11 +28,48 @@ object Animation:
 
   /** Removes a half-written output after a failed render or encode. A truncated video or GIF still opens in a
     * player, so a partial file reads as success; deleting it makes a failure a failure. Best-effort — a
-    * cleanup that itself fails must not mask the original error.
+    * cleanup that itself fails must not mask the original error, so it is suppressed on `cause` instead.
     */
-  private def deletePartial(path: String): Unit =
+  private def deletePartial(path: String, cause: Throwable): Unit =
     try java.nio.file.Files.deleteIfExists(java.nio.file.Path.of(path)): Unit
-    catch case _: Throwable => ()
+    catch case NonFatal(e) => cause.addSuppressed(e)
+
+  /** Closes the recorder after the frame loop. With no `failure` a close error propagates as the result;
+    * after a failure, a non-fatal close error is suppressed on it so the recorded failure is the one
+    * reported.
+    */
+  private def closeAfter(recorder: Recorder, failure: Throwable | Null): Unit =
+    failure match
+      case null => recorder.close()
+      case primary: Throwable =>
+        try recorder.close()
+        catch case NonFatal(e) => primary.addSuppressed(e)
+
+  /** Renders `count` frames as owned canvases, in frame order. If rendering throws, the canvases already
+    * built are closed before the exception propagates: nobody else holds them yet.
+    */
+  private def renderAll(count: Int, width: Int, height: Int, background: Color)(
+      frame: Int => Picture
+  ): List[Image] =
+    // Accumulated in a buffer rather than by `List.tabulate`: tabulate has nowhere to put the canvases it
+    // already built when element k throws, so they would leak.
+    val rendered = ArrayBuffer.empty[Image]
+    Cleanup.releasingOnFailure(closeAll(rendered)):
+      var i = 0
+      while i < count do
+        rendered += frame(i).render(width, height, background)
+        i += 1
+      rendered.toList
+
+  /** Closes every image, even after one close throws; the first failure propagates with the later ones ranked
+    * and suppressed on it by [[Cleanup.preferFailure]].
+    */
+  private def closeAll(images: Iterable[Image]): Unit =
+    var failure: Option[Throwable] = None
+    images.foreach: image =>
+      try image.close()
+      catch case e: Throwable => failure = Some(failure.fold(e)(Cleanup.preferFailure(_, e)))
+    failure.foreach(e => throw e)
 
   /** Renders `frames` frames — each the picture `frame(i)` drawn on a `width`×`height` `background` canvas —
     * and writes them to `path` as a video at `fps`. Returns the number of frames written, or a `Left` if the
@@ -72,15 +112,15 @@ object Animation:
               finally canvas.close()
               i += 1
           catch case e => failure = e
-          finally recorder.close()
+          finally closeAfter(recorder, failure)
           // A CvError (a failed encode) becomes a Left; a bad Picture's IllegalArgumentException stays a throw.
           failure match
             case null => Right(written)
             case cv: CvError =>
-              deletePartial(path)
+              deletePartial(path, cv)
               Left(cv)
-            case other =>
-              deletePartial(path)
+            case other: Throwable =>
+              deletePartial(path, other)
               throw other
 
   /** Renders `count` frames as owned [[Image]]s (each `frame(i)` on a fresh `width`×`height` `background`
@@ -103,19 +143,7 @@ object Animation:
       frame: Int => Picture
   ): Seq[Image] =
     require(count >= 0, s"count cannot be negative, got $count")
-    // Accumulated in a buffer under a catch rather than by `List.tabulate`: tabulate has nowhere to put the
-    // canvases it already built when element k throws, so they leak. Same argument as `gif` below.
-    val rendered = scala.collection.mutable.ArrayBuffer.empty[Image]
-    try
-      var i = 0
-      while i < count do
-        rendered += frame(i).render(width, height, background)
-        i += 1
-      rendered.toList
-    catch
-      case e =>
-        rendered.foreach(_.close())
-        throw e
+    renderAll(count, width, height, background)(frame)
 
   /** Renders `count` frames one at a time and hands each to `f` as an owned [[Image]] that is **closed for
     * you** when `f` returns — on success, on failure, and on exception.
@@ -167,30 +195,29 @@ object Animation:
     require(fps > 0, s"fps must be positive, got $fps")
     if frames == 0 then Right(0L)
     else
-      // Rendered INSIDE the try, not eagerly before it: each frame(i).render owns a Mat, and if
-      // render throws partway (a throwing frame lambda, a Picture that fails on a later frame) the
-      // frames already built must still be closed. Accumulating in the try's own buffer makes the
-      // finally cover them; the previous `Vector.tabulate` ran before the try and leaked them.
-      val images = scala.collection.mutable.ArrayBuffer.empty[Image]
-      val result =
-        try
-          var i = 0
-          while i < frames do
-            images += frame(i).render(width, height, background)
-            i += 1
-          Managed(CvAnimation()).use: anim =>
-            anim.set_loop_count(if loop then 0 else 1)
-            val list = java.util.ArrayList[Mat](frames)
-            images.foreach(img => list.add(img.mat))
-            anim.set_frames(list)
-            val durationMs = math.max(1, math.round(1000.0 / fps).toInt)
-            Managed.use(MatOfInt(Array.fill(frames)(durationMs)*)): durations =>
-              anim.set_durations(durations)
-              Cv.attempt(s"imwriteanimation('$path')")(Imgcodecs.imwriteanimation(path, anim)).flatMap {
-                case true => Right(frames.toLong)
-                case false => Left(CvError.EncodeFailed(path, "imwriteanimation returned false"))
-              }
-        finally images.foreach(_.close())
+      val images = renderAll(frames, width, height, background)(frame)
+      val result = Cleanup.releasingOnFailure(closeAll(images))(encodeGif(path, images, fps, loop))
+      closeAll(images)
       // A returned-false or CvException encode can still leave a half-written GIF behind; drop it.
-      if result.isLeft then deletePartial(path)
+      result.left.foreach(deletePartial(path, _))
       result
+
+  /** Hands every canvas to `imwriteanimation` in one call. The caller owns and closes `images`. */
+  private def encodeGif(
+      path: String,
+      images: List[Image],
+      fps: Double,
+      loop: Boolean
+  ): Either[CvError, Long] =
+    Managed(CvAnimation()).use: anim =>
+      anim.set_loop_count(if loop then 0 else 1)
+      val list = java.util.ArrayList[Mat](images.size)
+      images.foreach(img => list.add(img.mat))
+      anim.set_frames(list)
+      val durationMs = math.max(1, math.round(1000.0 / fps).toInt)
+      Managed.use(MatOfInt(Array.fill(images.size)(durationMs)*)): durations =>
+        anim.set_durations(durations)
+        Cv.attempt(s"imwriteanimation('$path')")(Imgcodecs.imwriteanimation(path, anim)).flatMap {
+          case true => Right(images.size.toLong)
+          case false => Left(CvError.EncodeFailed(path, "imwriteanimation returned false"))
+        }

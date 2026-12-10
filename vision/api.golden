@@ -474,7 +474,7 @@ final class scalacv.vision.ObjectTracker
   def update(scala.collection.immutable.Seq<scalacv.Rect>): scala.collection.immutable.Seq<scalacv.vision.ObjectTrack>
 final class scalacv.vision.ObjectTracker.Trk
   extends java.lang.Object
-  def <init>(int, scalacv.vision.Kalman, scala.Tuple2<java.lang.Object, java.lang.Object>, scalacv.Rect, int, int, int): void
+  def <init>(int, scalacv.vision.Kalman, scalacv.Rect, int, int, int): void
   def age(): int
   def age_$eq(int): void
   def box(): scalacv.Rect
@@ -483,8 +483,6 @@ final class scalacv.vision.ObjectTracker.Trk
   def hits_$eq(int): void
   def id(): int
   def kalman(): scalacv.vision.Kalman
-  def size(): scala.Tuple2<java.lang.Object, java.lang.Object>
-  def size_$eq(scala.Tuple2<java.lang.Object, java.lang.Object>): void
   def timeSinceUpdate(): int
   def timeSinceUpdate_$eq(int): void
 final class scalacv.vision.Obstacle
@@ -853,6 +851,11 @@ object scalacv.vision.Cascades.package
   def detectHaar$default$4(scalacv.Image): int
   def detectHaar$default$5(scalacv.Image): scala.Option<scalacv.Size>
   def detectHaar(scalacv.Image, org.opencv.objdetect.CascadeClassifier, double, int, scala.Option<scalacv.Size>): scala.collection.immutable.Seq<scalacv.Rect>
+object scalacv.vision.ChangeMask
+  extends java.lang.Object
+  implements java.io.Serializable
+  def MergeRadius(): int
+  def use<A>(org.opencv.core.Mat, int, scala.Function1<org.opencv.core.Mat, A>): A
 object scalacv.vision.ChessboardPattern
   extends java.lang.Object
   implements java.io.Serializable, scala.deriving.Mirror$Product
@@ -1068,6 +1071,7 @@ object scalacv.vision.MotionDetector
   def frameDifference$default$3(): int
   def frameDifference$default$4(): double
   def frameDifference(int, int, int, double): scalacv.vision.MotionDetector
+  def scalacv$vision$MotionDetector$$$closedDetector(): java.lang.IllegalStateException
   def scalacv$vision$MotionDetector$$$measure(org.opencv.core.Mat, int, double): scalacv.vision.Motion
   def scalacv$vision$MotionDetector$$$prepare(org.opencv.core.Mat, int): scalacv.Managed<org.opencv.core.Mat>
   final def scalacv$vision$MotionDetector$$$given_Releasable_BackgroundSubtractorMOG2(): scalacv.Releasable<org.opencv.video.BackgroundSubtractorMOG2>
@@ -1094,7 +1098,7 @@ object scalacv.vision.ObjectTracker
   def create(double, int, int): scalacv.vision.ObjectTracker
   def iou(scalacv.Rect, scalacv.Rect): double
   def scalacv$vision$ObjectTracker$$$center(scalacv.Rect): scalacv.Point
-  def scalacv$vision$ObjectTracker$$$centeredRect(scalacv.Point, scala.Tuple2<java.lang.Object, java.lang.Object>): scalacv.Rect
+  def scalacv$vision$ObjectTracker$$$centeredRect(scalacv.Point, int, int): scalacv.Rect
 object scalacv.vision.ObjectTracker.package
   extends java.lang.Object
   implements java.io.Serializable
@@ -1152,6 +1156,7 @@ object scalacv.vision.Odometry
   extends java.lang.Object
   implements java.io.Serializable
   def monocular(scalacv.Intrinsics): scalacv.vision.Odometry
+  static final val scalacv$vision$Odometry$$$MinTrackedPoints: int
 object scalacv.vision.OpticalFlow
   extends java.lang.Object
   implements java.io.Serializable
@@ -1200,8 +1205,11 @@ object scalacv.vision.PoseTopology
   implements java.io.Serializable, scala.deriving.Mirror$Product
   def CocoBody17(): scalacv.vision.PoseTopology
   def Hand21(): scalacv.vision.PoseTopology
+  def Hand21Wrist(): int
   def apply(scala.collection.immutable.Seq<java.lang.String>, scala.collection.immutable.Seq<scala.Tuple2<java.lang.Object, java.lang.Object>>): scalacv.vision.PoseTopology
   def fromProduct(scala.Product): scalacv.vision.PoseTopology
+  def hand21Pip(int): int
+  def hand21Tip(int): int
   def unapply(scalacv.vision.PoseTopology): scalacv.vision.PoseTopology
 object scalacv.vision.Qr
   extends java.lang.Object
@@ -1292,6 +1300,10 @@ object scalacv.vision.internal.ModelLoader
   implements java.io.Serializable
   def loadNative$default$4<A>(): scala.Function1<A, scala.Option<java.lang.String>>
   def loadNative<A>(java.lang.String, java.lang.String, scala.Function0<java.lang.String>, scala.Function1<A, scala.Option<java.lang.String>>, scala.Function0<A>, scalacv.Releasable<A>): scala.util.Either<scalacv.CvError, A>
+object scalacv.vision.internal.ModelOutput
+  extends java.lang.Object
+  implements java.io.Serializable
+  def mismatch(java.lang.String, java.lang.String): scalacv.CvError
 trait scalacv.vision.MotionDetector
   implements java.lang.AutoCloseable
   abstract def detect(scalacv.Image): scalacv.vision.Motion

@@ -159,9 +159,11 @@ sealed trait Picture:
 
   /** Sets the outline colour (a group default its members may override). */
   def strokeColor(color: Color): Picture = styled(StylePatch(strokeColor = Some(Some(color))))
-  def strokeWidth(width: Int): Picture = styled(StylePatch(strokeWidth = Some(math.max(1, width))))
+
+  /** Sets the outline width in pixels. Values below 1 are clamped to 1, as in [[stroke]]. */
+  def strokeWidth(width: Int): Picture = styled(StylePatch(strokeWidth = Some(clampWidth(width))))
   def stroke(color: Color, width: Int = 1): Picture =
-    styled(StylePatch(strokeColor = Some(Some(color)), strokeWidth = Some(math.max(1, width))))
+    styled(StylePatch(strokeColor = Some(Some(color)), strokeWidth = Some(clampWidth(width))))
   def noStroke: Picture = styled(StylePatch(strokeColor = Some(None)))
 
   /** Sets the fill colour (for closed shapes). */
@@ -179,6 +181,8 @@ sealed trait Picture:
   def smooth(on: Boolean = true): Picture = styled(StylePatch(antialias = Some(on)))
 
   private def styled(patch: StylePatch): Picture = Picture.Styled(this, patch)
+
+  private def clampWidth(width: Int): Int = math.max(1, width)
 
   /** Sends this scene to an independently implemented, destination-bound renderer. */
   def renderWith(renderer: Renderer): Unit = renderer.render(this)
@@ -269,27 +273,28 @@ object Picture:
 
   /** A cubic Bézier curve through the two endpoints, pulled toward the two control points. */
   def curve(p0: Point, c0: Point, c1: Point, p1: Point, segments: Int = 32): Picture =
-    require(segments > 0, "segments must be positive")
-    polyline((0 to segments).map { i =>
-      val t = i.toDouble / segments
+    sampledCurve(segments) { t =>
       val u = 1 - t
       Point(
         u * u * u * p0.x + 3 * u * u * t * c0.x + 3 * u * t * t * c1.x + t * t * t * p1.x,
         u * u * u * p0.y + 3 * u * u * t * c0.y + 3 * u * t * t * c1.y + t * t * t * p1.y
       )
-    })
+    }
 
   /** A quadratic Bézier curve from `p0` to `p1`, bent toward `control`. */
   def quadraticCurve(p0: Point, control: Point, p1: Point, segments: Int = 24): Picture =
-    require(segments > 0, "segments must be positive")
-    polyline((0 to segments).map { i =>
-      val t = i.toDouble / segments
+    sampledCurve(segments) { t =>
       val u = 1 - t
       Point(
         u * u * p0.x + 2 * u * t * control.x + t * t * p1.x,
         u * u * p0.y + 2 * u * t * control.y + t * t * p1.y
       )
-    })
+    }
+
+  /** A polyline through `at(t)` for `segments + 1` evenly spaced `t` in `[0, 1]`, endpoints included. */
+  private def sampledCurve(segments: Int)(at: Double => Point): Picture =
+    require(segments > 0, "segments must be positive")
+    polyline((0 to segments).map(i => at(i.toDouble / segments)))
 
   /** A text label on a filled background box — the readable way to tag a detection. `at` is the box's
     * top-left; the box is sized to the text plus `padding` on every side.
@@ -329,8 +334,10 @@ object Picture:
       Point(center.x + ex * cos - ey * sin, center.y + ex * sin + ey * cos)
     }
 
-  /** A filled dot (fill it with a colour; the default is white). */
-  def dot(at: Point, radius: Double = 3): Picture = circle(at, radius).fillColor(Color.White).noStroke
+  /** A white filled dot. The white fill is set at the leaf, so an outer `.fillColor` does not override it;
+    * use [[marker]] for a coloured dot.
+    */
+  def dot(at: Point, radius: Double = 3): Picture = marker(at, Color.White, radius)
 
   /** A keypoint marker — a filled dot in `color`. */
   def marker(at: Point, color: Color, radius: Double = 3): Picture =

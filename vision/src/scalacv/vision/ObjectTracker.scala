@@ -41,7 +41,7 @@ final class ObjectTracker private (
   private final class Trk(
       val id: Int,
       val kalman: Kalman,
-      var size: (Int, Int),
+      // Its width and height are the track's size: predict re-centres the box, keeping both.
       var box: Rect,
       var hits: Int,
       var age: Int,
@@ -97,25 +97,32 @@ final class ObjectTracker private (
   private def predictTracks(): Unit =
     tracks.foreach: t =>
       val c = t.kalman.predict()
-      t.box = ObjectTracker.centeredRect(c, t.size)
+      t.box = ObjectTracker.centeredRect(c, t.box.width, t.box.height)
       t.age += 1
       t.timeSinceUpdate += 1
 
   private def correctMatches(matched: Map[Int, Int], detections: Seq[Rect]): Unit =
     matched.foreach: (ti, di) =>
       val det = detections(di)
-      tracks(ti).kalman.correct(ObjectTracker.center(det)): Unit
-      tracks(ti).size = (det.width, det.height)
-      tracks(ti).box = det
-      tracks(ti).hits += 1
-      tracks(ti).timeSinceUpdate = 0
+      val t = tracks(ti)
+      t.kalman.correct(ObjectTracker.center(det)): Unit
+      t.box = det
+      t.hits += 1
+      t.timeSinceUpdate = 0
 
   private def spawnUnmatched(detections: Seq[Rect], matchedDets: Set[Int]): Unit =
     detections.indices
       .filterNot(matchedDets)
       .foreach: di =>
         val det = detections(di)
-        tracks += Trk(nextId, Kalman.point(ObjectTracker.center(det)), (det.width, det.height), det, 1, 0, 0)
+        tracks += Trk(
+          id = nextId,
+          kalman = Kalman.point(ObjectTracker.center(det)),
+          box = det,
+          hits = 1,
+          age = 0,
+          timeSinceUpdate = 0
+        )
         nextId += 1
         total += 1
 
@@ -194,8 +201,8 @@ object ObjectTracker:
 
   private def center(r: Rect): Point = Point(r.x + r.width / 2.0, r.y + r.height / 2.0)
 
-  private def centeredRect(c: Point, size: (Int, Int)): Rect =
-    Rect(math.round(c.x - size._1 / 2.0).toInt, math.round(c.y - size._2 / 2.0).toInt, size._1, size._2)
+  private def centeredRect(c: Point, width: Int, height: Int): Rect =
+    Rect(math.round(c.x - width / 2.0).toInt, math.round(c.y - height / 2.0).toInt, width, height)
 
   /** Intersection-over-union of two boxes: 0 when disjoint, 1 when identical. */
   private[scalacv] def iou(a: Rect, b: Rect): Double =

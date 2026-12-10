@@ -103,6 +103,15 @@ class MotionTest extends munit.FunSuite:
     d.reset() // reset stays legal after close
     d.close() // and close stays idempotent
 
+  test("background subtraction stays closed when reset after close"):
+    // reset used to build a fresh MOG2 and re-arm a closed detector, leaking the model it installed.
+    val d = MotionDetector.backgroundSubtraction()
+    d.close()
+    d.reset()
+    val e = intercept[IllegalStateException](motionOf(d, 20))
+    assert(e.getMessage.contains("closed"), e.getMessage)
+    d.close() // close stays idempotent
+
   test("frameDifference rejects a blur radius whose kernel side would overflow Int"):
     // `radius * 2 + 1` wraps negative past (Int.MaxValue - 1) / 2; without the guard the factory accepts the
     // radius and the first `detect` fails with a misleading "a Size cannot be negative".

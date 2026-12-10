@@ -58,7 +58,7 @@ object Qr:
           val quads = DetectorQuads.read(points)
           texts.asScala.iterator.zipWithIndex
             .map: (text, i) =>
-              QrCode(text, if i < quads.size then quads(i) else Seq.empty)
+              QrCode(text, quads.lift(i).getOrElse(Seq.empty))
             .toSeq
 
 /** The predefined ArUco dictionaries.
@@ -132,7 +132,7 @@ object Aruco:
             val quads = corners.asScala.toSeq
             (0 until ids.rows).iterator
               .map: i =>
-                val corner = if i < quads.size then DetectorQuads.first(quads(i)) else Seq.empty
+                val corner = quads.lift(i).fold(Seq.empty[Point])(DetectorQuads.first)
                 ArucoMarker(ids.get(i, 0)(0).toInt, corner)
               .toSeq
           finally corners.asScala.foreach(_.release())

@@ -1,5 +1,7 @@
 package scalacv
 
+import scala.util.Using
+
 import scalacv.vision.*
 
 /** The visual-navigation front end on synthetic scenes, headless: track motion with optical flow, match ORB
@@ -17,21 +19,21 @@ import scalacv.vision.*
         Thickness.Filled
       )
 
-  val a = scene(0, 0)
-  val b = scene(6, 4)
-  try
-    // Optical flow: follow corners from a to b.
-    val tracks = OpticalFlow.track(a, b).filter(_.found)
-    val dx = tracks.map(_.displacement.x).sum / math.max(1, tracks.size)
-    val dy = tracks.map(_.displacement.y).sum / math.max(1, tracks.size)
-    println(f"optical flow: ${tracks.size} points tracked, mean shift ($dx%.1f, $dy%.1f)")
+  Using
+    .Manager: own =>
+      val a = own(scene(0, 0))
+      val b = own(scene(6, 4))
+      // Optical flow: follow corners from a to b.
+      val tracks = OpticalFlow.track(a, b).filter(_.found)
+      val dx = tracks.map(_.displacement.x).sum / math.max(1, tracks.size)
+      val dy = tracks.map(_.displacement.y).sum / math.max(1, tracks.size)
+      println(f"optical flow: ${tracks.size} points tracked, mean shift ($dx%.1f, $dy%.1f)")
 
-    // ORB features + matching.
-    val fa = Features.detect(a)
-    val fb = Features.detect(b)
-    try println(s"features: ${fa.size} vs ${fb.size}, ${Features.matches(fa, fb).size} matches")
-    finally { fa.close(); fb.close() }
-  finally { a.close(); b.close() }
+      // ORB features + matching.
+      val fa = own(Features.detect(a))
+      val fb = own(Features.detect(b))
+      println(s"features: ${fa.size} vs ${fb.size}, ${Features.matches(fa, fb).size} matches")
+    .get
 
   // Obstacles from a synthetic disparity map (bright = near).
   val disparity = Image

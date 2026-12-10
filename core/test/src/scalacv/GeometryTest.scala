@@ -46,6 +46,8 @@ class GeometryTest extends munit.FunSuite:
     assertEquals(r.area, 40L * 30)
     assertEquals(r.topLeft, Point(10, 20))
     assertEquals(r.bottomRight, Point(50, 50))
+    intercept[IllegalArgumentException](Rect(0, 0, -1, 5))
+    intercept[IllegalArgumentException](Rect(0, 0, 5, -1))
 
   test("Point algebra: +, -, and scale are component-wise and mutually consistent"):
     val a = Point(3.0, -2.0)

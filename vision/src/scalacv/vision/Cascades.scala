@@ -78,7 +78,7 @@ object Cascades:
   def resolve(name: CascadeName): Either[CvError, File] =
     val platform =
       try Loader.getPlatform
-      catch case _: Throwable => "<unknown>"
+      catch case _: (RuntimeException | LinkageError) => "<unknown>"
     val resource = s"/org/bytedeco/opencv/$platform/$ResourceDir/${name.fileName}"
     try
       // cacheResource returns null — rather than throwing — when the resource is not on the classpath,

@@ -168,16 +168,8 @@ class OpenCvLoaderTest extends munit.FunSuite:
     * Real files and real symlinks, because `withinRoot` is defined in terms of `getCanonicalPath`, which is
     * exactly the symlink resolution being tested — a mocked filesystem would test nothing.
     */
-  private def withTempTree(body: Path => Unit): Unit =
-    val dir = Files.createTempDirectory("scalacv-loader-test")
-    try body(dir)
-    finally
-      // Deepest first, so a directory is only removed once it is empty. `walk` does not follow symlinks,
-      // so the escaping link is deleted as a link and its target outside the tree is left alone.
-      Files
-        .walk(dir)
-        .sorted(java.util.Comparator.reverseOrder[Path]())
-        .forEach(p => Files.delete(p))
+  /** `walk` does not follow symlinks, so an escaping link is deleted as a link, its target left alone. */
+  private def withTempTree(body: Path => Unit): Unit = TempDirs.withTempDirectory("scalacv-loader-test")(body)
 
   test("withinRoot rejects a symlink whose target escapes the extraction directory"):
     withTempTree: dir =>

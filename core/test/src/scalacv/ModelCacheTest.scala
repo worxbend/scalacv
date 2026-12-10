@@ -13,13 +13,7 @@ import scala.util.Using
 import com.sun.net.httpserver.{HttpExchange, HttpServer}
 
 class ModelCacheTest extends munit.FunSuite:
-  private def withDirectory[A](body: Path => A): A =
-    val dir = Files.createTempDirectory("scalacv-model-cache-")
-    try body(dir)
-    finally
-      Using.resource(Files.walk(dir))(
-        _.sorted(java.util.Comparator.reverseOrder()).forEach(Files.deleteIfExists(_))
-      )
+  private def withDirectory[A](body: Path => A): A = TempDirs.withTempDirectory("scalacv-model-cache-")(body)
 
   private def hash(bytes: Array[Byte]): String =
     MessageDigest.getInstance("SHA-256").digest(bytes).map(b => f"$b%02x").mkString

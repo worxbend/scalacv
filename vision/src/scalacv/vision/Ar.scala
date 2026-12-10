@@ -65,9 +65,7 @@ object Ar:
     // still nothing native to free.
     require(marker.corners.size == 4, s"a marker pose needs four corners, got ${marker.corners.size}")
     require(markerLength > 0, s"markerLength must be positive, got $markerLength")
-    // Pnp.solve owns and frees every Mat the solve needs, on the throwing path as well as the normal one —
-    // the returned Pose3D is plain Seq[Double], so nothing native escapes and the caller has nothing to
-    // release. A native failure is rethrown as a CvError here, where HeadPose.estimate folds it to None:
+    // A native failure is rethrown as a CvError here, where HeadPose.estimate folds it to None:
     // IPPE_SQUARE on four coplanar corners has no degenerate-input trap worth hiding.
     Pnp
       .solve(

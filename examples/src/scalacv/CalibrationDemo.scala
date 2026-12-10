@@ -1,5 +1,7 @@
 package scalacv
 
+import scala.util.Using
+
 import org.opencv.calib3d.Calib3d
 import org.opencv.core as cv
 import org.opencv.core.{Core, CvType, Mat}
@@ -30,22 +32,21 @@ import scalacv.vision.*
   def flatBoard(): Image =
     val w = (board.columns + 1) * square + 2 * margin
     val h = (board.rows + 1) * square + 2 * margin
-    val m = Mat(h, w, CvType.CV_8UC3, cv.Scalar(255, 255, 255))
-    for
-      r <- 0 until board.rows + 1
-      c <- 0 until board.columns + 1
-      if (r + c) % 2 == 0
-    do
-      // A submat is a view onto `m`'s pixels, but it is still a native header of its own to free — and
-      // `Managed.use` frees it even if the fill throws, which a bare `release()` after the call does not.
-      val cell = m.submat(
-        margin + r * square,
-        margin + (r + 1) * square,
-        margin + c * square,
-        margin + (c + 1) * square
-      )
-      Managed.use(cell)(roi => roi.setTo(cv.Scalar(0, 0, 0)): Unit)
-    Image.wrap(Managed(m))
+    Image.wrap(Fixtures.drawn(h, w, CvType.CV_8UC3, cv.Scalar(255, 255, 255)): m =>
+      for
+        r <- 0 until board.rows + 1
+        c <- 0 until board.columns + 1
+        if (r + c) % 2 == 0
+      do
+        // A submat is a view onto `m`'s pixels, but it is still a native header of its own to free — and
+        // `Managed.use` frees it even if the fill throws, which a bare `release()` after the call does not.
+        val cell = m.submat(
+          margin + r * square,
+          margin + (r + 1) * square,
+          margin + c * square,
+          margin + (c + 1) * square
+        )
+        Managed.use(cell)(roi => roi.setTo(cv.Scalar(0, 0, 0)): Unit))
 
   // --- project the flat board through the known camera, tilted by (rx, ry) degrees ----------------
   // The three helper matrices outlive every view, so they are freed in a `finally`: the previous
@@ -88,11 +89,12 @@ import scalacv.vision.*
         val rot = own(Mat())
         Calib3d.Rodrigues(rvec, rot)
         val t = Array(-5.0, -3.5, 18.0) // centre the board in front of the camera
+        // Model = [r1 r2 t]: the first two rotation columns beside the translation, read and written in one
+        // native call each rather than one JNI round-trip per element.
+        val r = new Array[Double](9)
+        rot.get(0, 0, r): Unit
         val model = own(Mat(3, 3, CvType.CV_64F))
-        for i <- 0 until 3 do
-          model.put(i, 0, rot.get(i, 0)(0))
-          model.put(i, 1, rot.get(i, 1)(0))
-          model.put(i, 2, t(i))
+        model.put(0, 0, r(0), r(1), t(0), r(3), r(4), t(1), r(6), r(7), t(2)): Unit
         val h = matMul(matMul(k, model), aInv)
         // The warped view is the one Mat here the scope must not own — it escapes to the caller. A bare
         // `Managed(Mat())` filled afterwards had no rollback: a throwing warpPerspective left it allocated
@@ -110,31 +112,32 @@ import scalacv.vision.*
             )
         )
 
-    val flat = flatBoard()
-    Calibration.findCorners(flat, board) match
-      case Some(corners) =>
-        println(s"found ${corners.size} of ${board.corners} inner corners on the flat board")
-      case None => println("no board found (unexpected)")
-
     val tilts = Seq((0.0, 0.0), (14.0, 0.0), (-14.0, 0.0), (0.0, 14.0), (0.0, -14.0), (10.0, 10.0))
-    val views = tilts.map(view(flat, _, _))
-    flat.close()
+    // Each view is owned the moment it exists, so a throwing projection or calibration frees the flat board
+    // and every view already built, not only on the happy path.
+    Using
+      .Manager: own =>
+        val views = Using.resource(flatBoard()): flat =>
+          Calibration.findCorners(flat, board) match
+            case Some(corners) =>
+              println(s"found ${corners.size} of ${board.corners} inner corners on the flat board")
+            case None => println("no board found (unexpected)")
+          tilts.map((rx, ry) => own(view(flat, rx, ry)))
 
-    Calibration.fromChessboard(views, board, minViews = 4) match
-      case Right(calib) =>
-        val i = calib.intrinsics
-        println(f"recovered:  fx=${i.fx}%.1f  fy=${i.fy}%.1f  centre=(${i.cx}%.1f, ${i.cy}%.1f)")
-        println(f"ground truth: fx=$fx%.1f  fy=$fx%.1f  centre=($cx%.1f, $cy%.1f)")
-        println(f"RMS reprojection error: ${calib.reprojectionError}%.4f px")
-        // Undistort the first view with the recovered model — a no-op here (synthetic lens is ideal), but
-        // this is exactly the call that straightens a real wide-angle frame.
-        views.head
-          .undistort(calib)
-          .bytes(".png")
-          .foreach(b => println(s"undistorted a frame: ${b.length} bytes"))
-      case Left(err) => println(s"calibration failed: ${err.getMessage}")
-
-    views.foreach(_.close())
+        Calibration.fromChessboard(views, board, minViews = 4) match
+          case Right(calib) =>
+            val i = calib.intrinsics
+            println(f"recovered:  fx=${i.fx}%.1f  fy=${i.fy}%.1f  centre=(${i.cx}%.1f, ${i.cy}%.1f)")
+            println(f"ground truth: fx=$fx%.1f  fy=$fx%.1f  centre=($cx%.1f, $cy%.1f)")
+            println(f"RMS reprojection error: ${calib.reprojectionError}%.4f px")
+            // Undistort the first view with the recovered model — a no-op here (synthetic lens is ideal), but
+            // this is exactly the call that straightens a real wide-angle frame.
+            views.head
+              .undistort(calib)
+              .bytes(".png")
+              .foreach(b => println(s"undistorted a frame: ${b.length} bytes"))
+          case Left(err) => println(s"calibration failed: ${err.getMessage}")
+      .get
   finally Seq(k, aFlat, aInv).foreach(_.release())
 
   // Reading a real capture from disk instead:

@@ -77,14 +77,14 @@ object BackgroundEffect:
         Mats.produce("alphaBlend")(sumF.convertTo(_, CvType.CV_8U))
 
   /** Blurs the background behind `mask`, keeping the person sharp. Borrows `image` and `mask`. */
-  private[scalacv] def blur(image: Mat, mask: Mat, strength: Int, feather: Int): Managed[Mat] =
+  private[vision] def blur(image: Mat, mask: Mat, strength: Int, feather: Int): Managed[Mat] =
     require(strength >= 1, s"blur strength must be ≥ 1, got $strength")
     require(strength <= MaxRadius, s"blurBackground strength $strength is too large")
     val side = (strength * 2 + 1).toDouble
     image.gaussianBlur(Size(side, side)).use(bg => alphaBlend(image, bg, mask, feather))
 
   /** Replaces the background behind `mask` with `background` (resized to fit). Borrows all three. */
-  private[scalacv] def replace(image: Mat, mask: Mat, background: Mat, feather: Int): Managed[Mat] =
+  private[vision] def replace(image: Mat, mask: Mat, background: Mat, feather: Int): Managed[Mat] =
     background
       .resize(Size(image.cols.toDouble, image.rows.toDouble))
       .use(bg => alphaBlend(image, bg, mask, feather))

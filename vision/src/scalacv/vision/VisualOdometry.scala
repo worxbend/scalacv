@@ -1,7 +1,7 @@
 package scalacv.vision
 
 import org.opencv.calib3d.Calib3d
-import org.opencv.core.{Mat, MatOfPoint2f}
+import org.opencv.core.{CvType, Mat, MatOfPoint2f}
 
 import scalacv.*
 
@@ -74,7 +74,7 @@ object VisualOdometry:
           val b = own(MatOfPoint2f())
           Calib3d.undistortPoints(pts1, a, camera, distortion)
           Calib3d.undistortPoints(pts2, b, camera, distortion)
-          val identity = own(Mat.eye(3, 3, org.opencv.core.CvType.CV_64F))
+          val identity = own(Mat.eye(3, 3, CvType.CV_64F))
           val robustMask = own(Mat())
           val essential = own(
             Calib3d.findEssentialMat(

@@ -60,8 +60,9 @@ jobs:
         # Explicit module list, not __: examples-gui pulls a per-host OpenJFX and must never be
         # built in CI. __ would drag it in. vision and graphs are named explicitly rather than left
         # to examples to pull in transitively -- a refactor that drops the examples->vision/graphs
-        # edge must not silently stop compiling two published modules.
-        run: ./mill core.compile vision.compile graphs.compile zio.compile examples.compile
+        # edge must not silently stop compiling two published modules. benchmarks is never run in CI,
+        # but it is compiled so an API change cannot silently break the perf harness.
+        run: ./mill core.compile vision.compile graphs.compile zio.compile examples.compile benchmarks.compile
 
       - name: Assert the build really ran on JDK ${{ matrix.jdk }}
         # Without this the matrix is decorative: if the jvmId override ever stops being
@@ -192,14 +193,14 @@ jobs:
       - name: scalafmt
         run: ./mill mill.scalalib.scalafmt.ScalafmtModule/checkFormatAll
       - name: scalafix
-        # Every publishable module (core, vision, graphs, zio) plus examples. Scoped like the build
-        # job: examples-gui stays out of CI. vision and graphs are named explicitly here rather than
+        # Every publishable module (core, vision, graphs, zio) plus examples and benchmarks. Scoped
+        # like the build job: examples-gui stays out of CI. vision and graphs are named explicitly here rather than
         # left unlinted -- they are published surface, so they get the same --check as the rest.
         # `+`-separated, for the same reason as the Test step: without it, `vision.fix` and the rest
         # are passed to `core.fix` as arguments and only core is ever linted.
-        run: ./mill core.fix --check + vision.fix --check + graphs.fix --check + zio.fix --check + examples.fix --check
+        run: ./mill core.fix --check + vision.fix --check + graphs.fix --check + zio.fix --check + examples.fix --check + benchmarks.fix --check
       - name: scalafix (test sources)
-        # Test sources are linted too (unused imports; see Deps.looseTestScalacOptions). Every test
+        # Test sources are linted too (unused imports; see ScalacvTestModule in build.mill). Every test
         # module in the build, including leaks, which has no main sources worth a separate --check.
         run: ./mill core.test.fix --check + vision.test.fix --check + graphs.test.fix --check + zio.test.fix --check + examples.test.fix --check + leaks.test.fix --check
 
@@ -222,6 +223,10 @@ jobs:
           cache-dependency-path: website/package-lock.json
       - name: Assemble docs (mdoc + Scaladoc + API-link check)
         run: ./scripts/assemble-docs.sh
+      - name: Published Scaladoc jars build
+        # The release ships a doc jar per module; assemble-docs.sh only builds the unified apidocs and
+        # zio ones. Build the per-module jars here so a Scaladoc error fails the PR, not the release.
+        run: ./mill core.docJar vision.docJar graphs.docJar zio.docJar
       - name: Build the Docusaurus site
         working-directory: website
         run: |

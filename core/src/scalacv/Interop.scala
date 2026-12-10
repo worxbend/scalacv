@@ -46,7 +46,7 @@ private[scalacv] object Interop:
     // Guard the fill: this is the one raw native allocation in the read path with no Managed wrapping it, so a
     // broken raster, an oversized `put`, or a failing `drawImage` between allocating the Mat and returning it
     // would otherwise strand a native buffer with no owner. Free it on any throw before it escapes.
-    try
+    Cleanup.releasingOnFailure(mat.release()):
       // A TYPE_3BYTE_BGR source already stores bytes in exactly the B,G,R interleaving CV_8UC3 wants —
       // that is the very layout the general path below draws *into* — so its backing array copies straight
       // in, skipping a second BufferedImage and a full Graphics2D redraw. This is the round-trip out of
@@ -66,21 +66,7 @@ private[scalacv] object Interop:
         // layout so every source is handled uniformly.
         val bgr = BufferedImage(w, h, BufferedImage.TYPE_3BYTE_BGR)
         val g = bgr.getGraphics
-        try g.drawImage(image, 0, 0, null)
-        catch
-          case original: Throwable =>
-            try g.dispose()
-            catch
-              case cleanup: Throwable =>
-                if cleanup ne original then original.addSuppressed(cleanup)
-            throw original
+        Cleanup.releasingOnFailure(g.dispose())(g.drawImage(image, 0, 0, null)): Unit
         g.dispose()
         mat.put(0, 0, bgr.getRaster.getDataBuffer.asInstanceOf[DataBufferByte].getData)
       mat
-    catch
-      case original: Throwable =>
-        try mat.release()
-        catch
-          case cleanup: Throwable =>
-            if cleanup ne original then original.addSuppressed(cleanup)
-        throw original

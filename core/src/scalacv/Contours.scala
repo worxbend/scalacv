@@ -117,16 +117,9 @@ final case class Contour(points: Seq[Point]):
     * that never reaches `Managed`.
     */
   private def fillNative[M <: Mat](empty: M)(fill: M => Unit): M =
-    try
+    Cleanup.releasingOnFailure(empty.release()):
       fill(empty)
       empty
-    catch
-      case original: Throwable =>
-        try empty.release()
-        catch
-          case cleanup: Throwable =>
-            if cleanup ne original then original.addSuppressed(cleanup)
-        throw original
 
 object Contour:
 
@@ -191,16 +184,13 @@ extension (mat: Mat)
       finally
         // In the finally block, not after the map: if findContours or the copy throws, OpenCV has
         // still allocated whatever it managed to fill in, and that is precisely when a leak goes
-        // unnoticed. One release failure must not skip the contours still in the list.
+        // unnoticed. One release failure must not skip the contours still in the list. Failures are ranked
+        // by `Cleanup.preferFailure`; a winner other than the in-flight exception replaces it.
         val failure = found.asScala.foldLeft(original): (primary, contour) =>
           try
             contour.release()
             primary
           catch
             case cleanup: Throwable =>
-              primary match
-                case Some(caught) =>
-                  if cleanup ne caught then caught.addSuppressed(cleanup)
-                  Some(caught)
-                case None => Some(cleanup)
-        if original.isEmpty then failure.foreach(cleanup => throw cleanup)
+              Some(primary.fold(cleanup)(Cleanup.preferFailure(_, cleanup)))
+        failure.filterNot(winner => original.exists(_ eq winner)).foreach(winner => throw winner)

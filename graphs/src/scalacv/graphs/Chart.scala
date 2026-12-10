@@ -24,6 +24,17 @@ object Chart:
   private def requireBox(width: Int, height: Int): Unit =
     require(width > 0 && height > 0, s"a chart needs a positive box, got ${width}x$height")
 
+  private def requireFinite(values: Seq[Double]): Unit =
+    require(values.forall(_.isFinite), "chart values must be finite")
+
+  /** The largest magnitude, floored so an all-zero series divides safely. `values` must be non-empty. */
+  private def peakMagnitude(values: Seq[Double]): Double = values.map(math.abs).max.max(1e-9)
+
+  /** Pixels a series may span: a 2px top inset keeps the tallest stroke inside the box, shrinking to leave at
+    * least one pixel in tiny boxes.
+    */
+  private def plotHeight(height: Int): Int = height - math.min(2, height - 1)
+
   /** A bottom-aligned bar chart of `values` (scaled to the tallest). Requested gaps shrink to fit; more bars
     * than horizontal pixels are rejected. Insets shrink to zero in one-pixel boxes, retaining at least one
     * pixel of plotting height. Bounds describe geometry, not stroke/antialiasing ink.
@@ -34,18 +45,18 @@ object Chart:
     */
   def bars(values: Seq[Double], width: Int, height: Int, color: Color = Color.Blue, gap: Int = 4): Picture =
     requireBox(width, height)
-    require(values.forall(_.isFinite), "chart values must be finite")
+    requireFinite(values)
     require(gap >= 0, "bar gap must be non-negative")
     require(values.size <= width, "bar chart needs at least one pixel per bar")
     if values.isEmpty then Picture.empty
     else
-      val peak = values.map(math.abs).max.max(1e-9)
+      val peak = peakMagnitude(values)
       val n = values.size
       // Reduce requested gaps before reducing bars; reject more bars than horizontal pixels.
       val spacing = math.min(gap.toLong, (width.toLong - n) / (n.toLong + 1)).toInt
       val barWidth = ((width.toLong - spacing.toLong * (n.toLong + 1)) / n).toInt
       Picture.all(values.zipWithIndex.map { (v, i) =>
-        val h = (math.abs(v) / peak * (height - math.min(2, height - 1))).round.toInt
+        val h = (math.abs(v) / peak * plotHeight(height)).round.toInt
         val x = spacing + i * (barWidth + spacing)
         Picture.rectangle(Rect(x, height - h, barWidth, h)).fillColor(color).noStroke
       })
@@ -62,11 +73,11 @@ object Chart:
     * `values.size - 1` divisor is zero, and there is no line to draw anyway.
     */
   private def seriesPoints(values: Seq[Double], width: Int, height: Int): Seq[Point] =
-    val peak = values.map(math.abs).max.max(1e-9)
+    val peak = peakMagnitude(values)
     values.zipWithIndex.map { (v, i) =>
       Point(
         i.toDouble / (values.size - 1) * width,
-        height - math.abs(v) / peak * (height - math.min(2, height - 1))
+        height - math.abs(v) / peak * plotHeight(height)
       )
     }
 
@@ -84,7 +95,7 @@ object Chart:
       strokeWidth: Int = 2
   ): Picture =
     requireBox(width, height)
-    require(values.forall(_.isFinite), "chart values must be finite")
+    requireFinite(values)
     if values.sizeIs < 2 then Picture.empty
     else
       val points = seriesPoints(values, width, height)
@@ -127,7 +138,7 @@ object Chart:
       strokeWidth: Int = 2
   ): Picture =
     requireBox(width, height)
-    require(values.forall(_.isFinite), "chart values must be finite")
+    requireFinite(values)
     if values.sizeIs < 2 then Picture.empty
     else
       val top = seriesPoints(values, width, height)
@@ -150,7 +161,7 @@ object Chart:
       palette: Seq[Color] = Color.categorical
   ): Picture =
     requireBox(width, height)
-    require(values.forall(_.isFinite), "chart values must be finite")
+    requireFinite(values)
     val peak = values.map(math.abs).maxOption.getOrElse(0.0)
     val positive = values.map(v => if peak == 0 then 0.0 else math.abs(v) / peak)
     val total = positive.sum

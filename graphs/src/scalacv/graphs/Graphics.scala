@@ -19,7 +19,7 @@ object OpenCvRenderer:
 
   /** Renders onto a fresh BGR canvas owned by the caller. */
   def render(picture: Picture, width: Int, height: Int, background: Color = Color.Black): Image =
-    renderOn(picture, Image.blank(width, height, background.toBgr))
+    renderOn(picture, Image.blank(width, height, background.toBgrScalar))
 
 /** Native raster operations and ROI blending, isolated from scene data and geometric layout. */
 private[scalacv] object Graphics:
@@ -34,27 +34,24 @@ private[scalacv] object Graphics:
   private def drawPrim(prim: RenderPrimitive, mat: Mat, style: PictureStyle): Unit =
     import RenderPrimitive.*
     prim match
-      case Circle(center, radius) =>
-        val c = center
+      case Circle(c, radius) =>
         require(radius <= Int.MaxValue, "circle radius exceeds raster range")
         val r = radius.round.toInt
         val roi = roiOf(Seq(Point(c.x - r, c.y - r), Point(c.x + r, c.y + r)), style.strokeWidth, mat)
         style.fill.foreach(col =>
-          alpha(mat, col.alpha, roi)(m => Imgproc.circle(m, c.toCv, r, col.toBgr.toCv, -1, lineType(style)))
+          alpha(mat, col.alpha, roi)(m => Imgproc.circle(m, c.toCv, r, cvColor(col), -1, lineType(style)))
         )
         style.strokeColor.foreach: col =>
           style.dash match
             case None =>
               alpha(mat, col.alpha, roi)(m =>
-                Imgproc.circle(m, c.toCv, r, col.toBgr.toCv, style.strokeWidth, lineType(style))
+                Imgproc.circle(m, c.toCv, r, cvColor(col), style.strokeWidth, lineType(style))
               )
             case Some(_) => strokePath(mat, circlePolygon(c, r), closed = true, col, style)
-      case Path(points, closed) =>
-        val pts = points
+      case Path(pts, closed) =>
         if closed then style.fill.foreach(col => fillPoly(mat, pts, col, style))
         style.strokeColor.foreach(col => strokePath(mat, pts, closed, col, style))
-      case Text(txt, at) =>
-        val p = at
+      case Text(txt, p) =>
         style.strokeColor.foreach: col =>
           val scale = style.fontScale
           val m = OpenCvRenderer.textMeasurer.measure(txt, style.font, scale)
@@ -71,7 +68,7 @@ private[scalacv] object Graphics:
               p.toCv,
               style.font.cvValue,
               scale,
-              col.toBgr.toCv,
+              cvColor(col),
               style.strokeWidth,
               lineType(style)
             )
@@ -103,6 +100,12 @@ private[scalacv] object Graphics:
     * and antialiasing spread; over-covering only costs a little speed, under-covering would clip, so it errs
     * generous. An empty result (fully off-canvas) tells [[alpha]] there is nothing to blend.
     */
+  private def cvColor(col: Color): org.opencv.core.Scalar = col.toBgrScalar.toCv
+
+  /** Pixels beyond the geometry a stroke can reach: its half-width, round caps/joins and antialiasing spread.
+    */
+  private def inkMargin(strokeWidth: Int): Double = strokeWidth + 3.0
+
   private def roiOf(points: Seq[Point], strokeWidth: Int, mat: Mat): Rect =
     // No points means nothing to blend. Without this the sentinels below survive untouched and the clamped
     // corners come out crossed (x0 = cols, x1 = 0), i.e. a negative-extent Rect, whose `require` would throw
@@ -113,7 +116,7 @@ private[scalacv] object Graphics:
     else roiAround(points, strokeWidth, mat)
 
   private def roiAround(points: Seq[Point], strokeWidth: Int, mat: Mat): Rect =
-    val margin = strokeWidth + 3.0
+    val margin = inkMargin(strokeWidth)
     var minX = Double.MaxValue
     var minY = Double.MaxValue
     var maxX = -Double.MaxValue
@@ -133,7 +136,7 @@ private[scalacv] object Graphics:
     if points.sizeIs >= 3 then
       alpha(mat, col.alpha, roiOf(points, style.strokeWidth, mat)): m =>
         Managed.use(MatOfPoint(points.map(_.toCv)*)): poly =>
-          Imgproc.fillPoly(m, java.util.List.of(poly), col.toBgr.toCv, lineType(style))
+          Imgproc.fillPoly(m, java.util.List.of(poly), cvColor(col), lineType(style))
 
   private def strokePath(
       mat: Mat,
@@ -148,7 +151,7 @@ private[scalacv] object Graphics:
         style.dash match
           case None =>
             segments.foreach((s, e) =>
-              Imgproc.line(m, s.toCv, e.toCv, col.toBgr.toCv, style.strokeWidth, lineType(style))
+              Imgproc.line(m, s.toCv, e.toCv, cvColor(col), style.strokeWidth, lineType(style))
             )
           case Some(dash) =>
             var phase = 0.0
@@ -174,7 +177,7 @@ private[scalacv] object Graphics:
     if length > 0 then
       val ux = dx / length
       val uy = dy / length
-      val margin = style.strokeWidth.toDouble + 3
+      val margin = inkMargin(style.strokeWidth)
       val (start, end) = clipDashInterval(from, Point(ux, uy), length, mat, margin)
       // Check even a collapsed interval: at astronomical distances both clip boundaries can round
       // to the same Double, silently hiding an intersecting edge. Require quarter-pixel distance
@@ -201,7 +204,7 @@ private[scalacv] object Graphics:
               mat,
               Point(anchor.x + ux * pos, anchor.y + uy * pos).toCv,
               Point(anchor.x + ux * next, anchor.y + uy * next).toCv,
-              col.toBgr.toCv,
+              cvColor(col),
               style.strokeWidth,
               lineType(style)
             )

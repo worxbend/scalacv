@@ -19,8 +19,8 @@ object CvError:
   final case class NativesMissing(details: String, cause: Throwable | Null = null)
       extends CvError(details, cause)
 
-  /** An image could not be read or decoded. `imread` does not throw for this — it returns an empty Mat — so
-    * the check has to be explicit.
+  /** An image could not be read or decoded: the path is unusable on this filesystem, missing, a directory, an
+    * empty or unreadable file, or the bytes do not decode. `details` says which (see [[Images.read]]).
     */
   final case class DecodeFailed(path: String, details: String)
       extends CvError(s"could not decode an image from '$path': $details", null)

@@ -17,7 +17,7 @@ import org.opencv.videoio.{VideoCapture, VideoWriter}
   * hence the tolerances below — they are wide enough for JPEG and far narrower than the 25-level step between
   * consecutive frames, so a frame delivered out of order, repeated, or dropped cannot pass.
   */
-class VideoTest extends munit.FunSuite:
+class VideoTest extends SuiteTempDirectories:
 
   override def beforeAll(): Unit = OpenCv.load()
 
@@ -67,8 +67,7 @@ class VideoTest extends munit.FunSuite:
 
   /** Writes [[FrameCount]] fixture frames to a fresh temp file and returns its path. */
   private def writeFixtureVideo(): Path =
-    val dir = Files.createTempDirectory("scalacv-video")
-    dir.toFile.deleteOnExit()
+    val dir = suiteTempDirectory("scalacv-video")
     val file = dir.resolve("fixture.avi")
     val fourcc = VideoWriter.fourcc('M', 'J', 'P', 'G')
     Managed.use(VideoWriter(file.toString, fourcc, Fps, CvSize(Width, Height), true)): writer =>
@@ -141,8 +140,7 @@ class VideoTest extends munit.FunSuite:
       assertEquals(Video.frames(capture)(_.size), FrameCount - 1)
 
   test("a borrowed frame records through the mat escape hatch, with no per-frame copy"):
-    val dir = Files.createTempDirectory("scalacv-rec")
-    dir.toFile.deleteOnExit()
+    val dir = suiteTempDirectory("scalacv-rec")
     val out = dir.resolve("borrowed.avi")
     val source = writeFixtureVideo()
     val result = withFixtureCapture(source): capture =>
@@ -226,8 +224,7 @@ class VideoTest extends munit.FunSuite:
       case Left(e) => assert(e.getMessage.contains(missing), s"the error should name the source: $e")
 
   test("opening an existing file that is not a video is a Left"):
-    val dir = Files.createTempDirectory("scalacv-video")
-    dir.toFile.deleteOnExit()
+    val dir = suiteTempDirectory("scalacv-video")
     val junk = dir.resolve("not-a-video.avi")
     Files.write(junk, Array.fill[Byte](512)(0x41))
     Video.open(junk.toString) match
@@ -295,8 +292,7 @@ class VideoTest extends munit.FunSuite:
       assert(i.backendName.nonEmpty, "the backend should name itself")
 
   test("Recorder.write accepts a borrowed Mat directly, and rejects a mis-sized one"):
-    val dir = Files.createTempDirectory("scalacv-rec")
-    dir.toFile.deleteOnExit()
+    val dir = suiteTempDirectory("scalacv-rec")
     val out = dir.resolve("rec.avi")
     val result = Recorder.using(out.toString, Size(Width.toDouble, Height.toDouble), Fps, Codec.Mjpg):
       recorder =>

@@ -4,6 +4,9 @@ import scalacv.*
 
 /** Backend-neutral drawing commands in image coordinates. Transforms have already been applied; text stays
   * axis-aligned at its transformed baseline anchor, as in the original Picture API.
+  *
+  * New cases may be added in a minor release; custom [[Renderer]] implementations must include a fallback
+  * case.
   */
 enum RenderPrimitive:
   case Circle(center: Point, radius: Double)

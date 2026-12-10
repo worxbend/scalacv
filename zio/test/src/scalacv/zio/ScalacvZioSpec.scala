@@ -1,6 +1,6 @@
 package scalacv.zio
 
-import java.nio.file.Files
+import java.nio.file.{Files, Path}
 
 import _root_.zio.*
 import _root_.zio.test.*
@@ -26,8 +26,10 @@ object ScalacvZioSpec extends ZIOSpecDefault:
     * cannot survive either signal. MJPG is the one writer always built in to bytedeco's OpenCV, per B9's
     * findings.
     */
-  private def writeSample(): Task[java.nio.file.Path] = ZIO.attempt:
-    val path = Files.createTempFile("scalacv-zio-", ".avi")
+  private def writeSample(): ZIO[Scope, Throwable, Path] =
+    tempFile("scalacv-zio-", ".avi").flatMap(path => ZIO.attemptBlocking(writeFrames(path)))
+
+  private def writeFrames(path: Path): Path =
     val writer = VideoWriter(path.toString, fourcc, 10.0, CvSize(64, 64), true)
     try
       require(writer.isOpened, "could not open an MJPG VideoWriter")
@@ -41,6 +43,17 @@ object ScalacvZioSpec extends ZIOSpecDefault:
         i += 1
       path
     finally writer.release()
+
+  /** A temp file owned by the current scope: deleted when the scope closes, pass or fail. */
+  private def tempFile(prefix: String, suffix: String): ZIO[Scope, Throwable, Path] =
+    ZIO.acquireRelease(ZIO.attemptBlocking(Files.createTempFile(prefix, suffix)))(path =>
+      nativeFinalizer(Files.deleteIfExists(path): Unit)
+    )
+
+  /** A scope-owned 8x8 white PNG. */
+  private def blankPng(prefix: String): ZIO[Scope, Throwable, Path] =
+    tempFile(prefix, ".png").flatMap: path =>
+      ZIO.attemptBlocking(Image.blank(8, 8, Scalar.White).write(path.toString)).flatMap(fromCv(_)).as(path)
 
   private def openCapture(path: String): ZIO[Scope, Throwable, VideoCapture] =
     acquireRelease(VideoCapture(path)).flatMap: cap =>
@@ -69,8 +82,8 @@ object ScalacvZioSpec extends ZIOSpecDefault:
         _ <- loadNatives
         // Capture the raw Mat so we can inspect it after the scope has closed.
         raw <- ZIO.succeed(Mat(32, 32, CvType.CV_8UC3))
-        _ <- ZIO.scoped(raw.scoped.flatMap(m => ZIO.succeed(assert(m.dataAddr())(not(equalTo(0L))))))
-      yield assertTrue(raw.dataAddr() == 0L) // freed by the scope
+        inside <- ZIO.scoped(raw.scoped.map(_.dataAddr()))
+      yield assertTrue(inside != 0L) && assertTrue(raw.dataAddr() == 0L) // live in scope, freed by it
     ,
 
     test("acquireRelease frees a handle type through the delete bridge"):
@@ -226,34 +239,35 @@ object ScalacvZioSpec extends ZIOSpecDefault:
     ,
 
     test("captureScoped streams a real source, closes it with the scope, and types a missing one"):
-      for
-        _ <- loadNatives
-        path <- writeSample()
-        count <- ZIO.scoped(captureScoped(path.toString).flatMap(c => frameStream(c).runCount))
-        // Let the capture escape its scope so the assertion can see the state the scope left it in.
-        cap <- ZIO.scoped(captureScoped(path.toString))
-        missing <- ZIO.scoped(captureScoped("/does/not/exist.avi")).exit
-      yield assertTrue(count == FrameCount.toLong) &&
-        // VideoCapture.release() closes the source, so a released capture reports itself as not open.
-        assertTrue(!cap.isOpened) &&
-        assertTrue(missing.isFailure) &&
-        assertTrue(missing.causeOption.exists(_.failures.exists(_.isInstanceOf[CvError])))
+      ZIO.scoped:
+        for
+          _ <- loadNatives
+          path <- writeSample()
+          count <- ZIO.scoped(captureScoped(path.toString).flatMap(c => frameStream(c).runCount))
+          // Let the capture escape its scope so the assertion can see the state the scope left it in.
+          cap <- ZIO.scoped(captureScoped(path.toString))
+          missing <- ZIO.scoped(captureScoped("/does/not/exist.avi")).exit
+        yield assertTrue(count == FrameCount.toLong) &&
+          // VideoCapture.release() closes the source, so a released capture reports itself as not open.
+          assertTrue(!cap.isOpened) &&
+          assertTrue(missing.isFailure) &&
+          assertTrue(missing.causeOption.exists(_.failures.exists(_.isInstanceOf[CvError])))
     ,
 
     test("imageScoped reads and closes an image; a missing path fails as a typed CvError"):
-      for
-        _ <- loadNatives
-        path <- ZIO.attempt:
-          val p = Files.createTempFile("scalacv-zio-img-", ".png")
-          Image.blank(8, 8, Scalar.White).write(p.toString).fold(throw _, identity)
-          p
-        // Success: the image is read, usable inside the scope, and closed when it ends.
-        dims <- ZIO.scoped(imageScoped(path.toString).map(img => (img.width, img.height)))
-        // Failure travels in the typed CvError channel, not as an unchecked defect.
-        failed <- ZIO.scoped(imageScoped("/does/not/exist.png")).exit
-      yield assertTrue(dims == (8, 8)) &&
-        assertTrue(failed.isFailure) &&
-        assertTrue(failed.causeOption.exists(_.failures.forall(_.isInstanceOf[CvError])))
+      ZIO.scoped:
+        for
+          _ <- loadNatives
+          path <- blankPng("scalacv-zio-img-")
+          // Success: the image is read, usable inside the scope, and closed when it ends.
+          dims <- ZIO.scoped(imageScoped(path.toString).map(img => (img.width, img.height)))
+          // Failure travels in the typed CvError channel, not as an unchecked defect.
+          failed <- ZIO.scoped(imageScoped("/does/not/exist.png")).exit
+          cause = failed.causeOption
+        yield assertTrue(dims == (8, 8)) &&
+          assertTrue(failed.isFailure) &&
+          assertTrue(cause.exists(c => c.failures.nonEmpty && c.failures.forall(_.isInstanceOf[CvError]))) &&
+          assertTrue(cause.exists(_.defects.isEmpty))
     ,
 
     test("no native or filesystem call is wrapped in the compute-executor ZIO.attempt"):
@@ -300,27 +314,25 @@ object ScalacvZioSpec extends ZIOSpecDefault:
       // Building the effect must not run the thunk: if fromCv were eager this line would throw at
       // construction, outside any error channel.
       val deferred = fromCv[Int](throw RuntimeException("boom"))
-      for
-        _ <- loadNatives *> loadNatives
-        ok <- fromCv(Right(7))
-        typed <- fromCv[Int](Left(e)).exit
-        thrown <- deferred.exit
-        path <- ZIO.attempt:
-          val p = Files.createTempFile("scalacv-zio-read-", ".png")
-          Image.blank(8, 8, Scalar.White).write(p.toString).fold(throw _, identity)
-          p
-        img <- readImage(path.toString)
-        dims <- ZIO.succeed((img.width, img.height))
-        // Caller-owned: nothing else closes it, and closing it twice is the documented no-op.
-        _ <- ZIO.succeed { img.close(); img.close() }
-        missing <- readImage("/does/not/exist.png").exit
-      yield assertTrue(ok == 7) &&
-        assert(typed)(fails(equalTo(e))) &&
-        // A thunk that throws is a defect of the run, never a typed CvError.
-        assertTrue(thrown.isFailure) &&
-        assertTrue(thrown.causeOption.exists(_.dieOption.isDefined)) &&
-        assertTrue(dims == (8, 8)) &&
-        assertTrue(missing.causeOption.exists(_.failures.exists(_.isInstanceOf[CvError])))
+      ZIO.scoped:
+        for
+          _ <- loadNatives *> loadNatives
+          ok <- fromCv(Right(7))
+          typed <- fromCv[Int](Left(e)).exit
+          thrown <- deferred.exit
+          path <- blankPng("scalacv-zio-read-")
+          img <- readImage(path.toString)
+          dims <- ZIO.succeed((img.width, img.height))
+          // Caller-owned: nothing else closes it, and closing it twice is the documented no-op.
+          _ <- ZIO.succeed { img.close(); img.close() }
+          missing <- readImage("/does/not/exist.png").exit
+        yield assertTrue(ok == 7) &&
+          assert(typed)(fails(equalTo(e))) &&
+          // A thunk that throws is a defect of the run, never a typed CvError.
+          assertTrue(thrown.isFailure) &&
+          assertTrue(thrown.causeOption.exists(_.dieOption.isDefined)) &&
+          assertTrue(dims == (8, 8)) &&
+          assertTrue(missing.causeOption.exists(_.failures.exists(_.isInstanceOf[CvError])))
     ,
 
     test(

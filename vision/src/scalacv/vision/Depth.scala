@@ -1,7 +1,7 @@
 package scalacv.vision
 
 import org.opencv.calib3d.StereoSGBM
-import org.opencv.core.{Core, Mat}
+import org.opencv.core.{Core, CvType, Mat}
 
 import scalacv.*
 
@@ -34,7 +34,7 @@ object StereoDepth:
   def measure(left: Image, right: Image, numDisparities: Int = 64, blockSize: Int = 9): DisparityMeasurement =
     withRaw(left, right, numDisparities, blockSize): raw =>
       Managed.use(Mat()): pixels =>
-        raw.convertTo(pixels, org.opencv.core.CvType.CV_32F, 1.0 / 16)
+        raw.convertTo(pixels, CvType.CV_32F, 1.0 / 16)
         DisparityMeasurement.fromPixels(pixels)
 
   private def withRaw[A](left: Image, right: Image, numDisparities: Int, blockSize: Int)(

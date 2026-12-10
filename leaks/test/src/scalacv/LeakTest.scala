@@ -64,9 +64,8 @@ class LeakTest extends munit.FunSuite:
     LeakAssertions.assertBounded("blurBackground error path", n = 200, leakBytesPerIteration = 921_600): () =>
       val img = Image.blank(640, 480, Scalar(0, 0, 255))
       val badMask = Image.blank(2, 2, Scalar.Black, channels = 1)
-      try
-        try img.blurBackground(badMask).close() // .close() only reached if it wrongly succeeds
-        catch case _: IllegalArgumentException => () // expected; the fix already freed img
+      // Expected to throw; the fix already freed img on that path.
+      try intercept[IllegalArgumentException](img.blurBackground(badMask))
       finally badMask.close()
 
   test("undistort with a fresh Intrinsics per call does not leak the frame (F/§3.4)"):

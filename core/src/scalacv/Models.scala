@@ -332,7 +332,7 @@ object Models:
             case interrupted: InterruptedException =>
               pending.cancel(true): Unit
               throw interrupted
-            case failed: ExecutionException => throw failed.getCause
+            case failed: ExecutionException => throw Option(failed.getCause).getOrElse(failed)
         if response.statusCode() >= 400 then throw IOException(s"HTTP ${response.statusCode()} from $url")
       case _ =>
         Using.resource(uri.toURL.openStream())(in =>

@@ -12,7 +12,7 @@ import org.opencv.imgproc.Imgproc
   * design, and a drawn Mat is a better fixture anyway: the assertions can name the exact pixel values a
   * lossless round trip has to preserve.
   */
-class ImagesTest extends munit.FunSuite:
+class ImagesTest extends SuiteTempDirectories:
 
   override def beforeAll(): Unit = OpenCv.load()
 
@@ -26,8 +26,7 @@ class ImagesTest extends munit.FunSuite:
     m
 
   private def tempDir(): Path =
-    val d = Files.createTempDirectory("scalacv-images")
-    d.toFile.deleteOnExit()
+    val d = suiteTempDirectory("scalacv-images")
     d
 
   private def assertSamePixels(a: Mat, b: Mat)(using munit.Location): Unit =

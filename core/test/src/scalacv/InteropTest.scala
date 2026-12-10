@@ -33,11 +33,8 @@ class InteropTest extends munit.FunSuite:
     val src = Files.createTempFile("scalacv-model-src", ".bin")
     Files.write(src, bytes)
     val sha = MessageDigest.getInstance("SHA-256").digest(bytes).map(b => f"$b%02x").mkString
-    val into = Files.createTempDirectory("scalacv-models")
-    try body(src, sha, into)
-    finally
-      Files.deleteIfExists(src)
-      Files.walk(into).sorted(java.util.Comparator.reverseOrder()).forEach(Files.deleteIfExists(_))
+    try TempDirs.withTempDirectory("scalacv-models")(into => body(src, sha, into))
+    finally Files.deleteIfExists(src): Unit
 
   test("a 3-channel image round-trips through BufferedImage preserving pixels"):
     val img = Image.blank(20, 12, Scalar(30, 60, 200)) // BGR

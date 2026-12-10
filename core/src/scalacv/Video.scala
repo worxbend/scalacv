@@ -13,8 +13,8 @@ import org.opencv.videoio.{VideoCapture, Videoio}
   * [[CaptureBackend.V4L2]] on Linux so that a camera's native pixel format is honoured.
   *
   * A backend that is not compiled into the OpenCV build on the classpath simply cannot open anything, so
-  * naming one turns a working `open` into a failing one. The bytedeco 4.13.0 builds do not all carry the same
-  * set — this is a portability decision, not a tuning knob.
+  * naming one turns a working `open` into a failing one. The bytedeco builds do not all carry the same set —
+  * this is a portability decision, not a tuning knob.
   */
 enum CaptureBackend(val cvValue: Int):
 
@@ -132,6 +132,8 @@ final case class CaptureInfo(
     frameCount: Long,
     backendName: String
 ):
+
+  /** `Size(width, height)` as the capture reported it — `0x0` when the backend does not know yet. */
   def size: Size = Size(width.toDouble, height.toDouble)
 
 /** Video capture: opening a source, and walking its frames without leaking one per iteration.
@@ -154,13 +156,13 @@ final case class CaptureInfo(
   * ==The borrowing contract, enforced==
   *
   * This is the one place in scalacv where a frame you are handed is **not** yours, and it is the exact
-  * opposite of the contract in `Ops.scala`. Each element is a [[BorrowedMat]] — a liveness-checked view over
-  * the iterator's single decode buffer, **spent the moment the iterator advances or the `frames` block
-  * returns**. Every access, including the [[BorrowedMat.mat]] escape hatch, throws `IllegalStateException`
-  * once the view is spent, so sequential retention of the view fails loudly. The raw Mat returned by `.mat`
-  * is checked only at extraction and remains unsafe to retain. Access must not overlap a pull or close on
-  * another thread/fiber: the liveness check is not a lock. Clone inside the loop before handing pixels to
-  * concurrent work.
+  * opposite of the ownership contract in [[Mats]]. Each element is a [[BorrowedMat]] — a liveness-checked
+  * view over the iterator's single decode buffer, **spent the moment the iterator advances or the `frames`
+  * block returns**. Every access, including the [[BorrowedMat.mat]] escape hatch, throws
+  * `IllegalStateException` once the view is spent, so sequential retention of the view fails loudly. The raw
+  * Mat returned by `.mat` is checked only at extraction and remains unsafe to retain. Access must not overlap
+  * a pull or close on another thread/fiber: the liveness check is not a lock. Clone inside the loop before
+  * handing pixels to concurrent work.
   *
   *   - Do read the view, record it through `frame.mat`, and run the `Ops` extensions over `frame.mat`: those
   *     allocate their own destination and never alias the receiver, so `frame.mat.cvtColor(...)` inside the
@@ -269,6 +271,8 @@ object Video:
     *   dead camera into a hung thread that also spins.
     * @throws CvError.NativeCall
     *   if OpenCV fails while decoding. End-of-stream is not an error and does not throw.
+    * @throws IllegalArgumentException
+    *   if `attemptsPerFrame` is less than 1, or if `capture` is not open.
     */
   def frames[A](capture: VideoCapture, attemptsPerFrame: Int = 1)(f: Iterator[BorrowedMat] => A): A =
     scala.util.Using.resource(FrameSource(capture, attemptsPerFrame)): source =>
@@ -296,6 +300,9 @@ object Video:
     * try firstThree.foreach(m => process(m.get))
     * finally firstThree.foreach(_.release())
     * }}}
+    *
+    * @throws IllegalArgumentException
+    *   if `attemptsPerFrame` is less than 1, or if `capture` is not open.
     */
   def framesCopied[A](capture: VideoCapture, attemptsPerFrame: Int = 1)(
       f: Iterator[Managed[Mat]] => A
@@ -320,7 +327,7 @@ object Video:
   ): Either[CvError, Managed[VideoCapture]] =
     val capture = VideoCapture()
     val outcome =
-      try
+      Cleanup.releasingOnFailure(capture.release()):
         Cv.attempt(s"VideoCapture.open($source)"):
           // On for the open: it is the difference between "could not open '/x/y.mp4'" and a bare false.
           // Turned off before the capture escapes, so that frames() sees the mode it needs anyway.
@@ -339,7 +346,7 @@ object Video:
           capture.setExceptionMode(false)
           // Strictly AFTER exception mode goes off, and that ordering is load-bearing. With it still on, a
           // camera that merely drops a frame during warm-up throws a CvException, the enclosing Cv.attempt
-          // turns it into a Left and the catch below releases the capture — so a working device would be
+          // turns it into a Left and the Left check below releases the capture — so a working device would be
           // reported as "could not open" because of a single dropped frame. Off, a failed grab is a plain
           // `false` and we simply stop discarding.
           //
@@ -348,10 +355,6 @@ object Video:
           var discarded = 0
           while discarded < warmup && capture.grab() do discarded += 1
           Managed(capture)
-      catch
-        case e: Throwable =>
-          capture.release()
-          throw e
     if outcome.isLeft then capture.release()
     outcome
 

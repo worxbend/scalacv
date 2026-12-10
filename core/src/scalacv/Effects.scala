@@ -6,7 +6,7 @@ import org.opencv.photo.Photo
 
 /* The social-media effects: tone, stylisation and look-altering filters as extension methods on `Mat`.
  *
- * These follow the ownership contract declared in Ops.scala to the letter — every op allocates a fresh
+ * These follow the ownership contract documented on `Mats` to the letter — every op allocates a fresh
  * destination, never writes to or releases its receiver, and hands back a `Managed[Mat]` the caller owns.
  * Most of them share one input contract, the 8-bit 3-channel image, enforced up front by
  * [[Mats.require8Bit3Channel]] so a grey or float input fails as a named programmer error rather than as a
@@ -40,18 +40,9 @@ extension (self: Mat)
     val both = pencilSketchBoth(strength, detail, shade)
     // Grey is dropped before the colour plate is returned. A throwing grey release must still free colour,
     // or that plate is neither returned nor released.
-    def colourReleasingGrey(pair: PencilSketchPair): Managed[Mat] =
-      try
-        pair.grey.release()
-        pair.colour
-      catch
-        case original: Throwable =>
-          try pair.colour.release()
-          catch
-            case cleanup: Throwable =>
-              if cleanup ne original then original.addSuppressed(cleanup)
-          throw original
-    colourReleasingGrey(both)
+    Cleanup.releasingOnFailure(both.colour.release()):
+      both.grey.release()
+      both.colour
 
   /** Both halves of a pencil sketch: the colour rendering **and** the greyscale one OpenCV computes on the
     * way — the colour plate and the grey plate of the same drawing. [[pencilSketch]] pays for the grey output
@@ -67,33 +58,15 @@ extension (self: Mat)
   ): PencilSketchPair =
     Mats.require8Bit3Channel("pencilSketchBoth", self)
     // Not `Mats.produce` — there are two destinations here, so the ownership contract (release everything
-    // on failure) is spelled out by hand. Colour is allocated only once grey's release is armed: the
-    // constructor can throw, and the fill `catch` below would free grey a second time.
-    def secondPlate(first: Mat)(allocate: => Mat): Mat =
-      try allocate
-      catch
-        case original: Throwable =>
-          try first.release()
-          catch
-            case cleanup: Throwable =>
-              if cleanup ne original then original.addSuppressed(cleanup)
-          throw original
+    // on failure) is spelled out with two nested guards. Colour is allocated inside grey's guard, so a
+    // throwing constructor still frees grey, and the fill is inside colour's guard as well, so a failed fill
+    // frees both — colour first, then grey.
     val grey = Mat()
-    val colour = secondPlate(grey)(Mat())
-    try
-      Cv.orThrow("pencilSketch")(Photo.pencilSketch(self, grey, colour, strength, detail, shade))
-      PencilSketchPair(Managed(colour), Managed(grey))
-    catch
-      case original: Throwable =>
-        try grey.release()
-        catch
-          case cleanup: Throwable =>
-            if cleanup ne original then original.addSuppressed(cleanup)
-        try colour.release()
-        catch
-          case cleanup: Throwable =>
-            if cleanup ne original then original.addSuppressed(cleanup)
-        throw original
+    Cleanup.releasingOnFailure(grey.release()):
+      val colour = Mat()
+      Cleanup.releasingOnFailure(colour.release()):
+        Cv.orThrow("pencilSketch")(Photo.pencilSketch(self, grey, colour, strength, detail, shade))
+        PencilSketchPair(Managed(colour), Managed(grey))
 
   /** Detail enhancement — boosts local contrast and texture. Needs 8-bit 3-channel input. */
   def detailEnhance(strength: Float = 10, detail: Float = 0.15f): Managed[Mat] =
@@ -112,7 +85,7 @@ extension (self: Mat)
   /** Sepia tone, via a colour matrix. Needs 8-bit 3-channel input. */
   def sepia: Managed[Mat] =
     Mats.require8Bit3Channel("sepia", self)
-    Managed.use(Mat(3, 3, CvType.CV_32F)): m =>
+    Managed.use(Cv.orThrow("sepia")(Mat(3, 3, CvType.CV_32F))): m =>
       m.put(0, 0, 0.131, 0.534, 0.272, 0.168, 0.686, 0.349, 0.189, 0.769, 0.393)
       Mats.produce("sepia")(Core.transform(self, _, m))
 
@@ -133,7 +106,7 @@ extension (self: Mat)
 
   /** Emboss, via a directional convolution. */
   def emboss: Managed[Mat] =
-    Managed.use(Mat(3, 3, CvType.CV_32F)): k =>
+    Managed.use(Cv.orThrow("emboss")(Mat(3, 3, CvType.CV_32F))): k =>
       k.put(0, 0, -2.0, -1.0, 0.0, -1.0, 1.0, 1.0, 0.0, 1.0, 2.0)
       Mats.produce("emboss")(Imgproc.filter2D(self, _, OutputDepth.SameAsSource.cvValue, k))
 
@@ -154,12 +127,12 @@ extension (self: Mat)
   def temperature(shift: Double): Managed[Mat] =
     require(shift >= -1 && shift <= 1, s"temperature shift must be in [-1, 1], got $shift")
     Mats.require8Bit3Channel("temperature", self)
-    Managed.use(Mat(3, 3, CvType.CV_32F)): m =>
+    Managed.use(Cv.orThrow("temperature")(Mat(3, 3, CvType.CV_32F))): m =>
       m.put(0, 0, 1 - 0.3 * shift, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1 + 0.3 * shift)
       Mats.produce("temperature")(Core.transform(self, _, m))
 
   /** A 256-entry lookup table applied to every channel — the engine behind [[gamma]] and [[posterize]]. */
   private def lut(table: Array[Int]): Managed[Mat] =
-    Managed.use(Mat(1, 256, CvType.CV_8UC1)): lookup =>
+    Managed.use(Cv.orThrow("LUT")(Mat(1, 256, CvType.CV_8UC1))): lookup =>
       lookup.put(0, 0, table.map(_.toByte))
       Mats.produce("LUT")(Core.LUT(self, lookup, _))

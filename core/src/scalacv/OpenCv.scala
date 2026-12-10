@@ -289,7 +289,7 @@ object OpenCv:
     val plat =
       try Loader.getPlatform
       catch
-        case _: Throwable => "<your-platform>"
+        case _: (RuntimeException | LinkageError) => "<your-platform>"
     // The versions come from Build, which is generated from the build's own Deps block: a hard-coded
     // number here would keep telling users to add whatever release was current when this text was
     // written, which for a "your classpath is wrong" message is the one thing it must not do.

@@ -28,7 +28,7 @@ object GraphicsAlphaBench:
         val iters = if w >= 3840 then 800 else if w >= 1920 then 2500 else 8000
         val pic = shape(a)
         Bench.measure(f"draw $name%-11s ${w}x$h", warmup = iters / 3, iterations = iters):
-          val img = Image.blank(w, h, Color.DarkGray.toBgr).draw(pic)
+          val img = Image.blank(w, h, Color.DarkGray.toBgrScalar).draw(pic)
           Bench.blackhole(img.width)
           img.close()
 

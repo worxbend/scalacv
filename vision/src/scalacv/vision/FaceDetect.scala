@@ -139,6 +139,12 @@ object FaceDetect:
   /** The number of landmarks YuNet reports per face. */
   val LandmarkCount: Int = 5
 
+  /** Columns `x, y, w, h` lead each row; the landmark pairs start right after them. */
+  private val BoxColumns = 4
+
+  /** The detection score is the last column of each row. */
+  private val ScoreColumn = ResultColumns - 1
+
   /** The file name [[downloadModel]] writes, and the name every OpenCV Zoo mirror uses. */
   val ModelFileName: String = "face_detection_yunet_2023mar.onnx"
 
@@ -275,12 +281,10 @@ object FaceDetect:
       // before the column-count check or every blank frame looks like a corrupt model.
       if status <= 0 || faces.empty() || faces.rows == 0 then Seq.empty
       else if faces.cols != ResultColumns then
-        throw CvError.NativeCall(
+        throw internal.ModelOutput.mismatch(
           "decoding the FaceDetectorYN result",
-          IllegalStateException(
-            s"expected $ResultColumns columns (x, y, w, h, 5 landmark pairs, score) but the model " +
-              s"produced ${faces.cols}. This is not the YuNet this API decodes."
-          )
+          s"expected $ResultColumns columns (x, y, w, h, 5 landmark pairs, score) but the model " +
+            s"produced ${faces.cols}. This is not the YuNet this API decodes."
         )
       else
         val row = Array.ofDim[Float](ResultColumns)
@@ -290,9 +294,9 @@ object FaceDetect:
           faces.get(r, 0, row)
           Face(
             box = Rect(row(0).round, row(1).round, row(2).round, row(3).round),
-            landmarks =
-              (0 until LandmarkCount).map(i => Point(row(4 + i * 2).toDouble, row(5 + i * 2).toDouble)),
-            score = row(14)
+            landmarks = (0 until LandmarkCount).map: i =>
+              Point(row(BoxColumns + 2 * i).toDouble, row(BoxColumns + 2 * i + 1).toDouble),
+            score = row(ScoreColumn)
           )
         }.toSeq
 

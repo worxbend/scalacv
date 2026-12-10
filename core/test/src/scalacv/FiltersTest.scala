@@ -54,10 +54,9 @@ class FiltersTest extends munit.FunSuite:
     val original = Image.blank(20, 20, Scalar(128, 128, 128))
     val darker = Image.blank(20, 20, Scalar(128, 128, 128)).gamma(0.5)
     try
-      assert(
-        darker.mat.get(10, 10)(0) < 128,
-        s"gamma 0.5 should darken 128, got ${darker.mat.get(10, 10)(0)}"
-      )
+      val before = original.mat.get(10, 10)(0)
+      val after = darker.mat.get(10, 10)(0)
+      assert(after < before, s"gamma 0.5 should darken $before, got $after")
     finally
       original.close()
       darker.close()
@@ -211,28 +210,15 @@ class FiltersTest extends munit.FunSuite:
     val four = Filter.grayscale.andThen(Filter.invert).andThen(Filter.warm).andThen(Filter.cool)
     assertEquals(four.name, "grayscale+…+cool")
 
-  /** Local pencil-sketch steps are JVM-private, so a throwing constructor or releaser is substituted here. */
-  private def invokeEffects(prefix: String, args: AnyRef*): AnyRef =
-    val moduleClass = Class.forName("scalacv.Effects$package$")
-    val module = java.lang.invoke.MethodHandles
-      .lookup()
-      .findStaticGetter(moduleClass, "MODULE$", moduleClass)
-      .invoke()
-    val method = moduleClass.getDeclaredMethods
-      .find(_.getName.startsWith(prefix))
-      .getOrElse(fail(s"$prefix is missing from the pencil-sketch owner"))
-    method.setAccessible(true)
-    try method.invoke(module, args*)
-    catch
-      case wrapped: java.lang.reflect.InvocationTargetException =>
-        throw Option(wrapped.getCause).getOrElse(wrapped)
+  // The pencil-sketch guards are inline `Cleanup.releasingOnFailure` calls that native code cannot be made to
+  // fail, so these mirror their exact shape to pin the policy with a substituted constructor or releaser.
 
+  /** The guard `pencilSketchBoth` puts around the colour allocation. */
   private def secondPlate(first: Mat)(allocate: => Mat): Mat =
-    invokeEffects("secondPlate", first, () => allocate) match
-      case plate: Mat => plate
-      case other => fail(s"secondPlate returned $other")
+    Cleanup.releasingOnFailure(first.release())(allocate)
 
+  /** The guard `pencilSketch` puts around dropping the grey plate. */
   private def colourReleasingGrey(pair: PencilSketchPair): Managed[Mat] =
-    invokeEffects("colourReleasingGrey", pair) match
-      case plate: Managed[?] => plate.asInstanceOf[Managed[Mat]]
-      case other => fail(s"colourReleasingGrey returned $other")
+    Cleanup.releasingOnFailure(pair.colour.release()):
+      pair.grey.release()
+      pair.colour

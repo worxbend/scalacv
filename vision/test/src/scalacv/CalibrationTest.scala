@@ -82,44 +82,51 @@ class CalibrationTest extends munit.FunSuite:
     k.put(0, 0, fx, 0.0, cx, 0.0, fy, cy, 0.0, 0.0, 1.0)
     k
 
-  private def matMul(a: Mat, b: Mat): Mat =
-    val dst = Mat()
-    Core.gemm(a, b, 1.0, Mat(), 0.0, dst)
+  /** `a·b` into a Mat the scope owns, along with gemm's unused `src3` operand. */
+  private def matMul(own: Managed.Scope)(a: Mat, b: Mat): Mat =
+    val dst = own(Mat())
+    Core.gemm(a, b, 1.0, own(Mat()), 0.0, dst)
     dst
 
   /** Renders the flat board as this camera would see it from orientation `(rxDeg, ryDeg)`, placed so the
     * whole board fits the frame. Returns a `640×480` view.
     */
   private def renderView(flat: Image, rxDeg: Double, ryDeg: Double): Image =
-    val rvec = Mat(3, 1, CvType.CV_64F)
+    val dst = Managed(Mat())
+    try
+      Managed.scope: own =>
+        val h = viewHomography(own)(rxDeg, ryDeg)
+        Imgproc.warpPerspective(
+          flat.mat,
+          dst.get,
+          h,
+          cv.Size(imgW.toDouble, imgH.toDouble),
+          Imgproc.INTER_LINEAR,
+          Core.BORDER_CONSTANT,
+          cv.Scalar(255, 255, 255)
+        )
+      Image.wrap(dst)
+    catch case error: Throwable => scala.util.Using.resource(dst)(_ => throw error)
+
+  /** The flat-pixels → view-pixels homography for orientation `(rxDeg, ryDeg)`, owned by `own`. */
+  private def viewHomography(own: Managed.Scope)(rxDeg: Double, ryDeg: Double): Mat =
+    val rvec = own(Mat(3, 1, CvType.CV_64F))
     rvec.put(0, 0, math.toRadians(rxDeg), math.toRadians(ryDeg), 0.0)
-    val rot = Mat()
+    val rot = own(Mat())
     Calib3d.Rodrigues(rvec, rot)
     // Centre the board (world centre ≈ (5, 3.5)) in front of the camera, deep enough that a tilt keeps the
     // whole board — plus its white quiet zone — inside the frame.
     val t = Array(-5.0, -3.5, 18.0)
     // M = [r1 | r2 | t] — the plane-to-camera map for z = 0 points.
-    val model = Mat(3, 3, CvType.CV_64F)
+    val model = own(Mat(3, 3, CvType.CV_64F))
     for i <- 0 until 3 do
       model.put(i, 0, rot.get(i, 0)(0))
       model.put(i, 1, rot.get(i, 1)(0))
       model.put(i, 2, t(i))
-    val hCam = matMul(kMatrix, model) // flatWorld-coords → view pixels
-    val aInv = Mat()
-    Core.invert(flatToWorld, aInv)
-    val h = matMul(hCam, aInv) // flat pixels → view pixels
-    val dst = Mat()
-    Imgproc.warpPerspective(
-      flat.mat,
-      dst,
-      h,
-      cv.Size(imgW.toDouble, imgH.toDouble),
-      Imgproc.INTER_LINEAR,
-      Core.BORDER_CONSTANT,
-      cv.Scalar(255, 255, 255)
-    )
-    Seq(rvec, rot, model, hCam, aInv, h).foreach(_.release())
-    Image.wrap(Managed(dst))
+    val hCam = matMul(own)(own(kMatrix), model) // flatWorld-coords → view pixels
+    val aInv = own(Mat())
+    Core.invert(own(flatToWorld), aInv)
+    matMul(own)(hCam, aInv) // flat pixels → view pixels
 
   private def views(): Seq[Image] =
     val flat = flatBoard()

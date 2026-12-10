@@ -16,13 +16,12 @@ import org.opencv.core.Mat
   * `dataAddr() == 0L` is the leak predicate: it is the native buffer pointer itself, which `Mat.release`
   * drops, so it says whether the memory was freed rather than whether RSS happened to shrink.
   */
-class ImageOwnershipTest extends munit.FunSuite:
+class ImageOwnershipTest extends SuiteTempDirectories:
 
   override def beforeAll(): Unit = OpenCv.load()
 
   private def tempDir(): Path =
-    val d = Files.createTempDirectory("scalacv-image-own")
-    d.toFile.deleteOnExit()
+    val d = suiteTempDirectory("scalacv-image-own")
     d
 
   test(

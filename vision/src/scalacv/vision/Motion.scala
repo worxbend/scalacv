@@ -3,7 +3,7 @@ package scalacv.vision
 import java.util.concurrent.atomic.AtomicInteger
 
 import org.opencv.core.{Core, Mat}
-import org.opencv.video.BackgroundSubtractorMOG2
+import org.opencv.video.{BackgroundSubtractorMOG2, Video as CvVideo}
 
 import scalacv.*
 
@@ -153,9 +153,15 @@ object MotionDetector:
     require(history >= 1, s"history must be at least 1, got $history")
     require(minArea >= 0, s"minArea cannot be negative, got $minArea")
     require(motionRatio >= 0 && motionRatio <= 1, s"motionRatio must be in [0, 1], got $motionRatio")
-    val rebuild = () =>
-      org.opencv.video.Video.createBackgroundSubtractorMOG2(history, varThreshold, detectShadows)
+    val rebuild = () => CvVideo.createBackgroundSubtractorMOG2(history, varThreshold, detectShadows)
     BgSubtract(Managed(rebuild()), rebuild, minArea, motionRatio, learningRate)
+
+  /** What `detect` throws once its detector is closed. */
+  private def closedDetector(): IllegalStateException =
+    IllegalStateException(
+      "this MotionDetector has been closed — detecting now would retain a frame no one releases. " +
+        "Create a fresh detector."
+    )
 
   /** Grayscale + optional blur — the common front end of both strategies. */
   private def prepare(mat: Mat, blurRadius: Int): Managed[Mat] =
@@ -195,11 +201,7 @@ object MotionDetector:
 
     // Caller holds `gate`. The flag is not safe to read otherwise: close publishes it on this lock.
     private def rejectIfClosed(): Unit =
-      if closed then
-        throw IllegalStateException(
-          "this MotionDetector has been closed — detecting now would retain a frame no one releases. " +
-            "Create a fresh detector."
-        )
+      if closed then throw closedDetector()
 
     def detect(image: Image): Motion =
       gate.synchronized(rejectIfClosed())
@@ -251,12 +253,7 @@ object MotionDetector:
     private def difference(baseline: Mat, frame: Mat): Motion =
       baseline
         .absdiff(frame)
-        .use: diff =>
-          diff
-            .threshold(threshold.toDouble, 255)
-            .image
-            .use: mask =>
-              mask.dilate(radius = 2).use(merged => measure(merged, minArea, motionRatio))
+        .use(diff => ChangeMask.use(diff, threshold)(merged => measure(merged, minArea, motionRatio)))
 
     def reset(): Unit = releaseBaseline()
 
@@ -291,11 +288,15 @@ object MotionDetector:
     // The live model; replaced wholesale by `reset`. Rebuilding is the only meaningful reset MOG2 has —
     // it exposes no clear/reset of its own.
     private var subtractor: Managed[BackgroundSubtractorMOG2] = initial
+    // Without this flag `reset` after `close` built a fresh MOG2 and re-armed the detector, so the model
+    // it installed was never released. Read and written only under `gate`.
+    private var closed = false
     private val gate = new Object
     private val appliesInFlight = new AtomicInteger
 
     def detect(image: Image): Motion =
       val model = gate.synchronized:
+        if closed then throw closedDetector()
         appliesInFlight.incrementAndGet(): Unit
         subtractor
       try
@@ -315,25 +316,32 @@ object MotionDetector:
       // Build the replacement BEFORE releasing the old model: if the native factory throws, the
       // detector is left holding its previous (still valid) model rather than a spent handle.
       // The swap drops the old model before its release, and that release waits until apply returns.
-      val fresh = Managed(rebuild())
-      val old =
-        try
-          gate.synchronized:
-            while appliesInFlight.get() > 0 do gate.wait()
-            val current = subtractor
-            subtractor = fresh
-            current
-        catch
-          case interrupted: InterruptedException =>
-            fresh.release()
-            Thread.currentThread().interrupt()
-            throw interrupted
-      old.release()
+      // A closed detector stays closed: reset is a no-op, and a model built while close raced it is freed.
+      if !gate.synchronized(closed) then
+        val fresh = Managed(rebuild())
+        val replaced =
+          try
+            gate.synchronized:
+              while appliesInFlight.get() > 0 do gate.wait()
+              if closed then None
+              else
+                val current = subtractor
+                subtractor = fresh
+                Some(current)
+          catch
+            case interrupted: InterruptedException =>
+              fresh.release()
+              Thread.currentThread().interrupt()
+              throw interrupted
+        replaced match
+          case Some(old) => old.release()
+          case None => fresh.release()
 
     override def close(): Unit =
       val native =
         try
           gate.synchronized:
+            closed = true
             while appliesInFlight.get() > 0 do gate.wait()
             if subtractor.isReleased then None
             else Some(subtractor.take())

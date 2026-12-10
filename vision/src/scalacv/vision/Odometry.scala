@@ -55,7 +55,7 @@ final class Odometry private (intrinsics: Intrinsics) extends AutoCloseable:
         case prev =>
           val tracked = OpticalFlow.track(prev, frame, previousPoints).filter(_.found)
           val motion =
-            if tracked.size >= 8 then
+            if tracked.size >= Odometry.MinTrackedPoints then
               VisualOdometry.estimate(tracked.map(_.from), tracked.map(_.to), intrinsics)
             else None
           // Compute the new baseline first (prev still valid, no field mutated); only then swap it in as a
@@ -77,12 +77,7 @@ final class Odometry private (intrinsics: Intrinsics) extends AutoCloseable:
     */
   private def snapshot(frame: Image): (Image, Seq[Point]) =
     val copy = frame.copy
-    val points =
-      try OpticalFlow.goodFeatures(frame)
-      catch
-        case e: Throwable =>
-          copy.close()
-          throw e
+    val points = Cleanup.releasingOnFailure(copy.close())(OpticalFlow.goodFeatures(frame))
     (copy, points)
 
   /** How many frames have been successfully processed so far — an update that throws is not counted. */
@@ -99,6 +94,9 @@ final class Odometry private (intrinsics: Intrinsics) extends AutoCloseable:
     if p != null then p.close()
 
 object Odometry:
+
+  // VisualOdometry needs five correspondences; below eight, outliers leave too little support to trust a step.
+  private val MinTrackedPoints = 8
 
   /** A monocular odometry pipeline for a camera with the given pinhole [[Intrinsics]]. */
   def monocular(intrinsics: Intrinsics): Odometry = new Odometry(intrinsics)

@@ -7,42 +7,10 @@ import org.opencv.photo.Photo
 
 /* Imgproc and Core operations as extension methods on `Mat`.
  *
- * ==The ownership contract==
- *
- * Every operation in this file is **pure with respect to its receiver**: it allocates a fresh destination
- * Mat, writes the result there, and hands that back as a `Managed[Mat]` that the **caller now owns and must
- * release**. The receiver is never written to, never released, and never aliased into the result — the two
- * Mats have different `dataAddr()`s, so releasing one cannot invalidate the other. Nothing here takes
- * ownership of the receiver either, which is why an op can be applied to a borrowed Mat (a video frame, a
- * detector's input) without any transfer-of-ownership ceremony at the call site. There are no in-place
- * variants; if one is ever added it will say so in its name and return `Unit`, so that a mutating call can
- * never be mistaken for a pure one at a glance.
- *
- * The corollary is that a two-step pipeline written naively strands a Mat:
- *
- * {{{
- * val edges = src.gaussianBlur(Size(5, 5), 1.5).use(_.canny(50, 150)) // the blur output is freed,
- *                                                                     // but `use` returns a Mat that
- *                                                                     // outlives its own Managed
- * }}}
- *
- * [[pipe]] exists for exactly that shape: it feeds the intermediate to the next stage and releases it once
- * that stage has produced its own output, so the intermediate cannot be leaked and cannot be used after the
- * chain moves on. [[Mats.chain]] is the n-stage form.
- *
- * ==Errors==
- *
- * Preconditions that are programmer errors (an even Gaussian kernel, a zero target size) are `require`d and
- * throw [[IllegalArgumentException]]. Everything OpenCV itself rejects arrives as a `CvException` from
- * native code and is rethrown as [[CvError.NativeCall]] naming the operation — see [[Cv]]. In that case the
- * half-built destination Mat is released before the throw propagates, so a failed op leaks nothing.
- *
- * ==What lives elsewhere==
- *
- * This file keeps the core imgproc verbs. The social-media effects (sepia, stylize and friends) are in
- * Effects.scala, the deskew document pipeline is in Deskew.scala, and the `Mats` helpers that do not belong
- * on a Mat are in Mats.scala — all four share this contract and the `scalacv` package, so nothing at a call
- * site changes.
+ * Every op here follows the ownership contract published in the Scaladoc of `Mats`: it allocates a fresh,
+ * caller-owned destination and never writes to, releases or aliases its receiver. The social-media effects
+ * are in Effects.scala, the deskew pipeline in Deskew.scala and the `Mats` helpers in Mats.scala, all under
+ * the same contract and the same `scalacv` package.
  */
 
 /** The destination depth for the operators that can change it — the derivative operators, and [[normalize]].
@@ -485,15 +453,16 @@ extension (self: Mat)
     // a message that names neither the radius nor the operation.
     require(radius <= (Int.MaxValue - 1) / 2, s"$op radius $radius is too large")
     val side = radius * 2 + 1
-    Managed.use(Imgproc.getStructuringElement(shape.cvValue, Size(side.toDouble, side.toDouble).toCv)):
-      kernel => f(kernel, iterations)
+    val kernel = Cv.orThrow("getStructuringElement"):
+      Imgproc.getStructuringElement(shape.cvValue, Size(side.toDouble, side.toDouble).toCv)
+    Managed.use(kernel)(f(_, iterations))
 
 extension (self: Managed[Mat])
 
   /** Hands the wrapped Mat to `f` and releases it once `f` has produced its own result.
     *
-    * This is the whole reason the ownership contract above is safe to write down. Each op returns a Mat the
-    * caller owns, so a chain of them produces one owned Mat per stage, and every stage but the last is
+    * This is the whole reason the ownership contract in [[Mats]] is safe to write down. Each op returns a Mat
+    * the caller owns, so a chain of them produces one owned Mat per stage, and every stage but the last is
     * garbage the moment the next one returns. `pipe` makes that the default rather than something the caller
     * has to remember: `self` is consumed, and using it afterwards throws `IllegalStateException` instead of
     * reading freed memory.
@@ -535,7 +504,10 @@ private[scalacv] def warpAboutCenter(
 ): Managed[Mat] =
   val w = src.cols
   val h = src.rows
-  Managed.use(Imgproc.getRotationMatrix2D(Point(w / 2.0, h / 2.0).toCv, degrees, scale)): m =>
+  val rotation = Cv.orThrow("getRotationMatrix2D")(
+    Imgproc.getRotationMatrix2D(Point(w / 2.0, h / 2.0).toCv, degrees, scale)
+  )
+  Managed.use(rotation): m =>
     val (newW, newH) =
       if expandCanvas then
         val cos = math.abs(m.get(0, 0)(0))

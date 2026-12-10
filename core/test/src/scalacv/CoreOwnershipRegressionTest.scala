@@ -37,9 +37,11 @@ class CoreOwnershipRegressionTest extends munit.FunSuite:
       capture.release()
 
   private def camera(capture: VideoCapture): Camera =
-    val constructor = classOf[Camera].getDeclaredConstructors.head
+    val constructor = classOf[Camera].getDeclaredConstructor(classOf[Managed[?]], classOf[String])
     constructor.setAccessible(true)
-    constructor.newInstance(Managed(capture), "injected").asInstanceOf[Camera]
+    val handle = Managed(capture)
+    try constructor.newInstance(handle, "injected")
+    catch case error: Throwable => scala.util.Using.resource(handle)(_ => throw error)
 
   test("snapshot reports decoder failures through its Either boundary"):
     val source = camera(new FailingBatchCapture)
@@ -314,6 +316,21 @@ class CoreOwnershipRegressionTest extends munit.FunSuite:
     assertEquals(control.getSuppressed.toSeq, Seq.empty)
     assertEquals(fill.getSuppressed.toSeq, Seq.empty)
 
+  test("releasingOnFailure leaves the result unreleased on success"):
+    var releases = 0
+    val result = Cleanup.releasingOnFailure(releases += 1)("owned")
+    assertEquals(result, "owned")
+    assertEquals(releases, 0)
+
+  test("releasingOnFailure releases once and rethrows the body failure"):
+    val failure = IllegalStateException("body")
+    var releases = 0
+    val observed = intercept[IllegalStateException]:
+      Cleanup.releasingOnFailure(releases += 1)(throw failure)
+    assert(observed eq failure)
+    assertEquals(releases, 1)
+    assertEquals(observed.getSuppressed.toSeq, Seq.empty)
+
   test("rethrowAfterRelease keeps the fill failure when release throws"):
     val primary = IllegalArgumentException("fill")
     val cleanup = RuntimeException("release")
@@ -373,21 +390,8 @@ class CoreOwnershipRegressionTest extends munit.FunSuite:
       successor.foreach(_.close())
       Files.deleteIfExists(png): Unit
 
-  private def matsMethod(name: String, params: Class[?]*): java.lang.reflect.Method =
-    val method = Mats.getClass.getDeclaredMethod(name, params*)
-    method.setAccessible(true)
-    method
-
   private def prefer(primary: Throwable, secondary: Throwable): Throwable =
-    matsMethod("preferFailure", classOf[Throwable], classOf[Throwable])
-      .invoke(Mats, primary, secondary)
-      .asInstanceOf[Throwable]
+    Cleanup.preferFailure(primary, secondary)
 
   private def rethrow(primary: Throwable)(release: => Unit): Nothing =
-    try
-      matsMethod("rethrowAfterRelease", classOf[Throwable], classOf[() => Unit])
-        .invoke(Mats, primary, () => release)
-      fail("rethrowAfterRelease returned")
-    catch
-      case wrapped: java.lang.reflect.InvocationTargetException =>
-        throw Option(wrapped.getCause).getOrElse(wrapped)
+    Cleanup.rethrowAfterRelease(primary)(release)

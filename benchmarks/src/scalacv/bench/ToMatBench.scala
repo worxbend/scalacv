@@ -52,7 +52,7 @@ object ToMatBench:
         val iters = if w >= 3840 then 500 else if w >= 1920 then 2000 else 8000
         Bench.measure(f"fromBufferedImage ${w}x$h $name", warmup = iters / 3, iterations = iters):
           val img = Image.fromBufferedImage(src)
-          Bench.blackhole(img.width)
-          img.close()
+          try Bench.blackhole(img.width)
+          finally img.close()
 
     Bench.report("fromBufferedImage", results)

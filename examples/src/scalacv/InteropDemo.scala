@@ -2,6 +2,8 @@ package scalacv
 
 import java.awt.image.BufferedImage
 
+import scala.util.Using
+
 import scalacv.graphs.*
 import scalacv.vision.*
 
@@ -12,18 +14,17 @@ import scalacv.vision.*
   OpenCv.load()
 
   // Draw something, hand it to AWT, and bring it back — pixels intact.
-  val drawn = Picture
-    .star(Point(60, 60), points = 5, outer = 45, inner = 20)
-    .fillColor(Color.Orange)
-    .noStroke
-    .render(120, 120, Color.DarkGray)
-  val bi: BufferedImage = drawn.toBufferedImage
-  drawn.close()
+  val bi: BufferedImage = Using.resource(
+    Picture
+      .star(Point(60, 60), points = 5, outer = 45, inner = 20)
+      .fillColor(Color.Orange)
+      .noStroke
+      .render(120, 120, Color.DarkGray)
+  )(_.toBufferedImage)
   println(s"as BufferedImage: ${bi.getWidth}x${bi.getHeight}, type ${bi.getType}")
 
-  val back = Image.fromBufferedImage(bi)
-  try println(s"back to Image: ${back.width}x${back.height}, ${back.channels} channels")
-  finally back.close()
+  Using.resource(Image.fromBufferedImage(bi)): back =>
+    println(s"back to Image: ${back.width}x${back.height}, ${back.channels} channels")
 
   // The model specs live next to their detectors; Models.fetch downloads any of them.
   for spec <- Seq(FaceDetect.modelSpec, FaceRecognizer.modelSpec) do

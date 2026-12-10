@@ -21,6 +21,12 @@ object Bench:
     */
   @volatile var sink: Long = 0L
 
+  /** Consume an `Int` without boxing it — the common case (a size, a row count, a hash). */
+  def blackhole(x: Int): Unit = sink ^= x.toLong
+
+  /** Consume a `Long` without boxing it. */
+  def blackhole(x: Long): Unit = sink ^= x
+
   /** Consume an arbitrary value so the producing work cannot be eliminated. */
   def blackhole(x: Matchable): Unit =
     val h = x match
@@ -42,6 +48,19 @@ object Bench:
     def render: String =
       f"$name%-38s $meanMicros%10.2f µs  ± $ci95Micros%7.2f (95%%)   cv=$cvPercent%5.1f%%  n=$n"
 
+  object Result:
+    /** The mean and sample standard deviation (n - 1 denominator) of `samples`, in nanoseconds. */
+    def fromSamples(name: String, samples: Array[Long]): Result =
+      val n = samples.length
+      var sum = 0.0
+      var k = 0
+      while k < n do { sum += samples(k); k += 1 }
+      val mean = sum / n
+      var sq = 0.0
+      k = 0
+      while k < n do { val d = samples(k) - mean; sq += d * d; k += 1 }
+      Result(name, mean, math.sqrt(sq / (n - 1)), n)
+
   /** Time `body` after `warmup` untimed iterations, over `iterations` timed iterations. Each iteration is one
     * call to `body`; `body` must consume its own output via [[blackhole]].
     */
@@ -55,16 +74,7 @@ object Bench:
       body
       samples(i) = System.nanoTime() - t0
       i += 1
-    val n = samples.length
-    var sum = 0.0
-    var k = 0
-    while k < n do { sum += samples(k); k += 1 }
-    val mean = sum / n
-    var sq = 0.0
-    k = 0
-    while k < n do { val d = samples(k) - mean; sq += d * d; k += 1 }
-    val std = math.sqrt(sq / (n - 1))
-    Result(name, mean, std, n)
+    Result.fromSamples(name, samples)
 
   /** Header printed once per run so a pasted table is self-describing. */
   def environment: String =

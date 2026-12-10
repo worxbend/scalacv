@@ -135,7 +135,7 @@ extension (self: Mat)
     * nothing. Only the release needs registering, and the `Scope` runs that on close — on success, failure,
     * and interruption — exactly as [[acquireRelease]] would.
     */
-  def scoped(using r: Releasable[Mat]): ZIO[Scope, Throwable, Mat] =
+  def scoped(using r: Releasable[Mat]): ZIO[Scope, Nothing, Mat] =
     ZIO.acquireRelease(ZIO.succeed(self))(m => nativeFinalizer(r.release(m)))
 
 /** Opens a video source into the current `Scope`: opened on acquire, released when the scope ends — on
@@ -169,9 +169,7 @@ def captureScoped(
     source: String,
     options: CaptureOptions = CaptureOptions.Default
 ): ZIO[Scope, CvError, VideoCapture] =
-  ZIO
-    .acquireRelease(ZIO.blocking(fromCv(Video.open(source, options))))(m => nativeFinalizer(m.release()))
-    .map(_.get)
+  managedScoped(ZIO.blocking(fromCv(Video.open(source, options))))
 
 /** Fails a stream that would otherwise report a capture which never opened as a video with no frames in it.
   *

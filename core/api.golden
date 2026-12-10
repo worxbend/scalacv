@@ -1047,6 +1047,12 @@ object scalacv.CaptureOptions
   def unapply(scalacv.CaptureOptions): scalacv.CaptureOptions
   def withTimeout$default$2(): scalacv.CaptureBackend
   def withTimeout(scala.concurrent.duration.FiniteDuration, scalacv.CaptureBackend): scalacv.CaptureOptions
+object scalacv.Cleanup
+  extends java.lang.Object
+  implements java.io.Serializable
+  def preferFailure(java.lang.Throwable, java.lang.Throwable): java.lang.Throwable
+  def releasingOnFailure<A>(scala.Function0<scala.runtime.BoxedUnit>, scala.Function0<A>): A
+  def rethrowAfterRelease(java.lang.Throwable, scala.Function0<scala.runtime.BoxedUnit>): scala.runtime.Nothing$
 object scalacv.Codec
   extends java.lang.Object
   implements java.io.Serializable, scala.deriving.Mirror$Sum

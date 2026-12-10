@@ -43,13 +43,9 @@ final case class Intrinsics(
     */
   private[scalacv] def cameraMatrix: Mat =
     val m = Cv.orThrow("Intrinsics.cameraMatrix")(Mat.zeros(3, 3, org.opencv.core.CvType.CV_64F))
-    try
+    Cleanup.releasingOnFailure(m.release()):
       m.put(0, 0, fx, 0.0, cx, 0.0, fy, cy, 0.0, 0.0, 1.0): Unit
       m
-    catch
-      case e: Throwable =>
-        m.release()
-        throw e
 
   /** The distortion coefficients as a caller-owned `MatOfDouble` (empty ⇒ no distortion).
     *
@@ -60,13 +56,9 @@ final case class Intrinsics(
     if distortion.isEmpty then Cv.orThrow("Intrinsics.distCoeffs")(MatOfDouble())
     else
       val m = Cv.orThrow("Intrinsics.distCoeffs")(MatOfDouble())
-      try
+      Cleanup.releasingOnFailure(m.release()):
         m.fromArray(distortion*)
         m
-      catch
-        case e: Throwable =>
-          m.release()
-          throw e
 
 object Intrinsics:
 
