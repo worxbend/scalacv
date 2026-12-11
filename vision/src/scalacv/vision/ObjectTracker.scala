@@ -14,7 +14,8 @@ import scalacv.vision.internal.InFlightGate
   * the current [[box]], and how long the track has lived.
   *
   * @param id
-  *   the track's identity, unique within its tracker and stable across frames.
+  *   the track's identity, unique within its tracker and stable across frames. A tracker issues at most
+  *   `Int.MaxValue` of them; [[ObjectTracker.update]] throws rather than wrap one.
   * @param box
   *   the box of the detection matched to this track this frame.
   * @param hits
@@ -74,6 +75,8 @@ final class ObjectTracker private (
   /** Advances every track, associates `detections` to them, and returns the tracks confirmed this frame (seen
     * at least `minHits` times and matched to a detection this frame), each with its stable id.
     *
+    * @throws IllegalArgumentException
+    *   if a new track is needed after `Int.MaxValue` ids were issued; create a fresh tracker instead.
     * @throws java.lang.IllegalStateException
     *   after [[close]].
     * @throws CvError.NativeCall
@@ -124,6 +127,7 @@ final class ObjectTracker private (
       .filterNot(matchedDets)
       .foreach: di =>
         val det = detections(di)
+        require(nextId < Int.MaxValue, "track IDs exhausted; create a fresh ObjectTracker")
         tracks += Trk(
           id = nextId,
           kalman = Kalman.point(ObjectTracker.center(det)),

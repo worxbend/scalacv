@@ -1,5 +1,6 @@
 package scalacv
 
+import scalacv.RecordingRenderer.Recorded
 import scalacv.graphs.*
 
 /** These contracts deliberately never load OpenCV or allocate an Image. */
@@ -22,17 +23,17 @@ class RendererContractTest extends munit.FunSuite:
     picture.renderWith(renderer)
 
     assertEquals(
-      renderer.commands.map(_._1).toList,
+      renderer.primitives.toList,
       List(
         RenderPrimitive.Path(Seq(Point(10, 20), Point(18, 20)), closed = false),
         RenderPrimitive.Circle(Point(14, 26), 8)
       )
     )
-    assertEquals(renderer.commands.head._2.strokeColor, Some(Color.Green))
-    assertEquals(renderer.commands.head._2.strokeWidth, 3)
-    assertEquals(renderer.commands.last._2.fill, Some(Color.Red))
-    assertEquals(renderer.commands.last._2.strokeColor, None)
-    assertEquals(renderer.commands.last._2.strokeWidth, 3)
+    assertEquals(renderer.commands.head.style.strokeColor, Some(Color.Green))
+    assertEquals(renderer.commands.head.style.strokeWidth, 3)
+    assertEquals(renderer.commands.last.style.fill, Some(Color.Red))
+    assertEquals(renderer.commands.last.style.strokeColor, None)
+    assertEquals(renderer.commands.last.style.strokeWidth, 3)
 
   test("styled scenes are immutable values that replay identical resolved commands"):
     def scene = Picture
@@ -51,11 +52,11 @@ class RendererContractTest extends munit.FunSuite:
     first.renderWith(a)
     second.renderWith(b)
     assertEquals(a.commands.toList, b.commands.toList)
-    assertEquals(a.commands.head._2.fill, None)
-    assertEquals(a.commands.head._2.dash, None)
-    assertEquals(a.commands.last._2.strokeColor, Some(Color.Red))
-    assertEquals(a.commands.last._2.dash, Some(Dash(4, 2)))
-    assertEquals(a.commands.last._2.antialias, false)
+    assertEquals(a.commands.head.style.fill, None)
+    assertEquals(a.commands.head.style.dash, None)
+    assertEquals(a.commands.last.style.strokeColor, Some(Color.Red))
+    assertEquals(a.commands.last.style.dash, Some(Dash(4, 2)))
+    assertEquals(a.commands.last.style.antialias, false)
 
   test("text bounds use the renderer's metrics at the transformed anchor and scale"):
     val renderer = RecordingRenderer(10, 8)
@@ -72,7 +73,7 @@ class RendererContractTest extends munit.FunSuite:
     assertEqualsDouble(bounds.maxX, 120, 1e-9)
     assertEqualsDouble(bounds.maxY, 22, 1e-9)
     picture.renderWith(renderer)
-    val (RenderPrimitive.Text(text, at), style) = renderer.commands.head: @unchecked
+    val Recorded(RenderPrimitive.Text(text, at), style) = renderer.commands.head: @unchecked
     assertEquals(text, "ab")
     assertEqualsDouble(at.x, 60, 1e-9)
     assertEqualsDouble(at.y, 20, 1e-9)
@@ -96,7 +97,7 @@ class RendererContractTest extends munit.FunSuite:
     val renderer = RecordingRenderer(10, 8)
     val picture = Picture.rectangle(Rect(0, 0, 20, 10)).rotate(45)
     picture.renderWith(renderer)
-    val (RenderPrimitive.Path(corners, true), _) = renderer.commands.head: @unchecked
+    val Recorded(RenderPrimitive.Path(corners, true), _) = renderer.commands.head: @unchecked
     val bounds = renderer.layout.bounds(picture).get
     assertEqualsDouble(bounds.minX, corners.map(_.x).min, 1e-9)
     assertEqualsDouble(bounds.minY, corners.map(_.y).min, 1e-9)
@@ -108,7 +109,7 @@ class RendererContractTest extends munit.FunSuite:
     for picture <- Seq(Picture.rectangle(rect), Picture.roundedRectangle(rect, radius = 2)) do
       val renderer = RecordingRenderer(10, 8)
       picture.renderWith(renderer)
-      val (RenderPrimitive.Path(corners, true), _) = renderer.commands.head: @unchecked
+      val Recorded(RenderPrimitive.Path(corners, true), _) = renderer.commands.head: @unchecked
       val bounds = renderer.layout.bounds(picture).get
       assertEqualsDouble(bounds.minX, rect.x.toDouble, 1e-6)
       assertEqualsDouble(bounds.minY, rect.y.toDouble, 1e-6)

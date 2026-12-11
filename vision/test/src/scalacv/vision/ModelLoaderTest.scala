@@ -5,6 +5,7 @@ import java.nio.file.{Files, Path}
 import org.opencv.core.{CvException, CvType, Mat}
 
 import scalacv.*
+import scalacv.TestEither.orFail
 
 /** The shared model loader that [[Cascades]], [[Dnn]], [[FaceDetect]] and [[FaceRecognizer]] converge on.
   *
@@ -70,14 +71,15 @@ class ModelLoaderTest extends munit.FunSuite:
 
   test("a good handle comes back Right and caller-owned"):
     withTempModel: f =>
-      internal.ModelLoader.loadNative[Mat](
-        f.toString,
-        describe = "creating a test model",
-        missingDetails = "no file here",
-        validate = m => Option.when(m.empty())("an empty Mat is not a model")
-      )(Mat(2, 2, CvType.CV_8UC1)) match
-        case Left(e) => fail(s"a usable handle should load: $e", e)
-        case Right(mat) => mat.release()
+      internal.ModelLoader
+        .loadNative[Mat](
+          f.toString,
+          describe = "creating a test model",
+          missingDetails = "no file here",
+          validate = m => Option.when(m.empty())("an empty Mat is not a model")
+        )(Mat(2, 2, CvType.CV_8UC1))
+        .orFail
+        .release()
 
   test("an unreadable file is a Left saying so, before any native call runs"):
     withTempModel: f =>

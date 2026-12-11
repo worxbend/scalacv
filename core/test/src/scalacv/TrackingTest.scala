@@ -153,10 +153,17 @@ class TrackingTest extends munit.ScalaCheckSuite:
       assertEquals(tracker.update(Seq(seed)), Seq(ObjectTrack(0, seed, 2, 2)))
     finally tracker.close()
 
-  test("drawTracks annotates without changing the frame size"):
-    val annotated = frame(50).drawTracks(Seq(ObjectTrack(3, Rect(35, 85, 30, 30), hits = 5, age = 5)))
-    try assertEquals((annotated.width, annotated.height), (200, 200))
-    finally annotated.close()
+  test("drawTracks outlines each box in place, keeps the frame size and leaves far pixels alone"):
+    Using.resource(frame(50)): source =>
+      val edgeBefore = source.mat.get(100, 35) // left edge of the box, mid-height
+      val farBefore = source.mat.get(180, 180)
+      val box = ObjectTrack(3, Rect(35, 85, 30, 30), hits = 5, age = 5)
+      Using.resource(source.drawTracks(Seq(box))): annotated =>
+        assertEquals((annotated.width, annotated.height), (200, 200))
+        val edgeAfter = annotated.mat.get(100, 35)
+        assert(!edgeBefore.sameElements(edgeAfter), s"box edge stayed ${edgeBefore.mkString(",")}")
+        val farAfter = annotated.mat.get(180, 180)
+        assert(farBefore.sameElements(farAfter), s"far pixel changed to ${farAfter.mkString(",")}")
 
   private val genRect: Gen[Rect] =
     for
@@ -342,3 +349,17 @@ class TrackingTest extends munit.ScalaCheckSuite:
           tr.init(f0, Rect(35, 85, 30, 30))
           assert(tr.update(f0).isDefined, s"$kind should still track after the rejected boxes")
         .get
+
+  test("Tracker.init rejects a box under 5 px for MIL instead of hanging in native code"):
+    Using
+      .Manager: use =>
+        val created = Tracker.create(TrackerKind.Mil)
+        assume(created.isRight, s"no MIL tracker in this build: $created")
+        val tr = use(created.orFail)
+        val f0 = use(frame(50))
+        for box <- Seq(Rect(10, 10, 4, 4), Rect(10, 10, 30, 4), Rect(10, 10, 4, 30)) do
+          val e = intercept[IllegalArgumentException](tr.init(f0, box))
+          assert(e.getMessage.contains("MIL needs a box"), e.getMessage)
+        tr.init(f0, Rect(35, 85, 30, 30))
+        assert(tr.update(f0).isDefined, "MIL should still track after the rejected boxes")
+      .get

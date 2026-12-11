@@ -258,7 +258,7 @@ object ScalacvZioSpec extends ZIOSpecDefault:
           _ <- loadNatives
           path <- blankPng("scalacv-zio-img-")
           // Success: the image is read, usable inside the scope, and closed when it ends.
-          dims <- ZIO.scoped(imageScoped(path.toString).map(img => (img.width, img.height)))
+          dims <- ZIO.scoped(imageScoped(path).map(img => (img.width, img.height)))
           // Failure travels in the typed CvError channel, not as an unchecked defect.
           failed <- ZIO.scoped(imageScoped(MissingImage)).exit
         yield assertTrue(dims == (8, 8)) &&

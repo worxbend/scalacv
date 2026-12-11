@@ -59,12 +59,10 @@ class ImageTest extends munit.FunSuite:
 
   test("a terminal releases: using the image after write throws"):
     val img = sample()
-    val tmp = Files.createTempFile("scalacv-image-", ".png")
-    try
+    TempDirs.withTempFile("scalacv-image-", ".png"): tmp =>
       img.write(tmp.toString).orFail
       intercept[IllegalStateException](img.height)
       assert(Files.size(tmp) > 0)
-    finally Files.deleteIfExists(tmp)
 
   test("gray reduces to one channel; the scene starts at three"):
     val img = sample()
@@ -161,12 +159,10 @@ class ImageTest extends munit.FunSuite:
     annotated.bytes(".png").orFail
 
   test("Image.reading closes the image and returns a query result"):
-    val tmp = Files.createTempFile("scalacv-reading-", ".png")
-    try
+    TempDirs.withTempFile("scalacv-reading-", ".png"): tmp =>
       Managed.use(scene())(Images.write(tmp.toString, _)).orFail
       val result = Image.reading(tmp.toString)(_.size)
       assertEquals(result, Right(Size(Width.toDouble, Height.toDouble)))
-    finally Files.deleteIfExists(tmp)
 
   test("Image.read on a missing path is a Left, not a throw"):
     val missing = "/does/not/exist/scalacv-image.png"

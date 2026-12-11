@@ -55,6 +55,14 @@ object Bench:
     def ci95Micros: Double = ci95Ns / 1e3
     def cvPercent: Double = if meanNs == 0 then 0.0 else 100.0 * stdDevNs / meanNs
 
+    /** How much faster this result is than `baseline`, as a percentage of the baseline mean: positive when
+      * this one is faster, negative when it is slower.
+      */
+    def reductionPercentFrom(baseline: Result): Double = 100 * (1 - meanNs / baseline.meanNs)
+
+    /** True when the two 95% confidence intervals do not overlap, in either direction. */
+    def distinguishableFrom(other: Result): Boolean = math.abs(meanNs - other.meanNs) > ci95Ns + other.ci95Ns
+
     def render: String =
       f"$name%-38s $meanMicros%10.2f µs  ± $ci95Micros%7.2f (95%%)   cv=$cvPercent%5.1f%%  n=$n"
 

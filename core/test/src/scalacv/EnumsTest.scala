@@ -4,8 +4,9 @@ import org.opencv.core.Core
 import org.opencv.imgcodecs.Imgcodecs
 import org.opencv.imgproc.Imgproc
 
-/** These assert against OpenCV's own constants rather than against literals, so a version bump that renumbers
-  * anything fails here instead of silently changing behaviour.
+/** These guard against mis-wired cases: a case mapped to the wrong OpenCV constant, or two cases mapped to
+  * the same one. They compare against OpenCV's own constants, so they do not detect an upstream renumbering;
+  * only the literal pins (such as `Flip`'s, which has no named constant) would.
   */
 class EnumsTest extends munit.FunSuite:
 
@@ -15,6 +16,31 @@ class EnumsTest extends munit.FunSuite:
     assertEquals(LineType.AntiAliased.cvValue, Imgproc.LINE_AA)
     assertEquals(ContourRetrieval.External.cvValue, Imgproc.RETR_EXTERNAL)
     assertEquals(BorderType.Wrap.cvValue, Core.BORDER_WRAP)
+
+  test("each enum maps its cases to distinct cvValues"):
+    // ColorConversion is excluded on purpose: BgrToRgb and RgbToBgr are the same swap, so OpenCV gives
+    // COLOR_BGR2RGB and COLOR_RGB2BGR one value.
+    def assertDistinct(name: String, values: Seq[Int]): Unit =
+      assertEquals(values.distinct.size, values.size, s"$name cvValues collide: $values")
+    assertDistinct("Interpolation", Interpolation.values.toSeq.map(_.cvValue))
+    assertDistinct("LineType", LineType.values.toSeq.map(_.cvValue))
+    assertDistinct("Font", Font.values.toSeq.map(_.cvValue))
+    assertDistinct("ContourRetrieval", ContourRetrieval.values.toSeq.map(_.cvValue))
+    assertDistinct("ContourApproximation", ContourApproximation.values.toSeq.map(_.cvValue))
+    assertDistinct("BorderType", BorderType.values.toSeq.map(_.cvValue))
+    assertDistinct("Flip", Flip.values.toSeq.map(_.cvValue))
+    assertDistinct("Rotation", Rotation.values.toSeq.map(_.cvValue))
+    assertDistinct("MorphShape", MorphShape.values.toSeq.map(_.cvValue))
+    assertDistinct("MorphOp", MorphOp.values.toSeq.map(_.cvValue))
+    assertDistinct("AdaptiveMethod", AdaptiveMethod.values.toSeq.map(_.cvValue))
+    assertDistinct("Colormap", Colormap.values.toSeq.map(_.cvValue))
+    assertDistinct("Threshold.Mode", Threshold.Mode.values.toSeq.map(_.cvValue))
+    assertDistinct("Threshold.Auto", Threshold.Auto.values.toSeq.map(_.cvValue))
+
+  test("Flip pins OpenCV's flipCode literals, which have no named constant"):
+    assertEquals(Flip.Horizontal.cvValue, 1)
+    assertEquals(Flip.Vertical.cvValue, 0)
+    assertEquals(Flip.Both.cvValue, -1)
 
   test("BorderType.requireFilterSupport rejects the mode imgproc filters abort on"):
     // Wrap reaches cv::FilterEngine::init, which asserts columnBorderType != BORDER_WRAP. Native code is
@@ -92,6 +118,12 @@ class EnumsTest extends munit.FunSuite:
     val p = Point(1.5, 2.5)
     assertEquals(Point.from(p.toCv), p)
     assertEquals(Scalar.from(Scalar.Red.toCv), Scalar(0, 0, 255, 0))
+    val fourChannels = Scalar(10, 20, 30, 40)
+    assertEquals(Scalar.from(fourChannels.toCv), fourChannels)
+    val s = Size(640, 480)
+    assertEquals(Size.from(s.toCv), s)
+    val p3 = Point3(1.5, -2.5, 3.25)
+    assertEquals(Point3.from(p3.toCv), p3)
 
   test("geometry rejects impossible values"):
     intercept[IllegalArgumentException](Rect(0, 0, -1, 5))

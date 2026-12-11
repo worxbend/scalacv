@@ -294,10 +294,7 @@ extension (self: Mat)
       c: Double = 2.0,
       mode: Threshold.Mode = Threshold.Mode.Binary
   ): Managed[Mat] =
-    require(
-      blockSize >= 3 && blockSize % 2 == 1,
-      s"adaptiveThreshold blockSize must be odd and ≥ 3, got $blockSize"
-    )
+    Preconditions.requireAdaptiveBlockSize(blockSize)
     require(
       mode == Threshold.Mode.Binary || mode == Threshold.Mode.BinaryInv,
       s"adaptiveThreshold accepts only Binary or BinaryInv, not $mode — OpenCV has no adaptive " +

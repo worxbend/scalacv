@@ -70,8 +70,13 @@ extension (img: Image)
     *   the adaptive-threshold neighbourhood (odd, ≥ 3).
     * @param c
     *   the adaptive-threshold bias — raise it to keep less ink.
+    * @throws IllegalArgumentException
+    *   if `denoise` is too large for a kernel side or `blockSize` is not odd and ≥ 3. Both are checked before
+    *   any step runs, so a rejected call leaves this image unspent.
     */
   def forOcr(denoise: Int = 1, blockSize: Int = 15, c: Double = 10): Image =
+    if denoise > 0 then Preconditions.requireKernelRadius("medianBlur", denoise)
+    Preconditions.requireAdaptiveBlockSize(blockSize)
     val gray = if img.channels >= 3 then img.gray else img
     val cleaned = if denoise > 0 then gray.medianBlur(denoise) else gray
     cleaned.adaptiveThreshold(blockSize = blockSize, c = c).deskew()

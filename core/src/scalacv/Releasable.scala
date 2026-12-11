@@ -37,6 +37,11 @@ object Releasable:
   given Releasable[VideoCapture] = _.release()
   given Releasable[VideoWriter] = _.release()
 
+  /** [[Image]] frees through its own idempotent `close()`, so an `Image` can join a [[Managed.scope]] the
+    * same way a `Mat` does.
+    */
+  given Releasable[Image] = _.close()
+
   /** The fallback for the other 185 types: a cached `MethodHandle` onto the binding's private `delete(long)`.
     *
     * This is deliberately **opt-in and loud**. `delete(long)` is private API with no compatibility promise,

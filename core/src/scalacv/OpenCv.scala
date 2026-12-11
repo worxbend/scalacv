@@ -203,7 +203,7 @@ object OpenCv:
     pass(libs.toList)
 
   /** `true` only for a missing dependency, which a later pass may satisfy. Everything else is rethrown. */
-  private def keepForLinkRetry(thrown: Throwable): Boolean =
+  private[scalacv] def keepForLinkRetry(thrown: Throwable): Boolean =
     thrown match
       case _: UnsatisfiedLinkError => true
       case interrupted: InterruptedException => Interrupts.rethrow(interrupted)

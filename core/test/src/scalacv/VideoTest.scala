@@ -87,9 +87,7 @@ class VideoTest extends SuiteTempDirectories:
 
   /** Opens the fixture video and hands the capture to `f`, releasing it afterwards. */
   private def withFixtureCapture[A](file: Path)(f: VideoCapture => A): A =
-    Video.open(file.toString) match
-      case Left(e) => fail(s"could not open the fixture video: $e", e)
-      case Right(capture) => capture.use(f)
+    Video.open(file.toString).orFail.use(f)
 
   test("a written video round-trips: every frame comes back, in order, with its content intact"):
     val file = writeFixtureVideo()
@@ -248,12 +246,10 @@ class VideoTest extends SuiteTempDirectories:
     // parameterised open reports isOpened == false), so this asserts the documented fallback actually
     // happens rather than the options turning a working open into a failure.
     val file = writeFixtureVideo()
-    Video.open(file.toString, CaptureOptions.withTimeout(2.seconds)) match
-      case Left(e) => fail(s"timeout options broke a local open: $e", e)
-      case Right(capture) =>
-        capture.use: c =>
-          val count = Video.frames(c)(_.size)
-          assertEquals(count, FrameCount)
+    val capture = Video.open(file.toString, CaptureOptions.withTimeout(2.seconds)).orFail
+    capture.use: c =>
+      val count = Video.frames(c)(_.size)
+      assertEquals(count, FrameCount)
 
   test("a file source is not warmed up, so its very first frame is still frame 0"):
     // The per-source default split is the whole point of warmupFrames: a file has no auto-exposure loop
@@ -268,22 +264,21 @@ class VideoTest extends SuiteTempDirectories:
     // either way, and the fixture's per-frame marker makes "which frame arrived first" observable.
     val file = writeFixtureVideo()
     val Warmup = 3
-    Video.open(file.toString, CaptureOptions(warmupFrames = Some(Warmup))) match
-      case Left(e) => fail(s"warmupFrames broke a local open: $e", e)
-      case Right(capture) =>
-        capture.use: c =>
-          Video.frames(c): frames =>
-            assertIsFrame(frames.next(), Warmup)
-            // and the rest of the file is still there, three frames shorter
-            assertEquals(1 + frames.size, FrameCount - Warmup)
+    val capture = Video.open(file.toString, CaptureOptions(warmupFrames = Some(Warmup))).orFail
+    capture.use: c =>
+      Video.frames(c): frames =>
+        assertIsFrame(frames.next(), Warmup)
+        // and the rest of the file is still there, three frames shorter
+        assertEquals(1 + frames.size, FrameCount - Warmup)
 
   test("a warm-up longer than the source stops at the end instead of spinning"):
     // grab() returns false past the last frame; the loop has to break on that rather than run the full
     // count, or a short source would cost `warmup` pointless native calls.
     val file = writeFixtureVideo()
-    Video.open(file.toString, CaptureOptions(warmupFrames = Some(FrameCount * 10))) match
-      case Left(e) => fail(s"an over-long warm-up should not fail the open: $e", e)
-      case Right(capture) => capture.use(c => assertEquals(Video.frames(c)(_.size), 0))
+    Video
+      .open(file.toString, CaptureOptions(warmupFrames = Some(FrameCount * 10)))
+      .orFail
+      .use(c => assertEquals(Video.frames(c)(_.size), 0))
 
   test("a negative warmupFrames is a programmer error"):
     intercept[IllegalArgumentException](CaptureOptions(warmupFrames = Some(-1)))
@@ -318,12 +313,10 @@ class VideoTest extends SuiteTempDirectories:
         assertEquals(imgs.size, 3)
         assert(imgs.forall(img => !img.mat.empty()), "frames should be live inside the block")
         imgs
-    taken match
-      case Left(e) => fail(s"could not open the fixture as a Camera: $e", e)
-      case Right(imgs) =>
-        // The block handed the images back out; taking has since closed them all, so touching one now throws
-        // the same use-after-release Managed guards against — proof the batch was released.
-        imgs.foreach(img => intercept[IllegalStateException](img.mat))
+    val imgs = taken.orFail
+    // The block handed the images back out; taking has since closed them all, so touching one now throws
+    // the same use-after-release Managed guards against — proof the batch was released.
+    imgs.foreach(img => intercept[IllegalStateException](img.mat))
 
   test("Camera.taking closes every frame when the block throws"):
     val file = writeFixtureVideo()

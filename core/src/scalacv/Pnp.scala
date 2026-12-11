@@ -120,9 +120,9 @@ private[scalacv] object Pnp:
         // The point Mats are staged inside the attempt: filling them is native work that can fail too.
         Cv.attempt(s"solvePnP($solver)"):
           val obj = own(MatOfPoint3f())
-          obj.fromArray(objectPoints.map(_.toCv)*)
+          obj.fromArray(objectPoints.iterator.map(_.toCv).toArray*)
           val img = own(MatOfPoint2f())
-          img.fromArray(imagePoints.map(_.toCv)*)
+          img.fromArray(imagePoints.iterator.map(_.toCv).toArray*)
           val ok = Calib3d.solvePnP(obj, img, camera, distortion, rvec, tvec, false, solver.cvValue)
           val accepted = ok && Mats.readColumn(rvec, 3).forall(_.isFinite) &&
             Mats.readColumn(tvec, 3).forall(_.isFinite) && isAcceptable(obj)

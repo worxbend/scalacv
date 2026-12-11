@@ -37,11 +37,19 @@ final class PictureLayout(val textMeasurer: TextMeasurer):
       union(acc, primBounds(prim, style))
     )
 
-  /** Places `that` to the right of `first`, with centres aligned vertically. */
+  /** Places `that` to the right of `first`, with centres aligned vertically.
+    *
+    * @throws IllegalArgumentException
+    *   if measuring a picture fails as [[bounds]] does.
+    */
   def beside(first: Picture, that: Picture, gap: Double = 8): Picture =
     place(first, that, gap, horizontal = true)
 
-  /** Places `that` below `first`, with centres aligned horizontally. */
+  /** Places `that` below `first`, with centres aligned horizontally.
+    *
+    * @throws IllegalArgumentException
+    *   if measuring a picture fails as [[bounds]] does.
+    */
   def above(first: Picture, that: Picture, gap: Double = 8): Picture =
     place(first, that, gap, horizontal = false)
 
@@ -58,12 +66,18 @@ final class PictureLayout(val textMeasurer: TextMeasurer):
     * input is measured at most twice, without rescanning the placed prefix. Empty inputs take no space; the
     * first non-empty input keeps its position. Metrics must remain stable during this call. No bounds are
     * retained after layout.
+    *
+    * @throws IllegalArgumentException
+    *   if measuring a picture fails as [[bounds]] does.
     */
   def row(pictures: Seq[Picture], gap: Double = 8): Picture = pack(pictures, gap, horizontal = true)
 
   /** Tight vertical packing, like a left fold of [[above]], measuring each input at most twice without
     * rescanning the placed prefix. Empty inputs take no space; the first non-empty input keeps its position.
     * Metrics must remain stable during this call. No bounds are retained after layout.
+    *
+    * @throws IllegalArgumentException
+    *   if measuring a picture fails as [[bounds]] does.
     */
   def column(pictures: Seq[Picture], gap: Double = 8): Picture = pack(pictures, gap, horizontal = false)
 

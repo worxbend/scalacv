@@ -110,9 +110,7 @@ class FaceDetectTest extends munit.FunSuite:
 
   /** Builds a detector, fails the test if it cannot be built, and always releases it. */
   private def withDetector[A](scoreThreshold: Float = 0.5f)(f: FaceDetectorYN => A): A =
-    FaceDetect.create(modelPath, Size(320, 320), scoreThreshold) match
-      case Left(e) => fail(s"could not build a detector from the downloaded model: $e", e)
-      case Right(d) => d.use(f)
+    FaceDetect.create(modelPath, Size(320, 320), scoreThreshold).orFail.use(f)
 
   private def near(actual: Point, expected: Point, tolerance: Double, what: String): Unit =
     val d = actual.distanceTo(expected)
@@ -145,9 +143,7 @@ class FaceDetectTest extends munit.FunSuite:
     intercept[IllegalArgumentException](FaceDetect.create(ignored, Size(320, 320), 0.9f, -0.1f))
 
   test("create from a Path builds a working detector from the downloaded model"):
-    FaceDetect.create(Path.of(modelPath), Size(320, 320)) match
-      case Left(e) => fail(s"could not build a detector from a Path: $e", e)
-      case Right(d) => d.use(detector => assert(detector != null))
+    FaceDetect.create(Path.of(modelPath), Size(320, 320)).orFail.use(detector => assert(detector != null))
 
   test("create on a file that is not an ONNX network is a Left"):
     val junk = Files.createTempFile("scalacv-not-a-model-", ".onnx")
@@ -300,11 +296,9 @@ class FaceDetectTest extends munit.FunSuite:
       val target = dir.resolve(FaceDetect.ModelFileName)
       // Exactly the right length, wrong bytes: a size check on its own accepts this file.
       Files.write(target, Array.fill(FaceDetect.ModelSizeBytes.toInt)(0x41.toByte)): Unit
-      FaceDetect.downloadModel(dir) match
-        case Left(e) => fail(s"could not re-fetch over a corrupt cache: $e", e)
-        case Right(p) =>
-          assertEquals(p, target)
-          assertEquals(sha256(p), FaceDetect.ModelSha256, "the corrupt cached file was returned as-is")
+      val p = FaceDetect.downloadModel(dir).orFail
+      assertEquals(p, target)
+      assertEquals(sha256(p), FaceDetect.ModelSha256, "the corrupt cached file was returned as-is")
 
   test("every mirror URL is an LFS media URL, not a raw one that serves a 131-byte pointer"):
     assert(FaceDetect.ModelUrls.nonEmpty)

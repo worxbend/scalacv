@@ -52,8 +52,8 @@ object GraphicsCachingBench:
       PixelHash.of(image.mat)
 
   private def reportDelta(baseline: Bench.Result, optimized: Bench.Result): Unit =
-    val reduction = 100 * (1 - optimized.meanNs / baseline.meanNs)
-    val separate = optimized.meanNs + optimized.ci95Ns < baseline.meanNs - baseline.ci95Ns
+    val reduction = optimized.reductionPercentFrom(baseline)
+    val separate = optimized.distinguishableFrom(baseline)
     println(f"${optimized.name}: reduction=$reduction%.1f%%, non-overlapping 95%% CIs=$separate")
 
   /** A layout workload: its label, its pictures, and whether it also times the session metric cache. */
@@ -65,40 +65,56 @@ object GraphicsCachingBench:
       cached: PictureLayout,
       scenes: Seq[Scene]
   ): Vector[Bench.Result] =
-    val results = Vector.newBuilder[Bench.Result]
-    for scene <- scenes; axis <- Axis.values do
-      val kind = scene.kind
-      val items = scene.items
-      val label = axis.label
-      val reference = axis.fold(plain, items)
-      val optimized = axis.batch(plain, items)
-      val memoized = axis.batch(cached, items)
-      require(plain.bounds(reference) == plain.bounds(optimized), s"$kind $label bounds differ")
-      require(plain.bounds(reference) == cached.bounds(memoized), s"$kind $label cached bounds differ")
-      val hash = pixelHash(plain, reference)
-      require(pixelHash(plain, optimized) == hash, s"$kind $label pixels differ")
-      require(pixelHash(cached, memoized) == hash, s"$kind $label cached pixels differ")
-      println(s"$kind $label n=${items.size}: equal bounds=${plain.bounds(reference)}, pixel hash=$hash")
-      val baseline =
-        Bench.measure(s"$kind $label fold + bounds", warmup = LayoutWarmup, iterations = LayoutIterations):
-          Bench.blackhole(plain.bounds(axis.fold(plain, items)).hashCode)
-      val batched =
-        Bench.measure(s"$kind $label batch + bounds", warmup = LayoutWarmup, iterations = LayoutIterations):
-          Bench.blackhole(plain.bounds(axis.batch(plain, items)).hashCode)
-      results += baseline
-      results += batched
-      reportDelta(baseline, batched)
-      if scene.measuresMetricCache then
-        val reused =
-          Bench.measure(
-            s"$kind $label batch cached + bounds",
-            warmup = LayoutWarmup,
-            iterations = LayoutIterations
-          ):
-            Bench.blackhole(cached.bounds(axis.batch(cached, items)).hashCode)
-        results += reused
-        reportDelta(batched, reused)
-    results.result()
+    val perScene =
+      for scene <- scenes.toVector; axis <- Axis.values.toVector
+      yield
+        verifyLayout(plain, cached, scene, axis)
+        timeLayout(plain, cached, scene, axis)
+    perScene.flatten
+
+  /** Asserts fold, batch and cached batch layout agree on bounds and pixels, and prints the agreed values. */
+  private def verifyLayout(plain: PictureLayout, cached: PictureLayout, scene: Scene, axis: Axis): Unit =
+    val kind = scene.kind
+    val items = scene.items
+    val label = axis.label
+    val reference = axis.fold(plain, items)
+    val optimized = axis.batch(plain, items)
+    val memoized = axis.batch(cached, items)
+    require(plain.bounds(reference) == plain.bounds(optimized), s"$kind $label bounds differ")
+    require(plain.bounds(reference) == cached.bounds(memoized), s"$kind $label cached bounds differ")
+    val hash = pixelHash(plain, reference)
+    require(pixelHash(plain, optimized) == hash, s"$kind $label pixels differ")
+    require(pixelHash(cached, memoized) == hash, s"$kind $label cached pixels differ")
+    println(s"$kind $label n=${items.size}: equal bounds=${plain.bounds(reference)}, pixel hash=$hash")
+
+  /** Times fold versus batch layout, and cached batch layout when the scene measures the metric cache. */
+  private def timeLayout(
+      plain: PictureLayout,
+      cached: PictureLayout,
+      scene: Scene,
+      axis: Axis
+  ): Seq[Bench.Result] =
+    val kind = scene.kind
+    val items = scene.items
+    val label = axis.label
+    val baseline =
+      Bench.measure(s"$kind $label fold + bounds", warmup = LayoutWarmup, iterations = LayoutIterations):
+        Bench.blackhole(plain.bounds(axis.fold(plain, items)).hashCode)
+    val batched =
+      Bench.measure(s"$kind $label batch + bounds", warmup = LayoutWarmup, iterations = LayoutIterations):
+        Bench.blackhole(plain.bounds(axis.batch(plain, items)).hashCode)
+    reportDelta(baseline, batched)
+    val reused = Option.when(scene.measuresMetricCache):
+      val result =
+        Bench.measure(
+          s"$kind $label batch cached + bounds",
+          warmup = LayoutWarmup,
+          iterations = LayoutIterations
+        ):
+          Bench.blackhole(cached.bounds(axis.batch(cached, items)).hashCode)
+      reportDelta(batched, result)
+      result
+    Seq(baseline, batched) ++ reused
 
   /** Times uncached versus session-cached text metrics, after asserting the cache returns the same metrics,
     * then clears the cache and asserts it retained nothing.

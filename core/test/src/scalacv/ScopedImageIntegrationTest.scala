@@ -1,7 +1,5 @@
 package scalacv
 
-import java.nio.file.Files
-
 import scala.util.Using
 
 import org.opencv.core.Mat
@@ -14,11 +12,9 @@ class ScopedImageIntegrationTest extends munit.FunSuite:
   override def beforeAll(): Unit = OpenCv.load()
 
   private def withInput[A](use: String => A): A =
-    val path = Files.createTempFile("scalacv-scope-integration", ".png")
-    try
+    TempDirs.withTempFile("scalacv-scope-integration", ".png"): path =>
       assertEquals(Image.blank(8, 8, Scalar.White).write(path.toString), Right(()))
       use(path.toString)
-    finally Files.deleteIfExists(path): Unit
 
   test("reading releases the successor of the vision background blur extension"):
     withInput: path =>

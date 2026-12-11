@@ -1,8 +1,13 @@
 package scalacv
 
+import java.nio.file.Files
+
+import scala.util.Using
+
 import org.opencv.core as cv
 import org.opencv.core.{CvType, Mat}
 
+import scalacv.TestEither.orFail
 import scalacv.vision.*
 
 /** [[Pose]] estimation: the topologies, the two output-tensor decoders (fed synthetic tensors, so no model
@@ -11,6 +16,26 @@ import scalacv.vision.*
 class PoseTest extends munit.FunSuite:
 
   override def beforeAll(): Unit = OpenCv.load()
+
+  private val FrameWidth = 640
+  private val FrameHeight = 480
+  private val FrameSize = Size(FrameWidth.toDouble, FrameHeight.toDouble)
+
+  /** Symmetric, frontal landmarks centred on `(cx, cy)`, in Face order: right eye, left eye, nose, right
+    * mouth, left mouth.
+    */
+  private def frontalFace(cx: Double, cy: Double): Face =
+    Face(
+      box = Rect((cx - 40).toInt, (cy - 40).toInt, 80, 90),
+      landmarks = Seq(
+        Point(cx - 30, cy - 20),
+        Point(cx + 30, cy - 20),
+        Point(cx, cy),
+        Point(cx - 20, cy + 25),
+        Point(cx + 20, cy + 25)
+      ),
+      score = 0.99f
+    )
 
   test("the built-in topologies have the expected sizes and valid edges"):
     assertEquals(PoseTopology.CocoBody17.size, 17)
@@ -30,6 +55,33 @@ class PoseTest extends munit.FunSuite:
       assertEqualsDouble(nose.point.x, 0.2 * 200, 1e-4) // x from column 1
       assertEqualsDouble(nose.point.y, 0.1 * 100, 1e-4) // y from column 0
       assertEqualsDouble(nose.score.toDouble, 0.7, 1e-6)
+
+  test("regression decode rejects a transposed [3,K] tensor as a caller error naming its shape"):
+    val k = PoseTopology.CocoBody17.size
+    Managed.use(Mat(3, k, CvType.CV_32F, cv.Scalar.all(0))): transposed =>
+      val e = intercept[IllegalArgumentException]:
+        PoseEstimator.decode(transposed, Size(100, 80), KeypointLayout.Regression)
+      assert(e.getMessage.contains(s"[3,$k]"), e.getMessage)
+
+  test("estimatePose runs blob, forward and decode, and leaves the image readable"):
+    val k = PoseTopology.CocoBody17.size
+    // A Relu over a [1,1,K,3] input: a grey image resized to 3x K becomes exactly K (y, x, score) rows.
+    val model = Files.createTempFile("scalacv-pose-", "relu.onnx")
+    try
+      Files.write(model, TinyOnnx.relu(Seq(1, 1, k, 3))): Unit
+      Dnn
+        .fromOnnx(model.toString)
+        .orFail
+        .use: net =>
+          Using.resource(Image.blank(40, 30, Scalar(128), channels = 1)): img =>
+            val pose = img.estimatePose(net, Size(3, k.toDouble), KeypointLayout.Regression, swapRB = false)
+            assertEquals(pose.keypoints.size, k)
+            val nose = pose("nose").get
+            assertEqualsDouble(nose.score.toDouble, 128.0 / 255, 1e-3)
+            assertEqualsDouble(nose.point.x, 128.0 / 255 * 40, 1e-2)
+            assertEqualsDouble(nose.point.y, 128.0 / 255 * 30, 1e-2)
+            assertEquals((img.width, img.height, img.channels), (40, 30, 1), "the image must stay readable")
+    finally Files.deleteIfExists(model): Unit
 
   test("heatmap decode picks the arg-max of each keypoint plane"):
     val k = PoseTopology.CocoBody17.size
@@ -69,12 +121,10 @@ class PoseTest extends munit.FunSuite:
     // A model output with one plane too many for the topology is a malformed model output, the same class of
     // failure the dims check three lines earlier already reports as NativeCall — not a programmer error.
     val k = PoseTopology.CocoBody17.size
-    val tensor = Mat(Array(1, k + 1, 4, 5), CvType.CV_32F, cv.Scalar.all(0))
-    try
+    Managed.use(Mat(Array(1, k + 1, 4, 5), CvType.CV_32F, cv.Scalar.all(0))): tensor =>
       val e =
         intercept[CvError.NativeCall](PoseEstimator.decode(tensor, Size(100, 80), KeypointLayout.Heatmap))
       assert(e.getMessage.contains(s"${k + 1} keypoints"), e.getMessage)
-    finally tensor.release()
 
   test("decode rejects an empty tensor as a caller error under either layout"):
     Managed.use(Mat()): empty =>
@@ -102,23 +152,7 @@ class PoseTest extends munit.FunSuite:
     assertEquals(pose.bones(0.3f), Seq((Point(0, 0), Point(10, 0))))
 
   test("head pose converges on a frontal face and reports it as roughly centred"):
-    val w = 640
-    val h = 480
-    val cx = w / 2.0
-    val cy = h / 2.0
-    // Symmetric, frontal landmarks in Face order: right eye, left eye, nose, right mouth, left mouth.
-    val face = Face(
-      box = Rect((cx - 40).toInt, (cy - 40).toInt, 80, 90),
-      landmarks = Seq(
-        Point(cx - 30, cy - 20),
-        Point(cx + 30, cy - 20),
-        Point(cx, cy),
-        Point(cx - 20, cy + 25),
-        Point(cx + 20, cy + 25)
-      ),
-      score = 0.99f
-    )
-    HeadPose.estimate(face, Size(w.toDouble, h.toDouble)) match
+    HeadPose.estimate(frontalFace(FrameWidth / 2.0, FrameHeight / 2.0), FrameSize) match
       case None => fail("solvePnP should converge on a valid frontal face")
       case Some(hp) =>
         assert(hp.yaw.isFinite && hp.pitch.isFinite && hp.roll.isFinite, s"angles must be finite: $hp")
@@ -126,10 +160,8 @@ class PoseTest extends munit.FunSuite:
         assert(math.abs(hp.yaw) < 20, s"a symmetric frontal face should have little yaw, got $hp")
 
   test("HeadPose.estimate(face, imageSize) uses the one uncalibrated guess — Intrinsics.approx's focal"):
-    val w = 640
-    val h = 480
-    val cx = w / 2.0
-    val cy = h / 2.0
+    val cx = FrameWidth / 2.0
+    val cy = FrameHeight / 2.0
     // Asymmetric (turned head) so the focal length materially moves the reported angles.
     val face = Face(
       box = Rect((cx - 40).toInt, (cy - 40).toInt, 80, 90),
@@ -142,24 +174,13 @@ class PoseTest extends munit.FunSuite:
       ),
       score = 0.99f
     )
-    val size = Size(w.toDouble, h.toDouble)
+    val size = FrameSize
     (HeadPose.estimate(face, size), HeadPose.estimate(face, Intrinsics.approx(size))) match
       case (Some(viaSize), Some(viaApprox)) =>
         assertEqualsDouble(viaSize.yaw, viaApprox.yaw, 1e-9)
         assertEqualsDouble(viaSize.pitch, viaApprox.pitch, 1e-9)
         assertEqualsDouble(viaSize.roll, viaApprox.roll, 1e-9)
-        val frontal = Face(
-          box = Rect((cx - 40).toInt, (cy - 40).toInt, 80, 90),
-          landmarks = Seq(
-            Point(cx - 30, cy - 20),
-            Point(cx + 30, cy - 20),
-            Point(cx, cy),
-            Point(cx - 20, cy + 25),
-            Point(cx + 20, cy + 25)
-          ),
-          score = 0.99f
-        )
-        HeadPose.estimate(frontal, size) match
+        HeadPose.estimate(frontalFace(cx, cy), size) match
           case Some(front) =>
             assert(
               math.abs(viaSize.yaw - front.yaw) > 20,
@@ -167,6 +188,17 @@ class PoseTest extends munit.FunSuite:
             )
           case None => fail("solvePnP should converge on the frontal face too")
       case other => fail(s"both estimates should converge on a valid face, got $other")
+
+  test("head pose is None for collapsed landmarks"):
+    val centre = Point(FrameWidth / 2.0, FrameHeight / 2.0)
+    val collapsed =
+      frontalFace(centre.x, centre.y).copy(landmarks = Seq.fill(FaceDetect.LandmarkCount)(centre))
+    assertEquals(HeadPose.estimate(collapsed, FrameSize), None)
+
+  test("head pose is None for NaN landmarks"):
+    val face = frontalFace(FrameWidth / 2.0, FrameHeight / 2.0)
+    val nan = face.copy(landmarks = face.landmarks.updated(2, Point(Double.NaN, Double.NaN)))
+    assertEquals(HeadPose.estimate(nan, FrameSize), None)
 
   test("a pose cannot be built with fewer keypoints than its topology names"):
     // The failure this prevents is not "a confusing value" but an IndexOutOfBoundsException thrown later,
@@ -178,18 +210,27 @@ class PoseTest extends munit.FunSuite:
       Pose(Seq.tabulate(4)(i => Keypoint(s"k$i", Point(0, 0), 0.9f)), topo)
     assert(tooMany.getMessage.contains("one keypoint per topology entry"), tooMany.getMessage)
 
-  test("drawSkeleton paints the bone and leaves the rest of the canvas alone"):
+  test("drawSkeleton paints the bone and confident joints and leaves the rest of the canvas alone"):
     val pose = Pose(
-      Seq(Keypoint("a", Point(10, 10), 0.9f), Keypoint("b", Point(40, 40), 0.9f)),
-      PoseTopology(Seq("a", "b"), Seq((0, 1)))
+      Seq(
+        Keypoint("a", Point(10, 10), 0.9f),
+        Keypoint("b", Point(40, 40), 0.9f),
+        Keypoint("c", Point(70, 10), 0.1f) // below the default minScore: no dot
+      ),
+      PoseTopology(Seq("a", "b", "c"), Seq((0, 1)))
     )
-    val blank = Image.blank(80, 80)
-    val boneBefore = blank.mat.get(25, 25)
-    val offBefore = blank.mat.get(5, 70)
-    val drawn = blank.drawSkeleton(pose)
-    try
-      val boneAfter = drawn.mat.get(25, 25)
-      val offAfter = drawn.mat.get(5, 70)
-      assert(!boneBefore.sameElements(boneAfter), s"bone pixel (25, 25) stayed ${boneBefore.mkString(",")}")
-      assert(offBefore.sameElements(offAfter), s"off-skeleton pixel changed to ${offAfter.mkString(",")}")
-    finally drawn.close()
+    Using.resource(Image.blank(80, 80)): blank =>
+      val boneBefore = blank.mat.get(25, 25)
+      val offBefore = blank.mat.get(5, 70)
+      val lowScoreBefore = blank.mat.get(10, 70)
+      Using.resource(blank.drawSkeleton(pose, jointColor = Scalar.Red)): drawn =>
+        val boneAfter = drawn.mat.get(25, 25)
+        val offAfter = drawn.mat.get(5, 70)
+        assert(!boneBefore.sameElements(boneAfter), s"bone pixel (25, 25) stayed ${boneBefore.mkString(",")}")
+        assert(offBefore.sameElements(offAfter), s"off-skeleton pixel changed to ${offAfter.mkString(",")}")
+        val lowScoreAfter = drawn.mat.get(10, 70)
+        assert(
+          lowScoreBefore.sameElements(lowScoreAfter),
+          s"low-score joint got a dot: ${lowScoreAfter.mkString(",")}"
+        )
+        assertEquals(drawn.mat.get(10, 10).toSeq, Seq(0.0, 0.0, 255.0), "a confident joint is jointColor")

@@ -55,6 +55,9 @@ final class Undistorter private (
           val output = own(dst.submat(y, end, 0, width))
           Imgproc.remap(src, output, first, second, Imgproc.INTER_LINEAR, Core.BORDER_CONSTANT)
 
+  /** Both map buffers, for ownership tests that check `close` empties them. Read before `close`. */
+  private[scalacv] def nativeMaps: Seq[Mat] = Seq(map1.get, map2.get)
+
   /** Releases both map buffers. Idempotent; previously returned images remain valid. */
   override def close(): Unit = Cleanup.releaseAll(Seq(map2, map1))(_.release())
 
@@ -76,7 +79,7 @@ object Undistorter:
     prepareObserved(intrinsics, size)(_ => ())
 
   // Construction-only fault/ownership probe: callbacks borrow resources after ownership registration.
-  // No observer or mutable map accessor survives on the prepared object.
+  // No observer survives on the prepared object; nativeMaps is the only map accessor, package-private.
   private[scalacv] def prepareObserved(intrinsics: Intrinsics, size: Size)(
       acquired: Mat => Unit
   ): Undistorter =

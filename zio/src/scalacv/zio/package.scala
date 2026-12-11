@@ -15,6 +15,8 @@
  */
 package scalacv.zio
 
+import java.nio.file.Path
+
 import _root_.zio.*
 import _root_.zio.stream.*
 import org.opencv.core.Mat
@@ -103,6 +105,12 @@ def fromCv[A](result: => Either[CvError, A]): IO[CvError, A] = ZIO.fromEither(re
 def readImage(path: String, flags: ImreadFlags = ImreadFlags.Color): IO[CvError, Image] =
   ZIO.blocking(fromCv(Image.read(path, flags)))
 
+/** The `String` `readImage` for a `java.nio.file.Path`, decoding as colour. */
+def readImage(path: Path): IO[CvError, Image] = readImage(path.toString)
+
+/** The `String` `readImage` for a `java.nio.file.Path`. */
+def readImage(path: Path, flags: ImreadFlags): IO[CvError, Image] = readImage(path.toString, flags)
+
 /** Acquires an [[Image]] into the current `Scope`: read on acquire, closed when the scope ends — on success,
   * failure, and interruption, which the synchronous `Image.reading` cannot promise once an interrupt is in
   * play. Its failure is the typed [[CvError]] from the read.
@@ -125,6 +133,13 @@ def imageScoped(path: String, flags: ImreadFlags = ImreadFlags.Color): ZIO[Scope
       }
     ) { case (scope, _) => nativeFinalizer(scope.close()) }
     .map(_._2)
+
+/** The `String` `imageScoped` for a `java.nio.file.Path`, decoding as colour. */
+def imageScoped(path: Path): ZIO[Scope, CvError, Image] = imageScoped(path.toString)
+
+/** The `String` `imageScoped` for a `java.nio.file.Path`. */
+def imageScoped(path: Path, flags: ImreadFlags): ZIO[Scope, CvError, Image] =
+  imageScoped(path.toString, flags)
 
 extension (self: Mat)
   /** Ties an existing Mat to the current scope. Use when a Mat is produced by an operation that already
@@ -243,7 +258,9 @@ private def requireOpen(capture: VideoCapture): ZStream[Any, CvError, Nothing] =
   *
   * @param attemptsPerFrame
   *   how many consecutive failed `read()` calls end the stream; see `Video.frames`. `1` — the default — is
-  *   right for a file; a small value (2–5) rides out a live camera's dropped frames.
+  *   right for a file; a small value (2–5) rides out a live camera's dropped frames. Must be at least `1`: a
+  *   smaller value fails the stream with an `IllegalArgumentException` when it is first pulled (after the
+  *   open-capture check), not when the stream is built.
   */
 def frameStream(capture: VideoCapture, attemptsPerFrame: Int = 1): ZStream[Any, Throwable, BorrowedMat] =
   requireOpen(capture) ++ ZStream
@@ -262,6 +279,9 @@ def frameStream(capture: VideoCapture, attemptsPerFrame: Int = 1): ZStream[Any, 
   * `Managed.use` is synchronous: NEVER return a lazy effect from it. `m.useZIO(f)` brackets execution once
   * adopted; `ZIO.attemptBlocking(m.use(syncFunction))` is the synchronous alternative, with the same handoff
   * limitation. Cloning runs on the blocking pool. The open-capture check of [[frameStream]] applies here too.
+  *
+  * @param attemptsPerFrame
+  *   as [[frameStream]].
   */
 def framesCopied(capture: VideoCapture, attemptsPerFrame: Int = 1)(using
     Releasable[Mat]
@@ -280,6 +300,9 @@ def framesCopied(capture: VideoCapture, attemptsPerFrame: Int = 1)(using
   * the blocking pool. Place blocking callback work there explicitly. Callback execution is interruptible, but
   * clone acquisition and cleanup are masked; interruption cannot forcibly stop JNI. The capture itself
   * remains caller-owned. This API deliberately does not provide parallel native-frame processing.
+  *
+  * @param attemptsPerFrame
+  *   as [[frameStream]].
   */
 def processFrames[R, E >: Throwable, B](capture: VideoCapture, attemptsPerFrame: Int = 1)(
     process: Mat => ZIO[R, E, B]

@@ -50,7 +50,7 @@ object BenchImages:
           CvPoint(x, y),
           CvPoint(x + w, y + h),
           CvScalar((i * 40) % 256, (i * 90) % 256, (i * 150) % 256),
-          -1
+          Imgproc.FILLED
         )
       m
 

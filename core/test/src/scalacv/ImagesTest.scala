@@ -42,25 +42,20 @@ class ImagesTest extends SuiteTempDirectories:
       // PNG's 8-byte magic. Asserted so a format mix-up cannot hide behind a successful decode.
       assertEquals(bytes.take(4).toSeq, Seq(0x89.toByte, 'P'.toByte, 'N'.toByte, 'G'.toByte))
 
-      Images.decode(bytes, ImreadFlags.Unchanged) match
-        case Left(e) => fail(s"decode failed: $e", e)
-        case Right(decoded) => decoded.use(assertSamePixels(src, _))
+      Images.decode(bytes, ImreadFlags.Unchanged).orFail.use(assertSamePixels(src, _))
 
   test("write/read round-trips through the filesystem"):
     val file = suiteTempDirectory("scalacv-images").resolve("drawn.png")
     Managed.use(fixture()): src =>
       assertEquals(Images.write(file.toString, src), Right(()))
       assert(Files.exists(file))
-      Images.read(file.toString, ImreadFlags.Unchanged) match
-        case Left(e) => fail(s"read failed: $e", e)
-        case Right(back) => back.use(assertSamePixels(src, _))
+      Images.read(file.toString, ImreadFlags.Unchanged).orFail.use(assertSamePixels(src, _))
 
   test("read honours the flags — Grayscale collapses three channels to one"):
     val file = suiteTempDirectory("scalacv-images").resolve("grey.png")
     Managed.use(fixture())(src => assertEquals(Images.write(file.toString, src), Right(())))
-    Images.read(file.toString, ImreadFlags.Grayscale) match
-      case Left(e) => fail(s"read failed: $e", e)
-      case Right(m) => assertEquals(m.use(_.channels), 1)
+    val m = Images.read(file.toString, ImreadFlags.Grayscale).orFail
+    assertEquals(m.use(_.channels), 1)
 
   test("read of a nonexistent path is a Left, not an empty Mat"):
     val missing = suiteTempDirectory("scalacv-images").resolve("definitely-not-here.png").toString
@@ -79,7 +74,7 @@ class ImagesTest extends SuiteTempDirectories:
   test("read of a file that is not an image is a Left"):
     val junk = suiteTempDirectory("scalacv-images").resolve("not-an-image.png")
     Files.write(junk, "this is text, not a PNG".getBytes("UTF-8"))
-    Images.read(junk.toString).leftOrFail match
+    Images.read(junk).leftOrFail match
       case CvError.DecodeFailed(path, _) => assertEquals(path, junk.toString)
       case other => fail(s"expected DecodeFailed, got $other", other)
 
@@ -128,9 +123,7 @@ class ImagesTest extends SuiteTempDirectories:
     Managed.use(fixture()): src =>
       assertEquals(Images.write(file.toString, src), Right(()))
       assert(Files.exists(file), s"nothing was written to $file")
-      Images.read(file.toString, ImreadFlags.Unchanged) match
-        case Left(e) => fail(s"read failed: ${e.getMessage}", e)
-        case Right(back) => back.use(assertSamePixels(src, _))
+      Images.read(file.toString, ImreadFlags.Unchanged).orFail.use(assertSamePixels(src, _))
 
   test("a path the filesystem cannot represent is an error, not a file under a name nobody asked for"):
     // Path.of rejects an embedded NUL byte. Handing the same string to the JNI instead re-encoded the NUL

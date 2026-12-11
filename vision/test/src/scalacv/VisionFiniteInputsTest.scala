@@ -1,5 +1,7 @@
 package scalacv
 
+import scala.util.Using
+
 import scalacv.vision.*
 
 /** Non-finite Double inputs are rejected up front with the offending value in the message, while the finite
@@ -23,13 +25,16 @@ class VisionFiniteInputsTest extends munit.FunSuite:
 
   test("marker overlays reject a non-finite axis length or cube size before consuming the image"):
     for v <- nonFinite do
-      val image = Image.blank(64, 64)
-      try
+      Using.resource(Image.blank(64, 64)): image =>
         assertRejected("axisLength", v)(image.drawMarkerAxes(intrinsics, 0.1, axisLength = Some(v)))
+        assert(!image.mat.empty(), s"a rejected axisLength $v must leave the image usable")
         assertRejected("size", v)(image.drawMarkerCube(intrinsics, 0.1, size = Some(v)))
-      finally image.close()
+        assert(!image.mat.empty(), s"a rejected cube size $v must leave the image usable")
     // A finite negative length was accepted before and stays accepted (no marker here, so nothing is drawn).
-    Image.blank(64, 64).drawMarkerAxes(intrinsics, 0.1, axisLength = Some(-1.0)).close()
+    Using.resource(Image.blank(64, 64)): image =>
+      Using.resource(image.drawMarkerAxes(intrinsics, 0.1, axisLength = Some(-1.0)))(drawn =>
+        assertEquals((drawn.width, drawn.height), (64, 64))
+      )
 
   test("ChessboardPattern rejects a non-finite squareSize"):
     for v <- nonFinite do assertRejected("squareSize", v)(ChessboardPattern(9, 6, squareSize = v))

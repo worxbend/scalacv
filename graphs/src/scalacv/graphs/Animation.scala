@@ -75,7 +75,8 @@ object Animation:
     *   if `frames` is negative, if `fps` is not positive and finite, if the canvas is not positive on both
     *   sides, or if a `frame(i)` picture is invalid (a non-finite transform or text scale). The partial file
     *   is deleted first. Render, encode and close failures that are a [[CvError]] come back as a `Left` here,
-    *   and the partial file is deleted for them too, unlike [[gif]], which throws a render-time `CvError`.
+    *   and the partial file is deleted for them too, unlike [[gif]], which throws a render-time `CvError`. A
+    *   raw native render, encode or close failure comes back as `Left(CvError.NativeCall)`.
     */
   def record(
       path: String,
@@ -104,10 +105,12 @@ object Animation:
           catch
             case failure: Throwable =>
               deletePartial(path, failure)
-              // A CvError (a failed encode or close) becomes a Left; a bad Picture's IllegalArgumentException
-              // stays a throw.
+              // A CvError or raw native failure (a failed render, encode or close) becomes a Left; a bad
+              // Picture's IllegalArgumentException stays a throw.
               failure match
                 case cv: CvError => Left(cv)
+                case e: Exception if Cv.isNativeFailure(e) =>
+                  Left(CvError.NativeCall(s"Animation.record('$path')", e))
                 case other => throw other
 
   /** Renders and writes frames `0 until frames` in order, closing each canvas after its write. A failed
@@ -171,7 +174,7 @@ object Animation:
 
   /** Renders `frames` frames and writes them to `path` as an **animated GIF** at `fps` — the shareable format
     * for a short loop (a demo, a rendered chart animation). `loop` true repeats forever. Returns the number
-    * of frames written, or a `Left` if encoding fails.
+    * of frames written, or a `Left` if encoding or its native staging fails.
     *
     * GIF is 256 colours per frame; OpenCV dithers to fit. For full-colour or long clips, use [[record]] to a
     * video instead.
@@ -219,14 +222,16 @@ object Animation:
       fps: Double,
       loop: Boolean
   ): Either[CvError, Long] =
-    Managed(CvAnimation()).use: anim =>
-      anim.set_loop_count(if loop then 0 else 1)
-      anim.set_frames(ArrayList[Mat](images.map(_.mat).asJava))
-      val durationMs = math.max(1L, math.min(Int.MaxValue.toLong, math.round(1000.0 / fps))).toInt
-      Managed.use(MatOfInt()): durations =>
-        durations.fromArray(Array.fill(images.size)(durationMs)*)
-        anim.set_durations(durations)
-        Cv.attempt(s"imwriteanimation('$path')")(Imgcodecs.imwriteanimation(path, anim)).flatMap {
-          case true => Right(images.size.toLong)
-          case false => Left(CvError.EncodeFailed(path, "imwriteanimation returned false"))
-        }
+    Cv.attempt(s"imwriteanimation('$path')") {
+      Managed(CvAnimation()).use: anim =>
+        anim.set_loop_count(if loop then 0 else 1)
+        anim.set_frames(ArrayList[Mat](images.map(_.mat).asJava))
+        val durationMs = math.max(1L, math.min(Int.MaxValue.toLong, math.round(1000.0 / fps))).toInt
+        Managed.use(MatOfInt()): durations =>
+          durations.fromArray(Array.fill(images.size)(durationMs)*)
+          anim.set_durations(durations)
+          Imgcodecs.imwriteanimation(path, anim)
+    }.flatMap {
+      case true => Right(images.size.toLong)
+      case false => Left(CvError.EncodeFailed(path, "imwriteanimation returned false"))
+    }

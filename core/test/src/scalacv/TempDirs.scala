@@ -21,6 +21,13 @@ object TempDirs:
     val dir = Files.createTempDirectory(prefix)
     Cleanup.releasingAfter(deleteRecursively(dir))(body(dir))
 
+  /** Runs `body` against a fresh empty temp file and deletes the file when `body` ends. A deletion failure is
+    * suppressed onto a failing body rather than masking it.
+    */
+  def withTempFile[A](prefix: String, suffix: String)(body: Path => A): A =
+    val file = Files.createTempFile(prefix, suffix)
+    Cleanup.releasingAfter(Files.deleteIfExists(file): Unit)(body(file))
+
   /** Creates `link` pointing at `target`, or skips the calling test where the filesystem or the account
     * cannot make symbolic links (FAT, Windows without the privilege). Any other failure is a real error and
     * propagates.

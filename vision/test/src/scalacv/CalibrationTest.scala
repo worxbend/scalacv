@@ -7,7 +7,7 @@ import org.opencv.core as cv
 import org.opencv.core.{Core, CvType, Mat}
 import org.opencv.imgproc.Imgproc
 
-import scalacv.TestEither.leftOrFail
+import scalacv.TestEither.{leftOrFail, orFail}
 import scalacv.vision.*
 
 /** Camera calibration from chessboard captures.
@@ -165,21 +165,19 @@ class CalibrationTest extends munit.FunSuite:
   test("fromChessboard recovers the camera that rendered the views"):
     val vs = views()
     try
-      Calibration.fromChessboard(vs, board, minViews = 5) match
-        case Left(err) => fail(s"calibration should succeed on 7 synthetic views: ${err.getMessage}", err)
-        case Right(calib) =>
-          assertEquals(calib.imageSize, Size(imgW.toDouble, imgH.toDouble))
-          val i = calib.intrinsics
-          // The reprojection error is dominated by corner-rasterisation, not model mismatch: sub-pixel.
-          assert(
-            calib.reprojectionError < 1.0,
-            s"RMS reprojection error too high: ${calib.reprojectionError}"
-          )
-          // Recovered focal length and principal point track the ground truth (fx=fy=800, cx=320, cy=240).
-          assert(math.abs(i.fx - fx) / fx < 0.15, s"fx off: got ${i.fx}, expected $fx")
-          assert(math.abs(i.fy - fy) / fy < 0.15, s"fy off: got ${i.fy}, expected $fy")
-          assert(math.abs(i.cx - cx) < 40, s"cx off: got ${i.cx}, expected $cx")
-          assert(math.abs(i.cy - cy) < 40, s"cy off: got ${i.cy}, expected $cy")
+      val calib = Calibration.fromChessboard(vs, board, minViews = 5).orFail
+      assertEquals(calib.imageSize, Size(imgW.toDouble, imgH.toDouble))
+      val i = calib.intrinsics
+      // The reprojection error is dominated by corner-rasterisation, not model mismatch: sub-pixel.
+      assert(
+        calib.reprojectionError < 1.0,
+        s"RMS reprojection error too high: ${calib.reprojectionError}"
+      )
+      // Recovered focal length and principal point track the ground truth (fx=fy=800, cx=320, cy=240).
+      assert(math.abs(i.fx - fx) / fx < 0.15, s"fx off: got ${i.fx}, expected $fx")
+      assert(math.abs(i.fy - fy) / fy < 0.15, s"fy off: got ${i.fy}, expected $fy")
+      assert(math.abs(i.cx - cx) < 40, s"cx off: got ${i.cx}, expected $cx")
+      assert(math.abs(i.cy - cy) < 40, s"cy off: got ${i.cy}, expected $cy")
     finally Cleanup.releaseAll(vs)(_.close())
 
   test("fromChessboard fails cleanly when too few views show the board"):

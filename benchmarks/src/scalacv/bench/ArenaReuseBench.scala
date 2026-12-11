@@ -78,6 +78,6 @@ object ArenaReuseBench:
         (alloc, reuse)
 
     Bench.report(
-      "per-frame allocation cost (headroom #1)",
+      "per-frame allocation cost (per-frame destination reuse)",
       results.flatMap((alloc, reuse) => Seq(alloc, reuse))
     )

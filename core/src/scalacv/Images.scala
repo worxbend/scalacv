@@ -97,6 +97,12 @@ object Images:
           case CvError.DecodeFailed(_, details) => CvError.DecodeFailed(path, details)
           case other => other
 
+  /** The `String` `read` for a `java.nio.file.Path`, decoding as colour. */
+  def read(path: Path): Either[CvError, Managed[Mat]] = read(path.toString)
+
+  /** The `String` `read` for a `java.nio.file.Path`. */
+  def read(path: Path, flags: ImreadFlags): Either[CvError, Managed[Mat]] = read(path.toString, flags)
+
   /** Writes `mat` to `path`, choosing the encoder from the path's extension.
     *
     * The pixels are encoded in memory by [[encode]] and the resulting bytes are written by the JVM; `imwrite`
@@ -133,6 +139,9 @@ object Images:
             case CvError.EncodeFailed(_, details) => CvError.EncodeFailed(path, details)
             case other => other
           encoded.flatMap(bytes => writeAllBytes(file, bytes).left.map(CvError.EncodeFailed(path, _)))
+
+  /** The `String` `write` for a `java.nio.file.Path`. */
+  def write(path: Path, mat: Mat): Either[CvError, Unit] = write(path.toString, mat)
 
   /** Encodes `mat` into an in-memory image file, without touching the filesystem.
     *
@@ -176,13 +185,17 @@ object Images:
   def decode(bytes: Array[Byte], flags: ImreadFlags = ImreadFlags.Color): Either[CvError, Managed[Mat]] =
     if bytes.isEmpty then Left(CvError.DecodeFailed("<bytes>", "the byte array is empty"))
     else
-      Managed.use(MatOfByte()): encoded =>
-        val decoded = Cv.attempt("imdecode"):
-          encoded.fromArray(bytes*)
-          Imgcodecs.imdecode(encoded, flags.cvValue)
-        decoded.flatMap(
-          own(_, s"<${bytes.length} bytes>", "the bytes are not an image in a format OpenCV can decode")
-        )
+      // A decoded Mat must not be stranded when releasing the scratch buffer throws after it was owned.
+      Cleanup.producing[Managed[Mat], Either[CvError, Managed[Mat]]](_.release()): keep =>
+        Managed.use(MatOfByte()): encoded =>
+          val decoded = Cv.attempt("imdecode"):
+            encoded.fromArray(bytes*)
+            Imgcodecs.imdecode(encoded, flags.cvValue)
+          decoded
+            .flatMap(
+              own(_, s"<${bytes.length} bytes>", "the bytes are not an image in a format OpenCV can decode")
+            )
+            .map(keep)
 
   /** Turns the Mat a decoder handed back into either an owned [[Managed]] or a `DecodeFailed`.
     *

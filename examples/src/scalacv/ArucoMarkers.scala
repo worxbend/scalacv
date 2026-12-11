@@ -14,6 +14,6 @@ object ArucoMarkers:
     Fixtures.arucoMarker(id).use(run)
 
 @main def aruco(id: Int): Unit =
-  ArucoMarkers.roundTrip(id) match
-    case ids if ids.nonEmpty => println(s"detected marker id(s): ${ids.mkString(", ")}")
-    case _ => println("no markers detected")
+  val ids = ArucoMarkers.roundTrip(id)
+  if ids.nonEmpty then println(s"detected marker id(s): ${ids.mkString(", ")}")
+  else println("no markers detected")

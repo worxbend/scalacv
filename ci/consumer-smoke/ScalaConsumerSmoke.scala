@@ -3,21 +3,23 @@ import scalacv.vision.*
 import scalacv.graphs.*
 import scalacv.zio.*
 import org.opencv.core.{CvType, Mat}
+import scala.util.Using
 import _root_.zio.{Runtime, Unsafe, ZIO}
 
 /** Compiled with Scala 3.3.8 and executed on JDK 17 against packaged jars only. */
 object ScalaConsumerSmoke:
   def main(args: Array[String]): Unit =
-    assert(System.getProperty("java.specification.version") == "17")
+    val spec = System.getProperty("java.specification.version")
+    assert(spec == "17", s"expected JDK 17, got $spec")
     OpenCv.load()
-    val image = Picture.circle(Point(16, 16), 8).fillColor(Color.Red).render(32, 32)
-    try
-      assert(image.width == 32)
-      assert(image.qrCodes.isEmpty) // vision extension and JNI, not just a class literal
-      val gray = image.copy.gray
-      try assert(gray.channels == 1)
-      finally gray.close()
-    finally image.close()
+    Using.resource(Picture.circle(Point(16, 16), 8).fillColor(Color.Red).render(32, 32)) { image =>
+      assert(image.width == 32, s"expected a 32 px wide render, got ${image.width}")
+      val codes = image.qrCodes // vision extension and JNI, not just a class literal
+      assert(codes.isEmpty, s"expected no QR codes on a plain circle, got $codes")
+      Using.resource(image.copy.gray) { gray =>
+        assert(gray.channels == 1, s"expected a 1-channel gray image, got ${gray.channels}")
+      }
+    }
 
     val effect = ZIO.scoped {
       for
@@ -28,7 +30,7 @@ object ScalaConsumerSmoke:
     val rows = Unsafe.unsafe { implicit unsafe =>
       Runtime.default.unsafe.run(effect).getOrThrowFiberFailure()
     }
-    assert(rows == 8)
+    assert(rows == 8, s"expected an 8-row scoped Mat, got $rows")
     // run.sh pins its natives coordinate to this line (see ConsumerSmoke.java).
     println(s"OPENCV-ARTIFACT=${Build.openCvArtifactVersion}")
     println("SCALA-CONSUMER-OK")

@@ -75,6 +75,22 @@ object Draw:
     )
     TextMetrics(Size.from(s), baseline(0))
 
+  /** Draws every rect into `mat` with one emptiness check and one set of argument conversions, instead of
+    * repeating both per rect as a `drawRect` loop would. Pixels, messages and errors match that loop exactly;
+    * with no rects the Mat is never touched, as before. **Mutates `mat`.**
+    *
+    * @throws IllegalArgumentException
+    *   if `rects` is non-empty and `mat` is empty.
+    */
+  private[scalacv] def drawRectsInto(mat: Mat, rects: Seq[Rect], color: Scalar, thickness: Thickness): Unit =
+    if rects.nonEmpty then
+      Preconditions.requireNonEmpty("drawRect", mat)
+      val cvColor = color.toCv
+      val cvThickness = thickness.cvValue
+      val cvLineType = LineType.Connected8.cvValue
+      rects.foreach: rect =>
+        Cv.orThrow("rectangle")(Imgproc.rectangle(mat, rect.toCv, cvColor, cvThickness, cvLineType))
+
 extension (mat: Mat)
 
   /** Draws a straight line from `from` to `to`. **Mutates the receiver.**
@@ -285,7 +301,12 @@ extension (mat: Mat)
     // `Converters.vector_vector_Point_to_Mat`, which allocates one small index Mat per call that the binding
     // never releases (see `withPolygons` below). `Imgproc.line` allocates nothing native beyond its scalar
     // arguments, so this loop leaves no residue at all; the per-call JNI overhead is the accepted price.
-    segments.foreach(s => mat.drawLine(s.start, s.end, color, thickness, lineType))
+    // The conversions are loop-invariant, so they are done once rather than per segment.
+    val cvColor = color.toCv
+    val cvThickness = thickness.cvValue
+    val cvLineType = lineType.cvValue
+    segments.foreach: s =>
+      Cv.orThrow("line")(Imgproc.line(mat, s.start.toCv, s.end.toCv, cvColor, cvThickness, cvLineType))
 
 /** Polygon staging shared by the drawing layers (this file and `scalacv.graphs`). Wrapped in an object rather
   * than left top-level so their names cannot collide with another file's package-private definitions.
@@ -314,6 +335,6 @@ private[scalacv] object DrawOps:
     Managed.scope: own =>
       val mats = polygons.map: points =>
         val polygon = own(MatOfPoint())
-        polygon.fromArray(points.map(_.toCv)*)
+        polygon.fromArray(points.iterator.map(_.toCv).toArray*)
         polygon
       f(mats.asJava)

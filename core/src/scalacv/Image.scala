@@ -1,6 +1,7 @@
 package scalacv
 
 import java.awt.image.BufferedImage
+import java.nio.file.Path
 
 import scala.util.Using
 
@@ -434,7 +435,7 @@ final class Image private (private val handle: Managed[Mat]) extends AutoCloseab
       rects: Seq[Rect],
       color: Scalar = Scalar.Green,
       thickness: Thickness = Thickness.Default
-  ): Image = paint(m => rects.foreach(r => m.drawRect(r, color, thickness)))
+  ): Image = paint(Draw.drawRectsInto(_, rects, color, thickness))
 
   // Domain overlays that turn a domain result into pixels — `markFaces` (FaceDetect.scala), `drawSkeleton`
   // (Pose.scala), `drawMarkerAxes`/`drawMarkerCube` (Ar.scala), `drawTracks` (ObjectTracker.scala), and
@@ -446,6 +447,9 @@ final class Image private (private val handle: Managed[Mat]) extends AutoCloseab
   /** Writes to `path`, choosing the encoder from its extension, then releases. */
   def write(path: String): Either[CvError, Unit] =
     handle.use(Images.write(path, _))
+
+  /** The `String` `write` for a `java.nio.file.Path`. */
+  def write(path: Path): Either[CvError, Unit] = write(path.toString)
 
   /** Encodes to an in-memory image file (`".png"`, `".jpg"`, …), then releases. */
   def bytes(format: String = ".png"): Either[CvError, Array[Byte]] =
@@ -515,6 +519,12 @@ object Image:
   def read(path: String, flags: ImreadFlags = ImreadFlags.Color): Either[CvError, Image] =
     Images.read(path, flags).map(apply)
 
+  /** The `String` `read` for a `java.nio.file.Path`, decoding as colour. */
+  def read(path: Path): Either[CvError, Image] = read(path.toString)
+
+  /** The `String` `read` for a `java.nio.file.Path`. */
+  def read(path: Path, flags: ImreadFlags): Either[CvError, Image] = read(path.toString, flags)
+
   /** Decodes an image from bytes already in memory — an HTTP body, a BLOB, a fixture. */
   def decode(bytes: Array[Byte], flags: ImreadFlags = ImreadFlags.Color): Either[CvError, Image] =
     Images.decode(bytes, flags).map(apply)
@@ -565,3 +575,10 @@ object Image:
     */
   def reading[A](path: String, flags: ImreadFlags = ImreadFlags.Color)(use: Image => A): Either[CvError, A] =
     read(path, flags).flatMap(image => Cv.attempt("reading")(scoped(image)(use)))
+
+  /** The `String` `reading` for a `java.nio.file.Path`, decoding as colour. */
+  def reading[A](path: Path)(use: Image => A): Either[CvError, A] = reading(path.toString)(use)
+
+  /** The `String` `reading` for a `java.nio.file.Path`. */
+  def reading[A](path: Path, flags: ImreadFlags)(use: Image => A): Either[CvError, A] =
+    reading(path.toString, flags)(use)

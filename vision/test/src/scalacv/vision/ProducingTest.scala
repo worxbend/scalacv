@@ -23,6 +23,18 @@ class ProducingTest extends munit.FunSuite:
     assert(thrown eq scratchFailure)
     assertEquals(probe.closes, 1)
 
+  test("a close failure during rollback is suppressed on the rethrown body failure"):
+    val closeFailure = IllegalStateException("close failed")
+    val failingProbe = new AutoCloseable:
+      override def close(): Unit = throw closeFailure
+    val bodyFailure = IllegalArgumentException("body failed")
+    val thrown = intercept[IllegalArgumentException]:
+      Producing[AutoCloseable]: keep =>
+        keep(failingProbe)
+        throw bodyFailure
+    assert(thrown eq bodyFailure)
+    assertEquals(thrown.getSuppressed.toSeq, Seq[Throwable](closeFailure))
+
   test("a throw before anything was kept propagates unchanged"):
     val bodyFailure = IllegalArgumentException("bad input")
     val thrown = intercept[IllegalArgumentException]:

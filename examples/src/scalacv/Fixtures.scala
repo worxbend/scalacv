@@ -28,8 +28,8 @@ object Fixtures:
   /** A scene with hard geometric edges, for the Canny example. */
   def shapes(size: Int = 240): Managed[Mat] =
     drawn(size, size, CvType.CV_8UC3, CvScalar(30, 30, 30)): m =>
-      Imgproc.rectangle(m, CvPoint(40, 40), CvPoint(120, 120), CvScalar(220, 220, 220), -1)
-      Imgproc.circle(m, CvPoint(170, 160), 45, CvScalar(200, 200, 200), -1)
+      Imgproc.rectangle(m, CvPoint(40, 40), CvPoint(120, 120), CvScalar(220, 220, 220), Imgproc.FILLED)
+      Imgproc.circle(m, CvPoint(170, 160), 45, CvScalar(200, 200, 200), Imgproc.FILLED)
       Imgproc.line(m, CvPoint(10, 220), CvPoint(230, 210), CvScalar(255, 255, 255), 3)
 
   /** A QR code carrying `payload`, scaled up past the detector's resolution floor.

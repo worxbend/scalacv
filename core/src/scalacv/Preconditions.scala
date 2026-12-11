@@ -34,6 +34,15 @@ private[scalacv] object Preconditions:
     requireKernelRadius(op, radius, name)
     radius * 2 + 1
 
+  /** `adaptiveThreshold` needs an odd neighbourhood of at least 3 pixels. Shared so a pipeline that ends in
+    * one (`forOcr`) can check it before it spends its input, with the identical message.
+    */
+  def requireAdaptiveBlockSize(blockSize: Int): Unit =
+    require(
+      blockSize >= 3 && blockSize % 2 == 1,
+      s"adaptiveThreshold blockSize must be odd and ≥ 3, got $blockSize"
+    )
+
   /** Shared kernel validation. OpenCV's own check lives in native code and aborts with a `CvException`
     * quoting a C++ expression; failing here names the parameter the caller actually passed.
     */

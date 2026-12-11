@@ -11,24 +11,28 @@ class GraphicsReviewGeometryTest extends munit.FunSuite:
   test("labels resolve background before glyphs"):
     val r = RecordingRenderer(8, 10)
     r.layout.label("hi", Point(0, 0)).renderWith(r)
-    assert(r.commands.head._1.isInstanceOf[RenderPrimitive.Path])
-    assert(r.commands.last._1.isInstanceOf[RenderPrimitive.Text])
+    r.primitives.head match
+      case _: RenderPrimitive.Path => ()
+      case other => fail(s"expected the background Path first, got $other")
+    r.primitives.last match
+      case _: RenderPrimitive.Text => ()
+      case other => fail(s"expected the glyphs last, got $other")
 
   test("large groups and arbitrary deep transforms/styles are stack safe with painter order intact"):
     val r = RecordingRenderer(8, 10)
     val group = Picture.all((0 until 20000).map(i => Picture.circle(Point(i, 0), 1)))
     group.renderWith(r)
     assertEquals(r.commands.size, 20000)
-    assertEquals(r.commands.head._1, RenderPrimitive.Circle(Point(0, 0), 1))
-    assertEquals(r.commands.last._1, RenderPrimitive.Circle(Point(19999, 0), 1))
+    assertEquals(r.primitives.head, RenderPrimitive.Circle(Point(0, 0), 1))
+    assertEquals(r.primitives.last, RenderPrimitive.Circle(Point(19999, 0), 1))
     assertEquals(group.bounds, Some(Bounds(-1, -1, 20000, 1)))
     val deep = (0 until 20000).foldLeft(Picture.circle(Point(0, 0), 1).strokeColor(Color.Red)) { (p, _) =>
       p.translate(1, 0).strokeColor(Color.Blue).on(Picture.empty)
     }
-    r.commands.clear()
-    deep.renderWith(r)
-    assertEquals(r.commands.head._1, RenderPrimitive.Circle(Point(20000, 0), 1))
-    assertEquals(r.commands.head._2.strokeColor, Some(Color.Red))
+    val deepRecorder = RecordingRenderer(8, 10)
+    deep.renderWith(deepRecorder)
+    assertEquals(deepRecorder.commands.head.primitive, RenderPrimitive.Circle(Point(20000, 0), 1))
+    assertEquals(deepRecorder.commands.head.style.strokeColor, Some(Color.Red))
     assertEquals(deep.bounds, Some(Bounds(19999, -1, 20001, 1)))
 
   test("dense and tiny charts stay geometrically inside their requested box"):

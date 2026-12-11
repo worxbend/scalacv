@@ -43,9 +43,14 @@ enum TrackerKind:
   *             drawn.write("tracked.png").left.foreach(e => println(s"write failed: ${e.getMessage}"))
   * }}}
   */
-final class Tracker private (private val handle: Managed[CvTracker]) extends AutoCloseable:
+final class Tracker private (private val handle: Managed[CvTracker], kind: TrackerKind) extends AutoCloseable:
 
   private var started = false
+
+  /** The smallest box side MIL accepts: its native init hangs instead of failing on anything narrower or
+    * shorter. A class member for the same reason as [[farEdgeFits]].
+    */
+  private val MinMilSide = 5
 
   /** `x + width` and `y + height` taken in `Long`, so a `Rect` with an `Int.MaxValue` extent — which the type
     * admits — cannot wrap to a negative far edge and pass as "inside". A member of the class, not the
@@ -61,8 +66,12 @@ final class Tracker private (private val handle: Managed[CvTracker]) extends Aut
     * far edge must be representable: a `Rect` whose `x + width` or `y + height` overflows `Int` is rejected
     * here, because handed to native code it is a JVM crash (CSRT) rather than an error.
     *
+    * A [[TrackerKind.Mil]] tracker also rejects a box narrower or shorter than 5 px here, because native MIL
+    * hangs on one instead of reporting an error.
+    *
     * @throws IllegalArgumentException
-    *   if the far edge of `box` overflows `Int`.
+    *   if the far edge of `box` overflows `Int`, or this is a MIL tracker and `box` is narrower or shorter
+    *   than 5 px.
     * @throws java.lang.IllegalStateException
     *   after [[close]].
     * @throws CvError.NativeCall
@@ -70,6 +79,10 @@ final class Tracker private (private val handle: Managed[CvTracker]) extends Aut
     */
   def init(image: Image, box: Rect): Unit =
     require(farEdgeFits(box), s"Tracker.init $box has a far edge beyond Int.MaxValue")
+    require(
+      kind != TrackerKind.Mil || (box.width >= MinMilSide && box.height >= MinMilSide),
+      s"MIL needs a box at least ${MinMilSide}x$MinMilSide, got $box"
+    )
     Cv.orThrow("Tracker.init")(handle.get.init(image.mat, box.toCv))
     started = true
 
@@ -104,7 +117,7 @@ object Tracker:
       .create(operation, s"OpenCV returned no $kind tracker — this build may not include that algorithm")(
         newNative(kind)
       )
-      .map(native => new Tracker(Managed(native)))
+      .map(native => new Tracker(Managed(native), kind))
 
   private def newNative(kind: TrackerKind): CvTracker = kind match
     case TrackerKind.Csrt => TrackerCSRT.create()

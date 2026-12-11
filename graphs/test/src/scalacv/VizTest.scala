@@ -44,15 +44,13 @@ class VizTest extends munit.FunSuite:
     intercept[IllegalArgumentException](Chart.histogram(Seq(1.0, 2.0), bins = 4, width = 0, height = 50))
 
   test("animation records a frame per step to a video"):
-    val out = Files.createTempFile("scalacv-anim-", ".avi")
-    try
+    TempDirs.withTempFile("scalacv-anim-", ".avi"): out =>
       val written =
         Animation.record(out.toString, frames = 5, width = 64, height = 48, fps = 10, codec = Codec.Mjpg) { i =>
           Picture.circle(Point(32, 24), 5 + i.toDouble).fillColor(Color.White).noStroke
         }
       assertEquals(written, Right(5L))
       assert(Files.size(out) > 0, "the animation file should not be empty")
-    finally Files.deleteIfExists(out)
 
   test("animation frames yields owned images"):
     val images =

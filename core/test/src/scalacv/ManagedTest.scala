@@ -1,11 +1,12 @@
 package scalacv
 
+import java.util.concurrent.CountDownLatch
 import java.util.concurrent.atomic.AtomicInteger
 
 import scala.util.Using
 
 import org.opencv.core as cv
-import org.opencv.core.{CvType, Mat}
+import org.opencv.core.{CvException, CvType, Mat}
 import org.opencv.objdetect.CascadeClassifier
 
 /** The behaviour here is not stylistic. Each assertion stands in for a way the JVM dies.
@@ -39,17 +40,17 @@ class ManagedTest extends munit.FunSuite:
     // unlikely to survive by luck.
     val threads = 64
     (1 to 50).foreach: _ =>
-      val frees = java.util.concurrent.atomic.AtomicInteger(0)
-      given Releasable[String] = _ => { frees.incrementAndGet(); () }
+      val frees = CountingRelease[String]()
+      given Releasable[String] = frees
       val m = Managed("payload")
-      val start = java.util.concurrent.CountDownLatch(1)
+      val start = CountDownLatch(1)
       val workers = (1 to threads).map: _ =>
         val t = Thread { () => start.await(); m.release() }
         t.start()
         t
       start.countDown() // fire all threads as close to simultaneously as the scheduler allows
       workers.foreach(_.join())
-      assertEquals(frees.get, 1, "the underlying free must run exactly once, however many threads raced")
+      assertEquals(frees.count, 1, "the underlying free must run exactly once, however many threads raced")
       assert(m.isReleased)
 
   test("access after release throws rather than crashing the JVM"):
@@ -136,14 +137,13 @@ class ManagedTest extends munit.FunSuite:
     // is unguarded, so a constructor that throws part-way strands it. Here the failure is the second
     // allocation, and the first Mat must still lose its buffer.
     def failingAllocation: Mat = throw RuntimeException("allocation failed")
-    var acquired: Mat | Null = null
+    var acquired: Option[Mat] = None
     intercept[RuntimeException]:
       Managed.scope: own =>
-        acquired = own(Mat(64, 64, CvType.CV_8UC3))
+        acquired = Some(own(Mat(64, 64, CvType.CV_8UC3)))
         own(failingAllocation)
-    acquired match
-      case m: Mat => assertEquals(m.dataAddr(), 0L, "the Mat acquired before the failure must be freed")
-      case null => fail("the first allocation should have succeeded")
+    val first = acquired.getOrElse(fail("the first allocation should have succeeded"))
+    assertEquals(first.dataAddr(), 0L, "the Mat acquired before the failure must be freed")
 
   test("the delete(long) bridge frees a handle class that has no release()"):
     // CascadeClassifier is one of the 185 types with no public release(). If this regime ever
@@ -172,17 +172,21 @@ class ManagedTest extends munit.FunSuite:
     assertEquals(raw.dataAddr(), 0L, "release() must drop the native buffer")
 
   test("take hands the object out without freeing it, spends the handle, and makes a later release a no-op"):
-    val frees = AtomicInteger(0)
-    given Releasable[String] = _ => { frees.incrementAndGet(); () }
+    val frees = CountingRelease[String]()
+    given Releasable[String] = frees
     val m = Managed("payload")
     assertEquals(m.take(), "payload")
     assert(m.isReleased, "a taken handle is spent")
-    assertEquals(frees.get, 0, "take transfers ownership; it must not free")
+    assertEquals(frees.count, 0, "take transfers ownership; it must not free")
     val e = intercept[IllegalStateException](m.take())
     assert(e.getMessage.contains("transferring"), e.getMessage)
     intercept[IllegalStateException](m.get)
     m.release()
-    assertEquals(frees.get, 0, "the object now belongs to the taker, so the spent handle has nothing to free")
+    assertEquals(
+      frees.count,
+      0,
+      "the object now belongs to the taker, so the spent handle has nothing to free"
+    )
 
     // The same contract on a real Mat: the buffer survives both the take and the later release.
     Using.Manager { use =>
@@ -195,78 +199,64 @@ class ManagedTest extends munit.FunSuite:
 
   test("replacing releases its output when releasing the input throws"):
     val cleanup = RuntimeException("input release")
-    val outputFrees = AtomicInteger(0)
+    val outputFrees = CountingRelease[String]()
     val input = Managed("in")(using _ => throw cleanup)
     var output: Option[Managed[String]] = None
     val observed = intercept[RuntimeException]:
       input.replacing: _ =>
-        val produced = Managed("out")(using
-          _ =>
-            outputFrees.incrementAndGet(); ()
-        )
+        val produced = Managed("out")(using outputFrees)
         output = Some(produced)
         produced
     assert(observed eq cleanup)
-    assertEquals(outputFrees.get, 1, "the output must not be stranded when it cannot be returned")
+    assertEquals(outputFrees.count, 1, "the output must not be stranded when it cannot be returned")
     assert(output.exists(_.isReleased))
 
   test("replacing propagates a failing step unchanged and still releases the input"):
-    val inputFrees = AtomicInteger(0)
-    val input = Managed("in")(using
-      _ =>
-        inputFrees.incrementAndGet(); ()
-    )
+    val inputFrees = CountingRelease[String]()
+    val input = Managed("in")(using inputFrees)
     val failure = IllegalArgumentException("step")
     val observed = intercept[IllegalArgumentException](input.replacing[String](_ => throw failure))
     assert(observed eq failure)
     assertEquals(observed.getSuppressed.toSeq, Seq.empty)
-    assertEquals(inputFrees.get, 1)
+    assertEquals(inputFrees.count, 1)
     assert(input.isReleased)
 
   test("replacing consumes the input and hands back a live output"):
-    val inputFrees = AtomicInteger(0)
-    val outputFrees = AtomicInteger(0)
-    val input = Managed("in")(using
-      _ =>
-        inputFrees.incrementAndGet(); ()
-    )
-    val output = input.replacing(value =>
-      Managed(value + "!")(using
-        _ =>
-          outputFrees.incrementAndGet(); ()
-      )
-    )
-    assertEquals(inputFrees.get, 1)
+    val inputFrees = CountingRelease[String]()
+    val outputFrees = CountingRelease[String]()
+    val input = Managed("in")(using inputFrees)
+    val output = input.replacing(value => Managed(value + "!")(using outputFrees))
+    assertEquals(inputFrees.count, 1)
     assert(input.isReleased)
     assertEquals(output.get, "in!")
-    assertEquals(outputFrees.get, 0)
+    assertEquals(outputFrees.count, 0)
     output.release()
-    assertEquals(outputFrees.get, 1)
+    assertEquals(outputFrees.count, 1)
 
   test("adopt releases an already-wrapped handle exactly once, at scope end, and leaves the original spent"):
-    val frees = AtomicInteger(0)
-    given Releasable[String] = _ => { frees.incrementAndGet(); () }
+    val frees = CountingRelease[String]()
+    given Releasable[String] = frees
     val h = Managed("x")
     val v = Managed.scope: own =>
       val a = own.adopt(h)
-      assertEquals(frees.get, 0, "nothing may be released while the body is still running")
+      assertEquals(frees.count, 0, "nothing may be released while the body is still running")
       assert(!h.isReleased)
       a + "!"
     assertEquals(v, "x!")
-    assertEquals(frees.get, 1)
+    assertEquals(frees.count, 1)
     assert(h.isReleased, "the scope took over the handle, so the original is spent")
     h.release()
-    assertEquals(frees.get, 1, "the scope already freed it; the original handle's release is the CAS no-op")
+    assertEquals(frees.count, 1, "the scope already freed it; the original handle's release is the CAS no-op")
 
   test("adopting the same handle twice in one scope still frees it once"):
-    val frees = AtomicInteger(0)
-    given Releasable[String] = _ => { frees.incrementAndGet(); () }
+    val frees = CountingRelease[String]()
+    given Releasable[String] = frees
     val h = Managed("x")
     Managed.scope: own =>
       own.adopt(h)
       own.adopt(h)
       ()
-    assertEquals(frees.get, 1)
+    assertEquals(frees.count, 1)
 
   test("scope keeps the body's exception and attaches a release failure as suppressed, releasing the rest"):
     val goodFrees = AtomicInteger(0)
@@ -335,7 +325,7 @@ class ManagedTest extends munit.FunSuite:
     assertEquals(Cv.orThrow("op")(41 + 1), 42)
 
   test("Cv.attempt wraps a CvException in NativeCall, naming the operation and keeping the message"):
-    val r = Cv.attempt("op")(throw new org.opencv.core.CvException("native"))
+    val r = Cv.attempt("op")(throw new CvException("native"))
     r match
       case Left(e @ CvError.NativeCall("op", cause)) =>
         assertEquals(cause.getMessage, "native")

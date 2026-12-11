@@ -38,11 +38,9 @@ class ExamplesTest extends munit.FunSuite:
       }
 
   test("CannyEdges.writeTo produces a file on disk"):
-    val out = Files.createTempFile("scalacv-canny-", ".png")
-    try
+    TempDirs.withTempFile("scalacv-canny-", ".png"): out =>
       val p = CannyEdges.writeTo(out)
       assert(Files.size(p) > 100, "the written PNG is implausibly small")
-    finally Files.deleteIfExists(out): Unit
 
   test("QrDecode round-trips its payload"):
     val payload = "https://github.com/w0rxbend/scalacv"
@@ -74,16 +72,15 @@ class ExamplesTest extends munit.FunSuite:
 
   test("Fixtures.drawn releases the canvas when painting throws, and keeps the paint failure"):
     val boom = IllegalStateException("paint failed")
-    var painted: Mat | Null = null
+    var painted: Option[Mat] = None
     val thrown = intercept[IllegalStateException]:
       Fixtures.drawn(4, 6, CvType.CV_8UC3, CvScalar(1, 2, 3)) { m =>
-        painted = m
+        painted = Some(m)
         throw boom
       }
     assert(thrown eq boom, s"expected the paint failure itself, got $thrown")
-    painted match
-      case m: Mat => assert(m.empty(), "the canvas must be released when painting fails")
-      case null => fail("the paint function was never called")
+    val canvas = painted.getOrElse(fail("the paint function was never called"))
+    assert(canvas.empty(), "the canvas must be released when painting fails")
 
   test("FaceDetectHaar reports a native detect failure as a Left, not a throw"):
     // Two channels is neither grey nor BGR, so the cascade's internal grey conversion throws natively.

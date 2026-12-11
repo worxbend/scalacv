@@ -22,11 +22,13 @@ class InFlightGateTest extends munit.FunSuite:
     val drainer = Thread: () =>
       started.countDown()
       gate.drain(drained.set(true))
+    drainer.setDaemon(true) // a broken gate must not keep the test JVM alive
     drainer.start()
-    started.await()
-    drainer.join(200)
-    assert(!drained.get, "drain must not run while a call is in flight")
-    gate.exit()
+    try
+      started.await()
+      drainer.join(200)
+      assert(!drained.get, "drain must not run while a call is in flight")
+    finally gate.exit()
     drainer.join(TimeUnit.SECONDS.toMillis(10))
     assert(drained.get, "drain must run once the call exits")
 

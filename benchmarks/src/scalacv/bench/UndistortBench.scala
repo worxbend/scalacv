@@ -62,7 +62,7 @@ object UndistortBench:
         Bench.report(s"undistort ${width}x$height", Seq(preparation, baseline, reused))
         val saved = baseline.meanNs - reused.meanNs
         val speedup = baseline.meanNs / reused.meanNs
-        val reduction = 100 * saved / baseline.meanNs
+        val reduction = reused.reductionPercentFrom(baseline)
         println(f"speedup=$speedup%.2fx; frame latency reduction=$reduction%.1f%%")
         if saved > 0 then
           println(f"prepare+close amortized after ${math.ceil(preparation.meanNs / saved)}%.0f frames")

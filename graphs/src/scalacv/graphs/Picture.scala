@@ -168,11 +168,17 @@ sealed trait Picture:
 
   /** Places `that` immediately to the right of this picture (centres aligned vertically), leaving `gap`
     * pixels between their bounding boxes. The Doodle-style horizontal layout.
+    *
+    * @throws IllegalArgumentException
+    *   if measuring a picture fails as [[bounds]] does.
     */
   def beside(that: Picture, gap: Double = 8): Picture = PictureLayout.openCv.beside(this, that, gap)
 
   /** Places `that` immediately below this picture (centres aligned horizontally), leaving `gap` pixels
     * between their bounding boxes. The Doodle-style vertical layout.
+    *
+    * @throws IllegalArgumentException
+    *   if measuring a picture fails as [[bounds]] does.
     */
   def above(that: Picture, gap: Double = 8): Picture = PictureLayout.openCv.above(this, that, gap)
 
@@ -236,7 +242,11 @@ sealed trait Picture:
 
   private def clampWidth(width: Int): Int = math.max(1, width)
 
-  /** Sends this scene to an independently implemented, destination-bound renderer. */
+  /** Sends this scene to an independently implemented, destination-bound renderer.
+    *
+    * @throws IllegalArgumentException
+    *   as [[Renderer.render]] does; anything the renderer's draw throws propagates.
+    */
   def renderWith(renderer: Renderer): Unit = renderer.render(this)
 
   /** Draws this picture onto `image` (consumed) and returns the annotated image. The input image is released
@@ -245,10 +255,16 @@ sealed trait Picture:
     * @throws IllegalArgumentException
     *   if a transform maps a coordinate, radius or text scale to a non-finite value, a text scale is
     *   negative, or the geometry exceeds the raster range or floating-point resolution.
+    * @throws CvError.NativeCall
+    *   if a native draw fails.
     */
   def renderOn(image: Image): Image = OpenCvRenderer.renderOn(this, image)
 
-  /** Renders this picture onto a fresh `width`×`height` canvas filled with `background`. */
+  /** Renders this picture onto a fresh `width`×`height` canvas filled with `background`.
+    *
+    * @throws IllegalArgumentException
+    *   if width or height is not positive, or as [[renderOn]] does.
+    */
   def render(width: Int, height: Int, background: Color = Color.Black): Image =
     OpenCvRenderer.render(this, width, height, background)
 

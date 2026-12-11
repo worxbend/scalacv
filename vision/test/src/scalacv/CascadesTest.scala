@@ -79,7 +79,7 @@ class CascadesTest extends munit.FunSuite:
     val junk = Files.createTempFile("scalacv-not-a-cascade", ".xml")
     try
       Files.writeString(junk, "this is not a cascade\n")
-      val malformed = Cascades.loadFrom(junk.toString).leftOrFail
+      val malformed = Cascades.loadFrom(junk).leftOrFail
       assert(
         malformed.isInstanceOf[CvError.NativeCall],
         s"a malformed cascade XML must not load, got $malformed"
@@ -138,27 +138,25 @@ class CascadesTest extends munit.FunSuite:
       m
 
   test("detect finds a synthetic face, and minSize filters it out again"):
-    Cascades.load(CascadeName.FrontalFaceAlt) match
-      case Left(e) => fail(s"could not load the frontal-face cascade: ${e.getMessage}", e)
-      case Right(managed) =>
-        managed.use: classifier =>
-          val face = syntheticFace()
-          try
-            val hits = face.detect(classifier, scaleFactor = 1.05, minNeighbors = 1)
-            assertEquals(hits.size, 1, s"expected exactly one detection, got $hits")
-            val r = hits.head
-            assert(
-              r.x >= 0 && r.y >= 0 && r.x + r.width <= 400 && r.y + r.height <= 400,
-              s"detection escaped the image bounds: $r"
-            )
+    val managed = Cascades.load(CascadeName.FrontalFaceAlt).orFail
+    managed.use: classifier =>
+      val face = syntheticFace()
+      try
+        val hits = face.detect(classifier, scaleFactor = 1.05, minNeighbors = 1)
+        assertEquals(hits.size, 1, s"expected exactly one detection, got $hits")
+        val r = hits.head
+        assert(
+          r.x >= 0 && r.y >= 0 && r.x + r.width <= 400 && r.y + r.height <= 400,
+          s"detection escaped the image bounds: $r"
+        )
 
-            // The same call with a minSize larger than the face must drop it. Without this the
-            // 6-arg overload is never exercised and a swapped-argument bug there is invisible.
-            val filtered =
-              face.detect(classifier, scaleFactor = 1.05, minNeighbors = 1, minSize = Some(Size(390, 390)))
-            assertEquals(filtered.size, 0, s"minSize 390x390 should have filtered everything, got $filtered")
+        // The same call with a minSize larger than the face must drop it. Without this the
+        // 6-arg overload is never exercised and a swapped-argument bug there is invisible.
+        val filtered =
+          face.detect(classifier, scaleFactor = 1.05, minNeighbors = 1, minSize = Some(Size(390, 390)))
+        assertEquals(filtered.size, 0, s"minSize 390x390 should have filtered everything, got $filtered")
 
-            val kept =
-              face.detect(classifier, scaleFactor = 1.05, minNeighbors = 1, minSize = Some(Size(10, 10)))
-            assertEquals(kept.size, 1, s"minSize 10x10 should have kept the face, got $kept")
-          finally face.release()
+        val kept =
+          face.detect(classifier, scaleFactor = 1.05, minNeighbors = 1, minSize = Some(Size(10, 10)))
+        assertEquals(kept.size, 1, s"minSize 10x10 should have kept the face, got $kept")
+      finally face.release()

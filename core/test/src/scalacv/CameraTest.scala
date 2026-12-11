@@ -124,9 +124,7 @@ class CameraTest extends SuiteTempDirectories:
     val out = dir.resolve("default.avi")
     // Deliberately no `codec` argument. Every other case here passes Codec.Mjpg explicitly, which is exactly
     // how a default that no OpenCV build can open stayed unnoticed: nothing exercised it.
-    Recorder.open(out.toString, FrameSize) match
-      case Left(e) => fail(s"the default codec must open a writer: ${e.getMessage}", e)
-      case Right(rec) => rec.close()
+    Recorder.open(out.toString, FrameSize).orFail.close()
 
   test("writing a frame that is not 8-bit is a rejected precondition"):
     val out = suiteTempDirectory("scalacv-camera-depth").resolve("out.avi")

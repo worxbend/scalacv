@@ -497,6 +497,7 @@ final class scalacv.Image
   def undistort(scalacv.Intrinsics): scalacv.Image
   def width(): int
   def write(java.lang.String): scala.util.Either<scalacv.CvError, scala.runtime.BoxedUnit>
+  def write(java.nio.file.Path): scala.util.Either<scalacv.CvError, scala.runtime.BoxedUnit>
 final class scalacv.Image.Scope
   extends java.lang.Object
   implements java.lang.AutoCloseable
@@ -954,6 +955,7 @@ final class scalacv.Undistorter
   def <init>(scalacv.Size, scalacv.Managed<org.opencv.core.Mat>, scalacv.Managed<org.opencv.core.Mat>): void
   def apply(org.opencv.core.Mat): scalacv.Managed<org.opencv.core.Mat>
   def close(): void
+  def nativeMaps(): scala.collection.immutable.Seq<org.opencv.core.Mat>
   def size(): scalacv.Size
 final class scalacv.Video.FrameIterator
   extends java.lang.Object
@@ -1071,6 +1073,7 @@ object scalacv.Cleanup
   extends java.lang.Object
   implements java.io.Serializable
   def preferFailure(java.lang.Throwable, java.lang.Throwable): java.lang.Throwable
+  def producing<A, B>(scala.Function1<A, scala.runtime.BoxedUnit>, scala.Function1<scala.Function1<A, A>, B>): B
   def releaseAll<A>(scala.collection.IterableOnce<A>, scala.Function1<A, scala.runtime.BoxedUnit>): void
   def releaseEach$default$2<A>(): scala.Option<java.lang.Throwable>
   def releaseEach<A>(scala.collection.IterableOnce<A>, scala.Option<java.lang.Throwable>, scala.Function1<A, scala.runtime.BoxedUnit>): scala.Option<java.lang.Throwable>
@@ -1245,6 +1248,7 @@ object scalacv.Deskew.package
 object scalacv.Draw
   extends java.lang.Object
   implements java.io.Serializable
+  def drawRectsInto(org.opencv.core.Mat, scala.collection.immutable.Seq<scalacv.Rect>, scalacv.Scalar, scalacv.Thickness): void
   def textSize$default$2(): scalacv.Font
   def textSize$default$3(): double
   def textSize$default$4(): scalacv.Thickness$Stroke
@@ -1407,8 +1411,12 @@ object scalacv.Image
   def fromBufferedImage(java.awt.image.BufferedImage): scalacv.Image
   def read$default$2(): scalacv.ImreadFlags
   def read(java.lang.String, scalacv.ImreadFlags): scala.util.Either<scalacv.CvError, scalacv.Image>
+  def read(java.nio.file.Path): scala.util.Either<scalacv.CvError, scalacv.Image>
+  def read(java.nio.file.Path, scalacv.ImreadFlags): scala.util.Either<scalacv.CvError, scalacv.Image>
   def reading$default$2<A>(): scalacv.ImreadFlags
   def reading<A>(java.lang.String, scalacv.ImreadFlags, scala.Function1<scalacv.Image, A>): scala.util.Either<scalacv.CvError, A>
+  def reading<A>(java.nio.file.Path, scala.Function1<scalacv.Image, A>): scala.util.Either<scalacv.CvError, A>
+  def reading<A>(java.nio.file.Path, scalacv.ImreadFlags, scala.Function1<scalacv.Image, A>): scala.util.Either<scalacv.CvError, A>
   def scoped<A>(scalacv.Image, scala.Function1<scalacv.Image, A>): A
   def wrap(scalacv.Managed<org.opencv.core.Mat>): scalacv.Image
 object scalacv.Images
@@ -1420,7 +1428,10 @@ object scalacv.Images
   def encode(org.opencv.core.Mat, java.lang.String): scala.util.Either<scalacv.CvError, byte[]>
   def read$default$2(): scalacv.ImreadFlags
   def read(java.lang.String, scalacv.ImreadFlags): scala.util.Either<scalacv.CvError, scalacv.Managed<org.opencv.core.Mat>>
+  def read(java.nio.file.Path): scala.util.Either<scalacv.CvError, scalacv.Managed<org.opencv.core.Mat>>
+  def read(java.nio.file.Path, scalacv.ImreadFlags): scala.util.Either<scalacv.CvError, scalacv.Managed<org.opencv.core.Mat>>
   def write(java.lang.String, org.opencv.core.Mat): scala.util.Either<scalacv.CvError, scala.runtime.BoxedUnit>
+  def write(java.nio.file.Path, org.opencv.core.Mat): scala.util.Either<scalacv.CvError, scala.runtime.BoxedUnit>
 object scalacv.ImreadColor
   extends java.lang.Object
   implements java.io.Serializable, scala.deriving.Mirror$Sum
@@ -1581,6 +1592,7 @@ object scalacv.OpenCv
   def collectLibs(java.io.File, java.io.File): scala.collection.immutable.Seq<java.io.File>
   def isLoaded(): boolean
   def isNativeLib(java.lang.String): boolean
+  def keepForLinkRetry(java.lang.Throwable): boolean
   def load(): void
   def missingSoname(java.lang.String): scala.Option<java.lang.String>
   def withinRoot(java.io.File, java.io.File): boolean
@@ -1745,6 +1757,7 @@ object scalacv.Preconditions
   def kernelSide$default$3(): java.lang.String
   def kernelSide(java.lang.String, int, java.lang.String): int
   def require8Bit3Channel(java.lang.String, org.opencv.core.Mat): void
+  def requireAdaptiveBlockSize(int): void
   def requireGray8(java.lang.String, org.opencv.core.Mat): void
   def requireInside(java.lang.String, scalacv.Rect, org.opencv.core.Mat): void
   def requireKernel(java.lang.String, scalacv.Size, boolean): void
@@ -1774,6 +1787,7 @@ object scalacv.Releasable
   implements java.io.Serializable
   def handle<A>(scala.Function1<A, java.lang.Object>): scalacv.Releasable<A>
   def nativeHandle<A>(): scalacv.Releasable<A>
+  final def given_Releasable_Image(): scalacv.Releasable<scalacv.Image>
   final def given_Releasable_Mat(): scalacv.Releasable<org.opencv.core.Mat>
   final def given_Releasable_VideoCapture(): scalacv.Releasable<org.opencv.videoio.VideoCapture>
   final def given_Releasable_VideoWriter(): scalacv.Releasable<org.opencv.videoio.VideoWriter>

@@ -1,6 +1,5 @@
 package scalacv
 
-import java.nio.file.Files
 import java.util.concurrent.ConcurrentLinkedQueue
 
 import scala.jdk.CollectionConverters.*
@@ -42,26 +41,25 @@ class NativeScopeConcurrencyTest extends munit.FunSuite:
       case Nil => ()
 
   test("copies made on several threads inside Image.reading are all released when the block returns"):
-    val png = Files.createTempFile("scalacv-scope-concurrency-", ".png")
-    val kept = new ConcurrentLinkedQueue[Mat]
-    try
-      Image.blank(8, 8).write(png.toString).orFail
-      Image
-        .reading(png.toString): root =>
-          val roots = Vector.fill(Threads)(root.copy)
-          onThreads(Threads): i =>
-            for _ <- 0 until CopiesPerThread do kept.add(roots(i).copy.mat): Unit
-        .orFail
-      assertEquals(kept.size, Threads * CopiesPerThread)
-      val leaked = kept.asScala.count(!_.empty())
-      assertEquals(
-        leaked,
-        0,
-        s"$leaked of ${kept.size} copies made inside the scope are still allocated after it closed"
-      )
-    finally
-      kept.asScala.foreach(_.release()) // the probe's own cleanup, so a red run does not leak 20k Mats
-      Files.deleteIfExists(png): Unit
+    TempDirs.withTempFile("scalacv-scope-concurrency-", ".png"): png =>
+      val kept = new ConcurrentLinkedQueue[Mat]
+      try
+        Image.blank(8, 8).write(png.toString).orFail
+        Image
+          .reading(png.toString): root =>
+            val roots = Vector.fill(Threads)(root.copy)
+            onThreads(Threads): i =>
+              for _ <- 0 until CopiesPerThread do kept.add(roots(i).copy.mat): Unit
+          .orFail
+        assertEquals(kept.size, Threads * CopiesPerThread)
+        val leaked = kept.asScala.count(!_.empty())
+        assertEquals(
+          leaked,
+          0,
+          s"$leaked of ${kept.size} copies made inside the scope are still allocated after it closed"
+        )
+      finally
+        kept.asScala.foreach(_.release()) // the probe's own cleanup, so a red run does not leak 20k Mats
 
   test("an explicit Image.Scope reports zero active handles after concurrent own/forget"):
     Using.resource(new Image.Scope): scope =>

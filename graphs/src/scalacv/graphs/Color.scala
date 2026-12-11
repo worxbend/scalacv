@@ -63,7 +63,11 @@ final case class Color(red: Int, green: Int, blue: Int, alpha: Int = 255):
     */
   def darken(amount: Double): Color = blend(Color.Black, amount)
 
-  /** Rotates the hue by `degrees` around the colour wheel, keeping saturation, lightness and alpha. */
+  /** Rotates the hue by `degrees` around the colour wheel, keeping saturation, lightness and alpha.
+    *
+    * @throws IllegalArgumentException
+    *   if `degrees` is not finite.
+    */
   def spin(degrees: Double): Color =
     val (h, s, l) = hsl
     Color.hsl(h + degrees, s, l, alpha)
@@ -141,10 +145,25 @@ object Color:
   // Clamps before narrowing: a rounded Double can exceed Int range and wrap on `.toInt`.
   private[graphs] def clampChannel(v: Long): Int = math.max(0L, math.min(255L, v)).toInt
 
+  /** An opaque colour from its red, green and blue channels.
+    *
+    * @throws IllegalArgumentException
+    *   if a channel is outside `[0, 255]`.
+    */
   def rgb(red: Int, green: Int, blue: Int): Color = Color(red, green, blue)
+
+  /** A colour from its red, green, blue and alpha channels.
+    *
+    * @throws IllegalArgumentException
+    *   if a channel is outside `[0, 255]`.
+    */
   def rgba(red: Int, green: Int, blue: Int, alpha: Int): Color = Color(red, green, blue, alpha)
 
-  /** A shade of grey. */
+  /** A shade of grey.
+    *
+    * @throws IllegalArgumentException
+    *   if `value` is outside `[0, 255]`.
+    */
   def gray(value: Int): Color = Color(value, value, value)
 
   /** From hue (degrees), saturation and lightness (`[0, 1]`) — the natural space for generating palettes. The

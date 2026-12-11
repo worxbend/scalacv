@@ -1,6 +1,7 @@
 package scalacv.vision
 
 import java.io.{File, IOException}
+import java.nio.file.Path
 
 import org.bytedeco.javacpp.Loader
 import org.bytedeco.opencv.opencv_java
@@ -146,6 +147,9 @@ object Cascades:
           )
       )(CascadeClassifier(path))
       .map(Managed(_))
+
+  /** The `String` `loadFrom` for a `java.nio.file.Path`. The returned classifier is **caller-owned**. */
+  def loadFrom(path: Path): Either[CvError, Managed[CascadeClassifier]] = loadFrom(path.toString)
 
   private def unavailable(platform: String): String =
     if platform.startsWith("windows") then

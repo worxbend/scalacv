@@ -1,10 +1,13 @@
 package scalacv
 
 import java.nio.file.Files
+import java.util.concurrent.atomic.{AtomicBoolean, AtomicReference}
 
+import scala.collection.mutable.ArrayBuffer
+import scala.util.Using
 import scala.util.control.ControlThrowable
 
-import org.opencv.core.{CvException, CvType, Mat}
+import org.opencv.core.{CvException, CvType, Mat, MatOfInt}
 import org.opencv.objdetect.CascadeClassifier
 import org.opencv.videoio.VideoCapture
 
@@ -39,10 +42,8 @@ class CoreOwnershipRegressionTest extends munit.FunSuite:
       capture.release()
 
   private def camera(capture: VideoCapture): Camera =
-    val constructor = classOf[Camera].getDeclaredConstructor(classOf[Managed[?]], classOf[String])
-    constructor.setAccessible(true)
     val handle = Managed(capture)
-    Cleanup.releasingOnFailure(handle.release())(constructor.newInstance(handle, "injected"))
+    Cleanup.releasingOnFailure(handle.release())(new Camera(handle, "injected"))
 
   test("snapshot reports decoder failures through its Either boundary"):
     val source = camera(new FailingBatchCapture)
@@ -84,11 +85,11 @@ class CoreOwnershipRegressionTest extends munit.FunSuite:
           assert(interrupted, "cancellation must propagate instead of trying the file mirror")
           assert(Thread.currentThread().isInterrupted)
           assert(!Files.exists(dir.resolve("model.bin")))
-          scala.util.Using.resource(Files.list(dir))(paths => assertEquals(paths.count(), 0L))
+          Using.resource(Files.list(dir))(paths => assertEquals(paths.count(), 0L))
         finally Thread.interrupted(): Unit
 
   test("scope follows copies, in-place moves, identities and managed pipelines"):
-    scala.util.Using.resource(new Image.Scope): scope =>
+    Using.resource(new Image.Scope): scope =>
       val root = scope.own(Image.blank(8, 8))
       val branch = root.copy.gray
       val painted = root.blur(0).drawRect(Rect(0, 0, 2, 2))
@@ -125,38 +126,30 @@ class CoreOwnershipRegressionTest extends munit.FunSuite:
     finally escaped.close()
 
   test("moves preserve a custom release strategy exactly once"):
-    var releases = 0
+    val releases = CountingRelease[Mat](_.release())
     val raw = Mat(2, 2, CvType.CV_8UC3)
-    val managed = Managed(raw)(using
-      mat =>
-        releases += 1; mat.release()
-    )
-    scala.util.Using.resource(new Image.Scope): scope =>
+    val managed = Managed(raw)(using releases)
+    Using.resource(new Image.Scope): scope =>
       val image = scope.own(Image.wrap(managed))
       val moved = image.blur(0).drawRect(Rect(0, 0, 1, 1)).managed
-      assertEquals(releases, 0)
+      assertEquals(releases.count, 0)
       scope.close()
-      assertEquals(releases, 1)
+      assertEquals(releases.count, 1)
       assertEquals(raw.dataAddr(), 0L)
       moved.release()
-      assertEquals(releases, 1)
+      assertEquals(releases.count, 1)
 
   test("a failing paint preserves its primary failure and the custom releaser"):
     val primary = IllegalArgumentException("drawing")
     val cleanup = RuntimeException("cleanup")
-    var releases = 0
-    val image = Image.wrap(
-      Managed(Mat(2, 2, CvType.CV_8UC3))(using
-        mat =>
-          releases += 1
-          mat.release()
-          throw cleanup
-      )
-    )
+    val releases = CountingRelease[Mat]: mat =>
+      mat.release()
+      throw cleanup
+    val image = Image.wrap(Managed(Mat(2, 2, CvType.CV_8UC3))(using releases))
     val observed = intercept[IllegalArgumentException](image.paint(_ => throw primary))
     assert(observed eq primary)
     assertEquals(observed.getSuppressed.toSeq, Seq(cleanup))
-    assertEquals(releases, 1)
+    assertEquals(releases.count, 1)
 
   test("a failed input cleanup rolls back a successfully allocated pipe output"):
     val cleanup = RuntimeException("cleanup")
@@ -178,7 +171,7 @@ class CoreOwnershipRegressionTest extends munit.FunSuite:
     val cleanup = RuntimeException("cleanup")
     var released = 0
     val observed = intercept[IllegalArgumentException]:
-      scala.util.Using.resource(new Image.Scope): scope =>
+      Using.resource(new Image.Scope): scope =>
         scope.own(
           Image.wrap(
             Managed(Mat())(using
@@ -250,9 +243,9 @@ class CoreOwnershipRegressionTest extends munit.FunSuite:
     val primary = IllegalArgumentException("body")
     val fatal = LinkageError("cleanup")
     val handle = Managed("value")(using _ => throw fatal)
-    var observed: Throwable | Null = null
-    try handle.use(_ => throw primary)
-    catch case error: Throwable => observed = error
+    val observed =
+      try handle.use(_ => throw primary)
+      catch case error: Throwable => error
     assert(observed eq fatal)
     assertEquals(fatal.getSuppressed.toSeq, Seq(primary))
     assert(handle.isReleased)
@@ -269,7 +262,7 @@ class CoreOwnershipRegressionTest extends munit.FunSuite:
 
   test("produce releases the destination when fill throws and keeps that failure"):
     val primary = IllegalArgumentException("fill")
-    val held = new java.util.concurrent.atomic.AtomicReference[Mat]
+    val held = new AtomicReference[Mat]
     val observed = intercept[IllegalArgumentException]:
       Mats.produce("ownership"): mat =>
         held.set(mat)
@@ -281,7 +274,7 @@ class CoreOwnershipRegressionTest extends munit.FunSuite:
 
   test("fillNative releases the allocated Mat when the copy throws and keeps that failure"):
     val primary = IllegalArgumentException("copy")
-    val target = org.opencv.core.MatOfInt()
+    val target = MatOfInt()
     val observed = intercept[IllegalArgumentException]:
       Mats.fillNative(target): m =>
         m.fromArray(1, 2, 3)
@@ -290,7 +283,7 @@ class CoreOwnershipRegressionTest extends munit.FunSuite:
     assertEquals(target.dataAddr(), 0L)
 
   test("fillNative hands back the same Mat, filled, on success"):
-    val target = org.opencv.core.MatOfInt()
+    val target = MatOfInt()
     val filled = Mats.fillNative(target)(_.fromArray(4, 5))
     try
       assert(filled eq target)
@@ -360,7 +353,7 @@ class CoreOwnershipRegressionTest extends munit.FunSuite:
     assertEquals(body.getSuppressed.toSeq, Seq(cleanup))
 
   test("releaseEach releases every item even when one throws, and returns the ranked failure"):
-    val released = scala.collection.mutable.ArrayBuffer.empty[Int]
+    val released = ArrayBuffer.empty[Int]
     val ordinary = IllegalStateException("release 1")
     val linkage = LinkageError("release 3")
     val winner = Cleanup.releaseEach(Seq(0, 1, 2, 3, 4)): i =>
@@ -442,14 +435,14 @@ class CoreOwnershipRegressionTest extends munit.FunSuite:
     assertEquals(body.getSuppressed.toSeq, Seq(cleanup))
 
   test("releasingEachAfter releases every item after a successful body"):
-    val released = scala.collection.mutable.ArrayBuffer.empty[Int]
+    val released = ArrayBuffer.empty[Int]
     assertEquals(Cleanup.releasingEachAfter(Seq(1, 2, 3))(released += _)("done"), "done")
     assertEquals(released.toSeq, Seq(1, 2, 3))
 
   test("releasingEachAfter releases every item on a body failure, suppressing a release failure on it"):
     val body = IllegalArgumentException("body")
     val cleanup = IllegalStateException("release 2")
-    val released = scala.collection.mutable.ArrayBuffer.empty[Int]
+    val released = ArrayBuffer.empty[Int]
     val observed = intercept[IllegalArgumentException]:
       Cleanup.releasingEachAfter(Seq(1, 2, 3)) { i =>
         released += i
@@ -461,7 +454,7 @@ class CoreOwnershipRegressionTest extends munit.FunSuite:
 
   test("releasingEachAfter propagates a release failure after a successful body"):
     val cleanup = IllegalStateException("release")
-    val released = scala.collection.mutable.ArrayBuffer.empty[Int]
+    val released = ArrayBuffer.empty[Int]
     val observed = intercept[IllegalStateException]:
       Cleanup.releasingEachAfter(Seq(1, 2)) { i =>
         released += i
@@ -473,7 +466,7 @@ class CoreOwnershipRegressionTest extends munit.FunSuite:
   test("rethrowAfterRelease keeps the fill failure when release throws"):
     val primary = IllegalArgumentException("fill")
     val cleanup = RuntimeException("release")
-    val released = new java.util.concurrent.atomic.AtomicBoolean
+    val released = new AtomicBoolean
     val observed = intercept[IllegalArgumentException]:
       rethrow(primary):
         released.set(true)
@@ -514,20 +507,18 @@ class CoreOwnershipRegressionTest extends munit.FunSuite:
     assertEquals(observed.getSuppressed.toSeq, Seq(cleanup))
 
   test("reading owns a transformed successor when the callback returns plain data"):
-    val png = Files.createTempFile("scalacv-scope-", ".png")
-    var successor: Option[Image] = None
-    try
-      assertEquals(Image.blank(8, 8).write(png.toString), Right(()))
-      val result = Image.reading(png.toString): image =>
-        val next = image.gray
-        successor = Some(next)
-        next.width
-      assertEquals(result, Right(8))
-      val retained = successor.get
-      intercept[IllegalStateException](retained.width)
-    finally
-      successor.foreach(_.close())
-      Files.deleteIfExists(png): Unit
+    TempDirs.withTempFile("scalacv-scope-", ".png"): png =>
+      var successor: Option[Image] = None
+      try
+        assertEquals(Image.blank(8, 8).write(png.toString), Right(()))
+        val result = Image.reading(png.toString): image =>
+          val next = image.gray
+          successor = Some(next)
+          next.width
+        assertEquals(result, Right(8))
+        val retained = successor.get
+        intercept[IllegalStateException](retained.width)
+      finally successor.foreach(_.close())
 
   private def prefer(primary: Throwable, secondary: Throwable): Throwable =
     Cleanup.preferFailure(primary, secondary)

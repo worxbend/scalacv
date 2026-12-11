@@ -49,21 +49,24 @@ object Features:
     */
   def detect(image: Image, maxFeatures: Int = 500): Descriptors =
     require(maxFeatures > 0, s"maxFeatures must be positive, got $maxFeatures")
-    Mats
-      .grayscale(image.mat)
-      .use: gray =>
-        val created = internal.NativeFactory
-          .create("ORB.create", "OpenCV returned no ORB detector")(ORB.create(maxFeatures))
-          .getOrThrow
-        Managed(created).use: orb =>
-          Managed.use(MatOfKeyPoint()): keypoints =>
-            val descriptors = Mat() // transferred to the returned Descriptors, so not released here
-            // Until that transfer nobody else owns it, so a failure frees it here.
-            Cleanup.releasingOnFailure(descriptors.release()):
-              Managed.use(Mat()): noMask =>
-                Cv.orThrow("ORB.detectAndCompute")(orb.detectAndCompute(gray, noMask, keypoints, descriptors))
-              val points = keypoints.toArray.map(kp => Point.from(kp.pt)).toSeq
-              new Descriptors(points, Managed(descriptors))
+    Producing[Descriptors]: keep =>
+      Mats
+        .grayscale(image.mat)
+        .use: gray =>
+          val created = internal.NativeFactory
+            .create("ORB.create", "OpenCV returned no ORB detector")(ORB.create(maxFeatures))
+            .getOrThrow
+          Managed(created).use: orb =>
+            Managed.use(MatOfKeyPoint()): keypoints =>
+              val descriptors = Mat() // transferred to the returned Descriptors, so not released here
+              // Until that transfer nobody else owns it, so a failure frees it here.
+              Cleanup.releasingOnFailure(descriptors.release()):
+                Managed.use(Mat()): noMask =>
+                  Cv.orThrow("ORB.detectAndCompute")(
+                    orb.detectAndCompute(gray, noMask, keypoints, descriptors)
+                  )
+                val points = keypoints.toArray.map(kp => Point.from(kp.pt)).toSeq
+                keep(new Descriptors(points, Managed(descriptors)))
 
   /** Matches two descriptor sets with a brute-force Hamming matcher and cross-check (each match is mutually
     * best), keeps those within `maxDistance`, and returns them best (smallest distance) first.

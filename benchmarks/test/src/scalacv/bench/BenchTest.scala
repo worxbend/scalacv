@@ -27,6 +27,21 @@ class BenchTest extends munit.FunSuite:
   test("cvPercent is 0 when the mean is 0"):
     assertEqualsDouble(Bench.Result("flat", meanNs = 0.0, stdDevNs = 5.0, n = 10).cvPercent, 0.0, Tolerance)
 
+  test("reductionPercentFrom is positive when faster and negative when slower"):
+    val baseline = Bench.Result("baseline", meanNs = 200.0, stdDevNs = 0.0, n = 10)
+    assertEqualsDouble(Bench.Result("fast", 150.0, 0.0, 10).reductionPercentFrom(baseline), 25.0, Tolerance)
+    assertEqualsDouble(Bench.Result("slow", 300.0, 0.0, 10).reductionPercentFrom(baseline), -50.0, Tolerance)
+
+  test("distinguishableFrom is true only when the 95% intervals do not overlap, in either direction"):
+    // stdDevNs = 10 / 1.96 with n = 1 makes each half-width exactly 10 ns.
+    def result(meanNs: Double) = Bench.Result(s"mean=$meanNs", meanNs, stdDevNs = 10.0 / 1.96, n = 1)
+    val base = result(100.0)
+    assert(result(121.0).distinguishableFrom(base), "faster by more than both half-widths")
+    assert(result(79.0).distinguishableFrom(base), "slower by more than both half-widths")
+    assert(!result(120.0).distinguishableFrom(base), "touching intervals overlap")
+    assert(!result(105.0).distinguishableFrom(base), "overlapping intervals")
+    assert(result(121.0).distinguishableFrom(base) == base.distinguishableFrom(result(121.0)), "symmetric")
+
   test("iterationsFor picks the tier at each width boundary"):
     def tier(width: Int) = Bench.iterationsFor(width, uhd = 1, fhd = 2, vga = 3)
     assertEquals(Seq(1919, 1920, 3839, 3840).map(tier), Seq(3, 2, 2, 1))

@@ -30,8 +30,12 @@ object FeaturesCountBench:
     )
     Image.blank(960, 720, Scalar(20, 20, 20)).drawRects(blocks, Scalar.White, Thickness.Filled)
 
-  private def hash(counts: Seq[Int]): Long =
-    counts.foldLeft(0xcbf29ce484222325L)((h, count) => (h ^ count.toLong) * 0x100000001b3L)
+  /** FNV-1a 64-bit offset basis and prime. */
+  private val FnvOffsetBasis = 0xcbf29ce484222325L
+  private val FnvPrime = 0x100000001b3L
+
+  private def fnv1a(counts: Seq[Int]): Long =
+    counts.foldLeft(FnvOffsetBasis)((h, count) => (h ^ count.toLong) * FnvPrime)
 
   /** An ORB feature budget and the timed iterations it gets. */
   private final case class Budget(features: Int, iterations: Int)
@@ -60,7 +64,7 @@ object FeaturesCountBench:
     )
     println(s"budget=$budget descriptors=${a.size}/${b.size} thresholds=${Thresholds.mkString(",")}")
     println(s"counts=${counted.mkString(",")} equivalence=true")
-    println(f"baseline-hash=0x${hash(baseline)}%016x count-hash=0x${hash(counted)}%016x")
+    println(f"baseline-hash=0x${fnv1a(baseline)}%016x count-hash=0x${fnv1a(counted)}%016x")
 
   private def elapsed(body: => Int): Long =
     val start = System.nanoTime()
@@ -109,11 +113,12 @@ object FeaturesCountBench:
           val before = bean.getCurrentThreadAllocatedBytes()
           Bench.blackhole(body)
           bean.getCurrentThreadAllocatedBytes() - before
-        var sortedBytes = 0L
-        var countBytes = 0L
-        for _ <- 0 until AllocationSamples do
-          sortedBytes += allocated(Features.matches(a, b).size)
-          countBytes += allocated(Features.countMatches(a, b))
+        // Interleaved, sorted then count, so both paths see the same JIT and GC state on every sample.
+        val (sortedBytes, countBytes) = (0 until AllocationSamples).foldLeft((0L, 0L)) {
+          case ((sortedSum, countSum), _) =>
+            val sorted = allocated(Features.matches(a, b).size)
+            (sortedSum + sorted, countSum + allocated(Features.countMatches(a, b)))
+        }
         val sortedPerCall = sortedBytes / AllocationSamples
         val countPerCall = countBytes / AllocationSamples
         println(s"JVM allocated bytes/call: matches.size=$sortedPerCall countMatches=$countPerCall")

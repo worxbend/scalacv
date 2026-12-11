@@ -774,7 +774,7 @@ final class scalacv.vision.Track
 final class scalacv.vision.Tracker
   extends java.lang.Object
   implements java.lang.AutoCloseable
-  def <init>(scalacv.Managed<org.opencv.video.Tracker>): void
+  def <init>(scalacv.Managed<org.opencv.video.Tracker>, scalacv.vision.TrackerKind): void
   def close(): void
   def init(scalacv.Image, scalacv.Rect): void
   def update(scalacv.Image): scala.Option<scalacv.Rect>
@@ -927,6 +927,7 @@ object scalacv.vision.Cascades
   implements java.io.Serializable
   def load(scalacv.vision.CascadeName): scala.util.Either<scalacv.CvError, scalacv.Managed<org.opencv.objdetect.CascadeClassifier>>
   def loadFrom(java.lang.String): scala.util.Either<scalacv.CvError, scalacv.Managed<org.opencv.objdetect.CascadeClassifier>>
+  def loadFrom(java.nio.file.Path): scala.util.Either<scalacv.CvError, scalacv.Managed<org.opencv.objdetect.CascadeClassifier>>
   def resolve(scalacv.vision.CascadeName): scala.util.Either<scalacv.CvError, java.io.File>
   final def given_Releasable_CascadeClassifier(): scalacv.Releasable<org.opencv.objdetect.CascadeClassifier>
 object scalacv.vision.Cascades.package

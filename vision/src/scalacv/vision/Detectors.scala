@@ -131,12 +131,7 @@ object Aruco:
     */
   def detect(mat: Mat, dictionary: ArucoDictionary = ArucoDictionary.Dict4x4_50): Seq[ArucoMarker] =
     require(!mat.empty(), "Aruco.detect needs a non-empty image")
-    val predefined = internal.NativeFactory
-      .create("getPredefinedDictionary", s"OpenCV returned no $dictionary dictionary")(
-        Objdetect.getPredefinedDictionary(dictionary.cvValue)
-      )
-      .getOrThrow
-    Managed(predefined).use: dict =>
+    Managed(predefined(dictionary)).use: dict =>
       val created = internal.NativeFactory
         .create("ArucoDetector", "OpenCV returned no ArUco detector")(ArucoDetector(dict))
         .getOrThrow
@@ -164,16 +159,27 @@ object Aruco:
     * @throws IllegalArgumentException
     *   if `id` is negative or `sizePixels` is not positive.
     * @throws CvError.NativeCall
-    *   if `id` is beyond the dictionary's size, or `sizePixels` is too small for the marker's bit grid.
+    *   if OpenCV cannot create the dictionary, `id` is beyond the dictionary's size, or `sizePixels` is too
+    *   small for the marker's bit grid.
     */
   def generateMarker(dictionary: ArucoDictionary, id: Int, sizePixels: Int): Managed[Mat] =
     require(id >= 0, s"an ArUco marker id cannot be negative: $id")
     require(sizePixels > 0, s"an ArUco marker must have a positive size: $sizePixels")
     // Mats.produce is the one place a destination Mat is allocated and released-on-throw; the dictionary's
     // scope can close before the Mat escapes because the result does not alias it.
-    Managed(Objdetect.getPredefinedDictionary(dictionary.cvValue)).replacing: dict =>
+    Managed(predefined(dictionary)).replacing: dict =>
       Mats.produce("Objdetect.generateImageMarker"): out =>
         Objdetect.generateImageMarker(dict, id, sizePixels, out)
+
+  /** The predefined `dictionary`, freshly built and caller-owned; a null or failed native construction is a
+    * [[CvError.NativeCall]].
+    */
+  private def predefined(dictionary: ArucoDictionary): Dictionary =
+    internal.NativeFactory
+      .create("getPredefinedDictionary", s"OpenCV returned no $dictionary dictionary")(
+        Objdetect.getPredefinedDictionary(dictionary.cvValue)
+      )
+      .getOrThrow
 
 /** Reads OpenCV's corner Mats into plain points.
   *

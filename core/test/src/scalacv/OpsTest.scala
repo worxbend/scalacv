@@ -1,5 +1,6 @@
 package scalacv
 
+import scala.collection.mutable.ArrayBuffer
 import scala.util.Using
 
 import org.opencv.core as cv
@@ -425,7 +426,7 @@ class OpsTest extends munit.FunSuite:
 
   test("chain releases every intermediate but never the source"):
     withImages: (colour, _) =>
-      val seen = scala.collection.mutable.ArrayBuffer.empty[Mat]
+      val seen = ArrayBuffer.empty[Mat]
       def spy(m: Managed[Mat]): Managed[Mat] =
         seen += m.get
         m
@@ -446,17 +447,18 @@ class OpsTest extends munit.FunSuite:
 
   test("chain releases what it holds when a stage throws"):
     withImages: (colour, _) =>
-      var intermediate: Mat | Null = null
+      var intermediate: Option[Mat] = None
       def capture(m: Mat): Managed[Mat] =
         val g = m.cvtColor(ColorConversion.BgrToGray)
-        intermediate = g.get
+        intermediate = Some(g.get)
         g
 
       val boom = RuntimeException("boom")
       val thrown = intercept[RuntimeException](Mats.chain(colour)(capture, _ => throw boom))
       assert(thrown eq boom, s"chain must rethrow the stage's own exception, got $thrown")
       assertEquals(thrown.getSuppressed.toList, Nil, "releasing the intermediate must not fail")
-      assertEquals(intermediate.nn.dataAddr(), 0L, "a throwing stage must not strand the previous output")
+      val previous = intermediate.getOrElse(fail("the first stage never ran"))
+      assertEquals(previous.dataAddr(), 0L, "a throwing stage must not strand the previous output")
       assertNotEquals(colour.dataAddr(), 0L)
 
   test("chain with no stages is a programmer error, not a silently borrowed Mat"):

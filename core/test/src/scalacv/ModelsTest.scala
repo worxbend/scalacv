@@ -28,11 +28,10 @@ class ModelsTest extends munit.FunSuite:
     */
   private def withModelSource[A](content: String = "a pretend model")(body: (Path, String, Path) => A): A =
     val bytes = content.getBytes
-    val src = Files.createTempFile("scalacv-model-src", ".bin")
-    Files.write(src, bytes)
     val sha = MessageDigest.getInstance("SHA-256").digest(bytes).map(b => f"$b%02x").mkString
-    try TempDirs.withTempDirectory("scalacv-models")(into => body(src, sha, into))
-    finally Files.deleteIfExists(src): Unit
+    TempDirs.withTempFile("scalacv-model-src", ".bin"): src =>
+      Files.write(src, bytes)
+      TempDirs.withTempDirectory("scalacv-models")(into => body(src, sha, into))
 
   test("Models.fetch downloads from a file:// URL, verifies the checksum, and is idempotent"):
     withModelSource() { (src, sha, into) =>

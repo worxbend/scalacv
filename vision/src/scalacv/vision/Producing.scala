@@ -9,13 +9,4 @@ import scalacv.Cleanup
 private[vision] object Producing:
 
   def apply[A <: AutoCloseable](body: (A => A) => A): A =
-    var produced: Option[A] = None
-    try
-      body: result =>
-        produced = Some(result)
-        result
-    catch
-      case error: Throwable =>
-        produced match
-          case Some(result) => Cleanup.rethrowAfterRelease(error)(result.close())
-          case None => throw error
+    Cleanup.producing[A, A](_.close())(body)

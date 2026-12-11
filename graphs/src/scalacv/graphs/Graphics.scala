@@ -25,17 +25,27 @@ object OpenCvRenderer:
     * @throws IllegalArgumentException
     *   if a transform maps a coordinate, radius or text scale to a non-finite value, a text scale is
     *   negative, or the geometry exceeds the raster range or floating-point resolution.
+    * @throws CvError.NativeCall
+    *   if a native draw fails.
     */
   def renderOn(picture: Picture, image: Image): Image = image.paint(mat => Graphics.renderTo(picture, mat))
 
-  /** Renders onto a fresh BGR canvas owned by the caller. */
+  /** Renders onto a fresh BGR canvas owned by the caller.
+    *
+    * @throws IllegalArgumentException
+    *   if width or height is not positive, or as [[renderOn]] does.
+    */
   def render(picture: Picture, width: Int, height: Int, background: Color = Color.Black): Image =
     renderOn(picture, Image.blank(width, height, background.toBgrScalar))
 
 /** Native raster operations and ROI blending, isolated from scene data and geometric layout. */
 private[graphs] object Graphics:
 
-  def renderTo(picture: Picture, mat: Mat): Unit = new OpenCvDrawing(mat).render(picture)
+  /** Draws `picture` onto `mat`. Native failures become [[CvError.NativeCall]]; geometry `require` failures
+    * stay `IllegalArgumentException`.
+    */
+  def renderTo(picture: Picture, mat: Mat): Unit =
+    Cv.orThrow("draw picture")(new OpenCvDrawing(mat).render(picture))
 
   private final class OpenCvDrawing(mat: Mat) extends Renderer:
     def textMeasurer: TextMeasurer = TextMeasurer.openCv
@@ -311,5 +321,7 @@ extension (img: Image)
     * @throws IllegalArgumentException
     *   if a transform maps a coordinate, radius or text scale to a non-finite value, a text scale is
     *   negative, or the geometry exceeds the raster range or floating-point resolution.
+    * @throws CvError.NativeCall
+    *   if a native draw fails.
     */
   def draw(picture: Picture): Image = OpenCvRenderer.renderOn(picture, img)

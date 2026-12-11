@@ -127,22 +127,19 @@ class GraphicsDeepTest extends munit.FunSuite:
     finally hist.close()
 
   test("Animation.gif writes a multi-frame animated GIF"):
-    val out = Files.createTempFile("scalacv-anim-", ".gif")
-    try
+    TempDirs.withTempFile("scalacv-anim-", ".gif"): out =>
       val written = Animation.gif(out.toString, frames = 6, width = 60, height = 40, fps = 10) { i =>
         Picture.circle(Point(10 + i * 8, 20), 6).fillColor(Color.wheel(6)(i)).noStroke
       }
       assertEquals(written, Right(6L))
       assert(Files.size(out) > 0, "the GIF file should have content")
-    finally Files.deleteIfExists(out)
 
   test("Animation.gif propagates a later frame's exception and a following gif still succeeds"):
     // The frame lambda throws at index 3, after frames 0-2 have been rendered (each owns a Mat). The
     // fix renders inside gif's try, so its finally closes those three; the eager tabulate it replaced
     // ran before the try and leaked them. The throw must propagate (proving the finally path ran), and
     // a subsequent valid gif must still succeed — a regression that corrupted state would fail here.
-    val out = Files.createTempFile("scalacv-gif-throw-", ".gif")
-    try
+    TempDirs.withTempFile("scalacv-gif-throw-", ".gif"): out =>
       val boom = new RuntimeException("boom")
       val thrown = intercept[RuntimeException] {
         Animation.gif(out.toString, frames = 6, width = 40, height = 40) { i =>
@@ -157,7 +154,6 @@ class GraphicsDeepTest extends munit.FunSuite:
           Picture.circle(Point(10 + i * 5, 20), 4).fillColor(Color.White).noStroke
         )
       assertEquals(written, Right(4L))
-    finally Files.deleteIfExists(out): Unit
 
   test("Animation.frames propagates the frame's own exception unchanged, with nothing suppressed"):
     val boom = new RuntimeException("boom")

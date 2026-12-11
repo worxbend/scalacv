@@ -120,18 +120,11 @@ class UndistorterTest extends FunSuite:
         intercept[IllegalArgumentException](prepared(empty).close())
 
   // Observe real native buffers without widening the public API with mutable map accessors.
-  private def mapsOf(prepared: Undistorter): Seq[Mat] =
-    val fields = classOf[Undistorter].getDeclaredFields.filter(_.getType == classOf[Managed[?]])
-    assertEquals(fields.length, 2)
-    fields.toSeq.map: field =>
-      field.setAccessible(true)
-      field.get(prepared).asInstanceOf[Managed[Mat]].get
-
   test("close releases both real map buffers and preserves already-returned images"):
     Managed.use(fixture(161, 119)): src =>
       val prepared = Undistorter.prepare(Intrinsics(140, 145, 71.2, 61.3), Size(161, 119))
       try
-        val maps = mapsOf(prepared)
+        val maps = prepared.nativeMaps
         assert(maps.forall(!_.empty()))
         prepared(src).use: result =>
           val expected = PixelHash.of(result)
@@ -146,7 +139,7 @@ class UndistorterTest extends FunSuite:
   test("scope-body failure still releases the native map buffers"):
     val prepared = Undistorter.prepare(Intrinsics(140, 145, 71.2, 61.3), Size(161, 119))
     try
-      val maps = mapsOf(prepared)
+      val maps = prepared.nativeMaps
       val failure = new RuntimeException("consumer failed")
       val thrown = intercept[RuntimeException]:
         Using.resource(prepared)(_ => throw failure)

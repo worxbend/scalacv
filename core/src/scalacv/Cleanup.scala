@@ -36,6 +36,23 @@ private[scalacv] object Cleanup:
     if outcome.isLeft then release
     outcome
 
+  /** Runs `body`, handing it a `keep` callback for the owned value it produces. When `body` throws after a
+    * value was kept — the cleanup that follows producing it failed — that value is released too, ranked by
+    * [[rethrowAfterRelease]], instead of being stranded. Nothing kept: the failure propagates as it is. The
+    * result type is free, so a body may wrap the kept value (in an `Either`, say) before returning it.
+    */
+  def producing[A, B](release: A => Unit)(body: (A => A) => B): B =
+    var kept: Option[A] = None
+    try
+      body: produced =>
+        kept = Some(produced)
+        produced
+    catch
+      case error: Throwable =>
+        kept match
+          case Some(produced) => rethrowAfterRelease(error)(release(produced))
+          case None => throw error
+
   /** Runs `release`, then throws `primary` — or, when the release throws as well, whichever of the two
     * [[preferFailure]] ranks higher, with the other suppressed on it.
     */

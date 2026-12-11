@@ -16,6 +16,11 @@ import scalacv.*
   */
 object ConfigProbeBench:
 
+  private val ProbeWidth = 1280
+  private val ProbeHeight = 720
+  private val BilateralDiameter = 9
+  private val BilateralSigma = 75.0
+
   def main(args: Array[String]): Unit =
     OpenCv.load()
 
@@ -31,11 +36,15 @@ object ConfigProbeBench:
     // Bilateral filter is compute-heavy and internally parallel — a good probe for thread scaling.
     // Restored, as the other thread-pinning benches do: a throwing measurement must not leave the process on
     // the last probed thread count.
-    Managed.use(BenchImages.scene(1280, 720)): src =>
+    Managed.use(BenchImages.scene(ProbeWidth, ProbeHeight)): src =>
       Bench.restoringNativeThreads:
         val threadCounts = Seq(1, 2, 4, Core.getNumberOfCPUs)
         val results = threadCounts.distinct.map: t =>
           Core.setNumThreads(t)
-          Bench.measure(s"bilateralFilter 1280x720 threads=$t", warmup = 30, iterations = 120):
-            src.bilateralFilter(9, 75, 75).release()
+          Bench.measure(
+            s"bilateralFilter ${ProbeWidth}x$ProbeHeight threads=$t",
+            warmup = 30,
+            iterations = 120
+          ):
+            src.bilateralFilter(BilateralDiameter, BilateralSigma, BilateralSigma).release()
         Bench.report("thread scaling (bilateralFilter)", results)

@@ -28,7 +28,6 @@ import scalacv.vision.*
 
   // The model specs live next to their detectors; Models.fetch downloads any of them.
   for spec <- Seq(FaceDetect.modelSpec, FaceRecognizer.modelSpec) do
-    println(s"${spec.fileName}: ${spec.urls.size} mirror(s), checksum ${
-        if spec.sha256.isDefined then "pinned" else "none"
-      }")
+    val checksum = if spec.sha256.isDefined then "pinned" else "none"
+    println(s"${spec.fileName}: ${spec.urls.size} mirror(s), checksum $checksum")
   println("OK")

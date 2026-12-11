@@ -145,12 +145,11 @@ class ImageOwnershipTest extends SuiteTempDirectories:
   test(
     "Image.reading turns a NativeCall thrown inside the body into a Left, lets programmer errors escape, closes even after the body consumed the image, and never runs the body for an unreadable path"
   ):
-    val png = Files.createTempFile("scalacv-image-own-", ".png")
-    try
+    TempDirs.withTempFile("scalacv-image-own-", ".png"): png =>
       // Three channels, so equalizeHist fails inside OpenCV rather than in a precondition.
-      assertEquals(Image.blank(32, 24, Scalar(30, 30, 30)).write(png.toString), Right(()))
+      assertEquals(Image.blank(32, 24, Scalar(30, 30, 30)).write(png), Right(()))
 
-      Image.reading(png.toString)(_.equalizeHist) match
+      Image.reading(png)(_.equalizeHist) match
         case Left(e: CvError.NativeCall) => assertEquals(e.operation, "equalizeHist")
         case other => fail(s"expected the body's NativeCall as a Left, got $other")
 
@@ -170,4 +169,3 @@ class ImageOwnershipTest extends SuiteTempDirectories:
         case Left(_: CvError.DecodeFailed) => ()
         case other => fail(s"expected DecodeFailed, got $other")
       assert(!ran, "the body must not run when there is no image to hand it")
-    finally Files.deleteIfExists(png)

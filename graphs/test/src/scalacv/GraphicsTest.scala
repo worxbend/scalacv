@@ -184,3 +184,11 @@ class GraphicsTest extends munit.FunSuite:
     // The other primitives validate their coordinates up front; text used to defer the failure to render.
     intercept[IllegalArgumentException](Picture.text("x", Point(Double.NaN, 10)))
     intercept[IllegalArgumentException](Picture.text("x", Point(10, Double.PositiveInfinity)))
+
+  test("a native draw failure surfaces as CvError.NativeCall, not a raw CvException"):
+    // OpenCV's drawing functions accept at most 4 channels, so a filled circle on 5 fails natively.
+    val fiveChannel = Image.wrap(Managed(org.opencv.core.Mat(8, 8, org.opencv.core.CvType.CV_8UC(5))))
+    val error = intercept[CvError.NativeCall]:
+      fiveChannel.draw(Picture.circle(Point(4, 4), 2).fillColor(Color.Red).noStroke)
+    assertEquals(error.operation, "draw picture")
+    intercept[IllegalStateException](fiveChannel.width) // consumed and released on failure

@@ -132,14 +132,15 @@ final case class Contour(points: Seq[Point]):
       withPoint2fMat: src =>
         Managed(MatOfPoint2f()).use: dst =>
           Cv.orThrow("approxPolyDP")(Imgproc.approxPolyDP(src, dst, epsilon, closed))
-          Contour(dst.toArray.toIndexedSeq.map(Point.from))
+          Contour(dst.toArray.iterator.map(Point.from).toVector)
 
   /** The points converted to OpenCV's own type, once. Shared by every metric so reading two or three off the
     * same contour does not re-materialise the conversion each time. Lazy, so a `Contour` a caller never
     * measures never pays for it. The native Mats below still cannot be shared — each owns a handle that must
-    * be released — but the point conversion feeding them can.
+    * be released — but the point conversion feeding them can. An `Array` because that is what `fromArray`
+    * spreads without copying; it never leaves this class and is never written after construction.
     */
-  private lazy val cvPoints: Seq[CvPoint] = points.map(_.toCv)
+  private lazy val cvPoints: Array[CvPoint] = points.iterator.map(_.toCv).toArray
 
   /** Materialises the points as a native integer `MatOfPoint` for the duration of `f`, then frees it. Only
     * for the one call whose Java binding accepts nothing else ([[convexHull]]): the copy truncates every
@@ -169,7 +170,7 @@ object Contour:
 
   /** Copies a native contour out. Does **not** free `m` — the caller owns it. */
   private[scalacv] def from(m: MatOfPoint): Contour =
-    Contour(m.toArray.toIndexedSeq.map(Point.from))
+    Contour(m.toArray.iterator.map(Point.from).toVector)
 
 extension (mat: Mat)
 

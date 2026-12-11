@@ -118,18 +118,18 @@ class OpenCvLoaderTest extends munit.FunSuite:
     assert(!OpenCv.bulkLoadIsSafe("macosx-x86_64"), "macosx-x86_64 must never bulk-load")
 
   test("keepForLinkRetry retries only an UnsatisfiedLinkError"):
-    assert(keepForLinkRetry(new UnsatisfiedLinkError("missing")))
+    assert(OpenCv.keepForLinkRetry(new UnsatisfiedLinkError("missing")))
     val link = new LinkageError("not a missing library")
     val linked =
       try
-        keepForLinkRetry(link)
+        OpenCv.keepForLinkRetry(link)
         fail("a LinkageError must not be swallowed as a link-order miss")
       catch case error: LinkageError => error
     assert(linked eq link)
     val runtime = new RuntimeException("boom")
     val escaped =
       try
-        keepForLinkRetry(runtime)
+        OpenCv.keepForLinkRetry(runtime)
         fail("a runtime failure must not be swallowed as a link-order miss")
       catch case error: RuntimeException => error
     assert(escaped eq runtime)
@@ -139,7 +139,7 @@ class OpenCvLoaderTest extends munit.FunSuite:
     try
       val observed =
         try
-          keepForLinkRetry(interrupted)
+          OpenCv.keepForLinkRetry(interrupted)
           fail("interruption must not be treated as a missing library")
         catch case error: InterruptedException => error
       assert(observed eq interrupted)
@@ -150,7 +150,7 @@ class OpenCvLoaderTest extends munit.FunSuite:
     val oom = new OutOfMemoryError("bulk")
     val observed =
       try
-        keepForLinkRetry(oom)
+        OpenCv.keepForLinkRetry(oom)
         fail("an Error must not be swallowed as a link-order miss")
       catch case error: OutOfMemoryError => error
     assert(observed eq oom)
@@ -247,14 +247,3 @@ class OpenCvLoaderTest extends munit.FunSuite:
 
   private final class CanonicalFailure(path: String, failure: java.io.IOException) extends File(path):
     override def getCanonicalPath: String = throw failure
-
-  private def keepForLinkRetry(thrown: Throwable): Boolean =
-    val method = OpenCv.getClass.getDeclaredMethod("keepForLinkRetry", classOf[Throwable])
-    method.setAccessible(true)
-    try
-      method.invoke(OpenCv, thrown) match
-        case flag: java.lang.Boolean => flag.booleanValue
-        case other => fail(s"keepForLinkRetry returned $other")
-    catch
-      case wrapped: java.lang.reflect.InvocationTargetException =>
-        throw Option(wrapped.getCause).getOrElse(wrapped)

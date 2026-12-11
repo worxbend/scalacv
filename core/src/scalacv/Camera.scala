@@ -33,7 +33,7 @@ import org.opencv.videoio.VideoCapture
   * The capture is **caller-owned**: [[close]] it, or acquire it through [[Camera.using]] /
   * [[Camera.usingFile]], which close for you. `Camera` is `AutoCloseable`.
   */
-final class Camera private (private val handle: Managed[VideoCapture], sourceLabel: String)
+final class Camera private[scalacv] (private val handle: Managed[VideoCapture], sourceLabel: String)
     extends AutoCloseable:
 
   // Instance members rather than companion ones: a companion `private val` read from this class compiles to

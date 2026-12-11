@@ -18,16 +18,20 @@ import scalacv.vision.*
 @main def motionDemo(): Unit =
   OpenCv.load()
 
-  // Ten JPEG frames: the square is still for five, then jumps.
+  val frameCount = 10
+  // The square sits still before this frame and jumps on it, so only the jump frame differs from its
+  // predecessor and should read as motion.
+  val jumpFrame = 5
+
   def jpegFrame(i: Int): Array[Byte] =
-    val x = if i < 5 then 20 else 90
+    val x = if i < jumpFrame then 20 else 90
     Image
       .blank(160, 120, Scalar(60, 60, 60))
       .drawRect(Rect(x, 40, 20, 20), Scalar.White, Thickness.Filled)
       .bytes(".jpg")
       .getOrThrow
 
-  val stream = (0 until 10).map(jpegFrame)
+  val stream = (0 until frameCount).map(jpegFrame)
 
   Using.resource(MotionDetector.frameDifference(minArea = 50)): detector =>
     for (jpeg, i) <- stream.zipWithIndex do

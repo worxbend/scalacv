@@ -17,6 +17,10 @@ class NativeFactoryTest extends munit.FunSuite:
         assertEquals(cause.getMessage, "no thing in this build")
       case other => fail(s"expected a NativeCall, got $other")
 
-  test("an OpenCV failure is a NativeCall"):
-    val result = internal.NativeFactory.create[Object]("op", "missing")(throw new Exception("native"))
-    assert(result.left.exists(_.isInstanceOf[CvError.NativeCall]), result.toString)
+  test("an OpenCV failure is a NativeCall naming the operation, with the failure as cause"):
+    val failure = new Exception("native")
+    internal.NativeFactory.create[Object]("op", "missing")(throw failure) match
+      case Left(CvError.NativeCall(operation, cause)) =>
+        assertEquals(operation, "op")
+        assert(cause eq failure, s"the cause should be the thrown failure, got $cause")
+      case other => fail(s"expected a NativeCall, got $other")

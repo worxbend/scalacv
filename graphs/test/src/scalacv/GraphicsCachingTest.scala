@@ -1,5 +1,7 @@
 package scalacv
 
+import java.util.concurrent.{Callable, CountDownLatch, Executors, TimeUnit}
+
 import scalacv.graphs.*
 
 class GraphicsCachingTest extends munit.FunSuite:
@@ -139,17 +141,17 @@ class GraphicsCachingTest extends munit.FunSuite:
   test("concurrent callers coalesce a key without racing the backend"):
     val backend = new CountingMeasurer
     val cache = new TextMetricCache(backend)
-    val executor = java.util.concurrent.Executors.newFixedThreadPool(8)
-    val start = new java.util.concurrent.CountDownLatch(1)
+    val executor = Executors.newFixedThreadPool(8)
+    val start = new CountDownLatch(1)
     try
       val tasks = (1 to 32).map { _ =>
-        executor.submit(new java.util.concurrent.Callable[TextMetrics]:
+        executor.submit(new Callable[TextMetrics]:
           def call(): TextMetrics =
-            assert(start.await(5, java.util.concurrent.TimeUnit.SECONDS))
+            assert(start.await(5, TimeUnit.SECONDS))
             cache.measure("same", Font.Simplex, 1))
       }
       start.countDown()
-      tasks.foreach(t => assertEquals(t.get(10, java.util.concurrent.TimeUnit.SECONDS).size.width, 40.0))
+      tasks.foreach(t => assertEquals(t.get(10, TimeUnit.SECONDS).size.width, 40.0))
       assertEquals(backend.calls, 1)
       assertEquals(cache.entryCount, 1)
       assertEquals(cache.retainedChars, 4L)

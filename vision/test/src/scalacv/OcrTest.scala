@@ -57,6 +57,19 @@ class OcrTest extends munit.FunSuite:
     try assertEquals(prepared.channels, 1)
     finally prepared.close()
 
+  test("forOcr rejects a bad denoise or blockSize before spending the image"):
+    val img = document()
+    try
+      intercept[IllegalArgumentException](img.forOcr(denoise = Int.MaxValue)): Unit
+      intercept[IllegalArgumentException](img.forOcr(blockSize = 4)): Unit
+      assertEquals(img.channels, 3) // never spent — still alive and readable
+    finally img.close()
+
+  test("forOcr with a negative denoise skips the blur"):
+    val prepared = document().forOcr(denoise = -1)
+    try assertEquals(prepared.channels, 1)
+    finally prepared.close()
+
   test("Ocr.read preprocesses, delegates to the engine, and leaves the source usable"):
     val engine = new OcrEngine:
       def recognize(image: Image): OcrResult =

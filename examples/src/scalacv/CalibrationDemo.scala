@@ -17,6 +17,21 @@ import scalacv.vision.*
   * real capture gives — and [[Calibration.fromChessboard]] recovers that camera back. The recovered
   * [[Intrinsics]] are exactly what [[Ar]], [[HeadPose]] and [[Localizer]] take, and what [[Image.undistort]]
   * uses.
+  *
+  * Reading a real capture from disk instead — the scope owns every view it reads, and the first unreadable
+  * file, a failed calibration or a failed write all come back as the `Left`:
+  * {{{
+  * Managed.scope { own =>
+  *   val reads = (1 to 15).map(i => Image.read(s"calib/$i.jpg").map(own(_)))
+  *   reads
+  *     .collectFirst { case Left(err) => err }
+  *     .toLeft(reads.collect { case Right(view) => view })
+  *     .flatMap(views => Calibration.fromChessboard(views, board))
+  *     .flatMap(calib => Image.reading("wide.jpg")(_.undistort(calib).write("straight.jpg")).flatten)
+  * } match
+  *   case Right(()) => println("wrote straight.jpg")
+  *   case Left(err) => println(s"calibration failed: ${err.getMessage}")
+  * }}}
   */
 @main def calibrationDemo(): Unit =
   import CalibrationScene.*
@@ -25,7 +40,6 @@ import scalacv.vision.*
   // One scope owns the helper matrices and every view the moment each exists, so a throwing projection or
   // calibration frees all of them, not only on the happy path.
   Managed.scope: own =>
-    given Releasable[Image] = _.close()
     val k = own(Mat(3, 3, CvType.CV_64F, cv.Scalar(0)))
     val aFlat = own(Mat(3, 3, CvType.CV_64F, cv.Scalar(0)))
     val aInv = own(Mat())
@@ -41,11 +55,6 @@ import scalacv.vision.*
       tilts.map((rx, ry) => own(warpView(flat, k, aInv, rx, ry)))
     report(Calibration.fromChessboard(views, board, minViews = 4), views)
 
-  // Reading a real capture from disk instead:
-  //   val frames = (1 to 15).flatMap(i => Image.read(s"calib/$i.jpg").toOption)
-  //   Calibration.fromChessboard(frames, board).foreach { calib =>
-  //     Image.reading("wide.jpg")(_.undistort(calib).write("straight.jpg"))
-  //   }
   println("OK")
 
 /** The synthetic scene behind [[calibrationDemo]]: the board, the known camera and the views it produces. */

@@ -18,10 +18,10 @@ import scalacv.vision.*
 /** The heritage webcam face-detector, on JavaFX.
   *
   * This is the one place a GUI toolkit is allowed: `examples-gui` is never built in CI and never published,
-  * because OpenJFX resolves per-host. Each frame clone lives in a `Managed.use` block, so it is freed even
-  * when detection throws. The camera and the cascade are released exactly once, by whichever comes first of
-  * the window's close request and `Application.stop`, in the order timer, cascade, capture; each is freed
-  * even if an earlier step throws.
+  * because OpenJFX resolves per-host. Each frame is copied by `Video.framesCopied` into a `Managed` that
+  * `use` frees, even when detection throws. The camera and the cascade are released exactly once, by
+  * whichever comes first of the window's close request and `Application.stop`, in the order timer, cascade,
+  * capture; each is freed even if an earlier step throws.
   *
   * It needs a camera and a display, so it is not part of any automated gate — it exists to show the full
   * pipeline, not to be tested here. Run with: `./mill examples-gui.runMain scalacv.CamFaceDetect`.
@@ -84,9 +84,9 @@ class CamFaceDetect extends Application:
       cascade: Managed[CascadeClassifier],
       view: ImageView
   ): Unit =
-    Video.frames(capture) { frames =>
+    Video.framesCopied(capture) { frames =>
       if frames.hasNext then
-        Managed.use(frames.next().clone()) { frame =>
+        frames.next().use { frame =>
           val faces = frame.detect(cascade.get)
           for f <- faces do frame.drawRect(f, Scalar.Green, Thickness.Stroke(2))
           view.setImage(toFxImage(frame))

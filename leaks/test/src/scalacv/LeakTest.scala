@@ -4,6 +4,7 @@ import java.nio.file.Path
 
 import scala.util.Using
 
+import _root_.zio.{Runtime, Unsafe, ZIO}
 import org.opencv.core.{CvType, Mat}
 
 import scalacv.TestEither.orFail
@@ -23,6 +24,10 @@ import scalacv.vision.*
   * — a 30-frame 320×240 MJPEG `.avi` and a 640×480 PNG, written once per suite into a temp dir.
   */
 class LeakTest extends SuiteTempDirectories:
+
+  /** Runs `effect` to completion on the default runtime, rethrowing a failure as the test's own error. */
+  private def runZio[E, A](effect: ZIO[Any, E, A]): A =
+    Unsafe.unsafe(implicit unsafe => Runtime.default.unsafe.run(effect).getOrThrowFiberFailure())
 
   private val frameCount = 30
   // Under the suite root, so SuiteTempDirectories.afterAll deletes it even when beforeAll failed part way.
@@ -90,21 +95,16 @@ class LeakTest extends SuiteTempDirectories:
       // 614,400 B); each remap result is 640×480×3 = 921,600 B. The smallest single leak is the CV_16UC1 map:
       // 614,400 × 250 = 153.6 MB = 146.5 MiB, past the 48 MiB tolerance.
       LeakAssertions.assertBounded("prepared undistort", n = 250, leakBytesPerIteration = 614_400): () =>
-        scala.util.Using.resource(Undistorter.prepare(intr, Size(640, 480))): prepared =>
+        Using.resource(Undistorter.prepare(intr, Size(640, 480))): prepared =>
           prepared(source).release()
           prepared(source).release()
 
   test("the zio Scope mapping releases like any other owner — no accumulation over repeated scopes"):
     // scalacv.zio.acquireRelease routes release through the same Releasable as Managed; a regression in the
     // Scope mapping would leak a 640×480×3 Mat (921,600 B) per scope: 921,600 × 200 = 184.3 MB = 175.8 MiB.
-    import _root_.zio.*
     import scalacv.zio.acquireRelease
     LeakAssertions.assertBounded("zio scoped Mats", n = 200, leakBytesPerIteration = 921_600): () =>
-      Unsafe.unsafe { implicit unsafe =>
-        Runtime.default.unsafe
-          .run(ZIO.scoped(acquireRelease(Mat(640, 480, CvType.CV_8UC3))))
-          .getOrThrowFiberFailure(): Unit
-      }
+      runZio(ZIO.scoped(acquireRelease(Mat(640, 480, CvType.CV_8UC3)))): Unit
 
   test("Video.frames borrows one buffer across a whole file"):
     // The frame source decodes every frame into one reused buffer. If it instead retained a 320×240×3 frame
@@ -144,19 +144,15 @@ class LeakTest extends SuiteTempDirectories:
     // processFrames clones each 320×240×3 frame (230,400 B) inside its bracket and releases it before the
     // result is emitted. A clone that survived the bracket leaks 30 × 230,400 = 6,912,000 B per run; 100
     // runs leak 691.2 MB = 659.2 MiB.
-    import _root_.zio.*
     import scalacv.zio.processFrames
     LeakAssertions.assertBounded("zio processFrames", n = 100, leakBytesPerIteration = 30L * 230_400): () =>
       Video
         .open(avi)
         .orFail
         .use: capture =>
-          Unsafe.unsafe { implicit unsafe =>
-            val processed = Runtime.default.unsafe
-              .run(processFrames(capture, attemptsPerFrame = 1)(frame => ZIO.succeed(frame.rows)).runCount)
-              .getOrThrowFiberFailure()
-            assertEquals(processed, frameCount.toLong)
-          }
+          val processed =
+            runZio(processFrames(capture, attemptsPerFrame = 1)(frame => ZIO.succeed(frame.rows)).runCount)
+          assertEquals(processed, frameCount.toLong)
 
   test("Animation.frames closes the canvases it already rendered when a later frame throws"):
     // Frames 0-2 are rendered before frame 3 throws. A regression that dropped them would leak at least one

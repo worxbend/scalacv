@@ -6,7 +6,22 @@ import scalacv.vision.*
   *
   * Head pose is self-contained — it needs only a [[Face]]'s five landmarks (here synthesised; normally from
   * `FaceDetect.detect` on a real image), so it runs with no model file. Body/hand skeletons need a keypoint
-  * network you load through `Dnn.fromOnnx`; the shape is shown in the comment at the end.
+  * network you load through `Dnn.fromOnnx`. With your own ONNX keypoint model, every native object is owned
+  * by a `use` block and a failed load, read, inference or write all come back as the `Left`:
+  * {{{
+  * Dnn.fromOnnx("movenet.onnx").flatMap(_.use { net =>
+  *   Image.reading("person.jpg") { img =>
+  *     Dnn.blobFromImage(img.mat, size = Some(Size(192, 192)), swapRB = true).use { blob =>
+  *       Dnn.forward(net, blob).use { out =>
+  *         val pose = PoseEstimator.decode(out, img.size, KeypointLayout.Regression)
+  *         img.drawSkeleton(pose).write("skeleton.png")
+  *       }
+  *     }
+  *   }.flatten
+  * }) match
+  *   case Right(()) => println("wrote skeleton.png")
+  *   case Left(err) => println(s"pose failed: ${err.getMessage}")
+  * }}}
   */
 @main def poseDemo(): Unit =
   OpenCv.load()
@@ -31,15 +46,4 @@ import scalacv.vision.*
         println(f"$label%-8s  yaw=${hp.yaw}%6.1f  pitch=${hp.pitch}%6.1f  roll=${hp.roll}%6.1f")
       case None => println(s"$label: solvePnP did not converge")
 
-  // Body/hand skeleton with your own ONNX keypoint model:
-  //   Dnn.fromOnnx("movenet.onnx").foreach(_.use { net =>
-  //     Image.reading("person.jpg") { img =>
-  //       Dnn.blobFromImage(img.mat, size = Some(Size(192, 192)), swapRB = true).use { blob =>
-  //         Dnn.forward(net, blob).use { out =>
-  //           val pose = PoseEstimator.decode(out, img.size, KeypointLayout.Regression)
-  //           img.drawSkeleton(pose).write("skeleton.png")
-  //         }
-  //       }
-  //     }
-  //   })
   println("OK")

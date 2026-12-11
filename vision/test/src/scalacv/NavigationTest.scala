@@ -14,34 +14,32 @@ class NavigationTest extends munit.FunSuite:
   override def beforeAll(): Unit = OpenCv.load()
 
   test("optical flow follows a rigid shift"):
-    val base = SyntheticScenes.fourBlocks(0, 0)
-    val shifted = SyntheticScenes.fourBlocks(6, 4)
-    try
-      val features = OpticalFlow.goodFeatures(base)
-      assert(features.nonEmpty, "the textured scene should yield trackable corners")
-      val kept = OpticalFlow.track(base, shifted, features).filter(_.found)
-      assert(kept.nonEmpty, "some points should survive the track")
-      val dx = kept.map(_.displacement.x).sum / kept.size
-      val dy = kept.map(_.displacement.y).sum / kept.size
-      assert(math.abs(dx - 6) < 2.0, s"mean dx should be ~6, was $dx")
-      assert(math.abs(dy - 4) < 2.0, s"mean dy should be ~4, was $dy")
-    finally
-      base.close()
-      shifted.close()
+    Using
+      .Manager: use =>
+        val base = use(SyntheticScenes.fourBlocks(0, 0))
+        val shifted = use(SyntheticScenes.fourBlocks(6, 4))
+        val features = OpticalFlow.goodFeatures(base)
+        assert(features.nonEmpty, "the textured scene should yield trackable corners")
+        val kept = OpticalFlow.track(base, shifted, features).filter(_.found)
+        assert(kept.nonEmpty, "some points should survive the track")
+        val dx = kept.map(_.displacement.x).sum / kept.size
+        val dy = kept.map(_.displacement.y).sum / kept.size
+        assert(math.abs(dx - 6) < 2.0, s"mean dx should be ~6, was $dx")
+        assert(math.abs(dy - 4) < 2.0, s"mean dy should be ~4, was $dy")
+      .get
 
   test("ORB features match an image to itself"):
-    val img = SyntheticScenes.fourBlocks(0, 0)
-    val a = Features.detect(img)
-    try
-      assert(a.size > 0, "the scene should have ORB features")
-      val ms = Features.matches(a, a)
-      assert(ms.nonEmpty, "an image should match itself")
-      // With cross-check, each descriptor's mutual-best is itself, at distance 0.
-      assert(ms.forall(_.distance == 0f), "self-matches should be exact")
-      assert(ms.exists(m => m.queryIndex == m.trainIndex), "indices should line up for a self-match")
-    finally
-      a.close()
-      img.close()
+    Using
+      .Manager: use =>
+        val img = use(SyntheticScenes.fourBlocks(0, 0))
+        val a = use(Features.detect(img))
+        assert(a.size > 0, "the scene should have ORB features")
+        val ms = Features.matches(a, a)
+        assert(ms.nonEmpty, "an image should match itself")
+        // With cross-check, each descriptor's mutual-best is itself, at distance 0.
+        assert(ms.forall(_.distance == 0f), "self-matches should be exact")
+        assert(ms.exists(m => m.queryIndex == m.trainIndex), "indices should line up for a self-match")
+      .get
 
   test("obstacle detection reads a near blob off a disparity map"):
     // A disparity map: dark (far) with one bright (near) block.
@@ -60,15 +58,14 @@ class NavigationTest extends munit.FunSuite:
     finally disparity.close()
 
   test("stereo disparity returns an 8-bit single-channel map of the pair's size"):
-    val left = SyntheticScenes.fourBlocks(0, 0)
-    val right = SyntheticScenes.fourBlocks(3, 0) // a horizontal shift, as a stereo baseline would give
-    try
-      val disp = StereoDepth.disparity(left, right, numDisparities = 32, blockSize = 7)
-      try assertEquals((disp.width, disp.height, disp.channels), (220, 180, 1))
-      finally disp.close()
-    finally
-      left.close()
-      right.close()
+    Using
+      .Manager: use =>
+        val left = use(SyntheticScenes.fourBlocks(0, 0))
+        val right =
+          use(SyntheticScenes.fourBlocks(3, 0)) // a horizontal shift, as a stereo baseline would give
+        val disp = use(StereoDepth.disparity(left, right, numDisparities = 32, blockSize = 7))
+        assertEquals((disp.width, disp.height, disp.channels), (220, 180, 1))
+      .get
 
   test("visual odometry needs at least five correspondences"):
     val four = Seq.fill(4)(Point(1, 1))
@@ -166,3 +163,34 @@ class NavigationTest extends munit.FunSuite:
         intercept[IllegalArgumentException](Navigator.steerMeasured(disparity, danger, blocked)): Unit
       Navigator.steerMeasured(disparity, 4.0, 4.0): Unit
     finally disparity.close()
+
+  test("steer rejects a non-8-bit or a 2-channel map, naming what it got"):
+    Using.resource(Image.wrap(Managed(Mat.zeros(12, 30, CvType.CV_32FC1)))): float =>
+      val e = intercept[IllegalArgumentException](Navigator.steer(float))
+      assert(e.getMessage.contains("32FC1"), e.getMessage)
+    Using.resource(Image.wrap(Managed(Mat.zeros(12, 30, CvType.CV_8UC2)))): twoChannel =>
+      val e = intercept[IllegalArgumentException](Navigator.steer(twoChannel))
+      assert(e.getMessage.contains("2 channels"), e.getMessage)
+
+  test("steerMeasured on a closed measurement throws IllegalStateException"):
+    val disparity = Managed.use(Mat.zeros(40, 300, CvType.CV_32FC1))(DisparityMeasurement.fromPixels)
+    disparity.close()
+    intercept[IllegalStateException](Navigator.steerMeasured(disparity, 4.0, 8.0))
+
+  test("a 3-channel disparity map steers the same as its grey equivalent"):
+    def obstacleLeftOfCentre(channels: Int): Image =
+      Image
+        .blank(90, 30, Scalar.Black, channels = channels)
+        .drawRect(Rect(20, 5, 40, 20), Scalar.White, Thickness.Filled)
+    Using
+      .Manager: use =>
+        val grey = use(obstacleLeftOfCentre(1))
+        val colour = use(obstacleLeftOfCentre(3))
+        val expected = Navigator.steer(grey)
+        assertNotEquals(
+          expected.steering,
+          Steering.Straight,
+          s"the obstacle should trigger a turn: $expected"
+        )
+        assertEquals(Navigator.steer(colour), expected)
+      .get

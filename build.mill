@@ -155,7 +155,7 @@ object Deps {
   * decorative. `actions/setup-java` cannot steer Mill either, since Mill 1.1.x ignores JAVA_HOME and
   * MILL_JVM_VERSION for module execution.
   *
-  * Test modules define it too although Mill 1.1.9's `JavaTests` already forwards `jvmId` from the enclosing
+  * Test modules define it too although Mill's `JavaTests` (1.1.x) already forwards `jvmId` from the enclosing
   * module: the explicit definition keeps `jvmMajor`/`forkArgs` self-contained for every test framework.
   */
 trait JvmSelection extends mill.javalib.JavaHomeModule {

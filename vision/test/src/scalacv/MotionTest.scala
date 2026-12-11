@@ -112,7 +112,7 @@ class MotionTest extends munit.FunSuite:
       // boundary CvError.NativeCall), and the leaked `current` bug (H1) would have both stranded that
       // frame and left the detector wedged.
       val odd = frameSized(Width + 40, Height + 40, 20)
-      try intercept[CvError](d.detect(odd))
+      try intercept[CvError.NativeCall](d.detect(odd))
       finally odd.close()
       // The baseline survived and nothing was left half-swapped: a correctly sized frame still detects.
       val moved = motionOf(d, 90)
@@ -123,12 +123,30 @@ class MotionTest extends munit.FunSuite:
     // A closed detector that accepted the next frame would retain it as a new baseline that nothing releases
     // — a full-frame native leak until GC. ObjectTracker already throws for exactly this reason.
     val d = MotionDetector.frameDifference(minArea = 50)
-    assert(!motionOf(d, 20).moving, "the first frame is the baseline")
-    d.close()
-    val e = intercept[IllegalStateException](motionOf(d, 20))
-    assert(e.getMessage.contains("closed"), e.getMessage)
-    d.reset() // reset stays legal after close
-    d.close() // and close stays idempotent
+    try
+      assert(!motionOf(d, 20).moving, "the first frame is the baseline")
+      d.close()
+      val e = intercept[IllegalStateException](motionOf(d, 20))
+      assert(e.getMessage.contains("closed"), e.getMessage)
+      d.reset() // reset stays legal after close
+      d.close() // and close stays idempotent
+    finally d.close()
+
+  test("minArea drops every region while ratio still counts the changed pixels"):
+    Using.resource(MotionDetector.frameDifference(minArea = Width * Height)): d =>
+      motionOf(d, 20): Unit // baseline
+      val moved = motionOf(d, 90)
+      assertEquals(moved.regions, Seq.empty, "no blob can reach a whole-frame minArea")
+      assert(moved.ratio > 0, s"the moved square's pixels still count towards the ratio, got ${moved.ratio}")
+      assert(moved.moving, s"the ratio alone decides moving, ratio=${moved.ratio}")
+
+  test("a motionRatio of 1.0 keeps moving false unless the whole frame changes"):
+    Using.resource(MotionDetector.frameDifference(minArea = 50, motionRatio = 1.0)): d =>
+      motionOf(d, 20): Unit // baseline
+      val moved = motionOf(d, 90)
+      assert(moved.ratio > 0 && moved.ratio < 1, s"only the square changed, ratio=${moved.ratio}")
+      assert(moved.regionCount >= 1, "the moved square is still reported as a region")
+      assert(!moved.moving, s"a partial change cannot reach a ratio of 1, ratio=${moved.ratio}")
 
   test("background subtraction stays closed when reset after close"):
     // reset used to build a fresh MOG2 and re-arm a closed detector, leaking the model it installed.

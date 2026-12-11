@@ -215,16 +215,7 @@ object Managed:
     * it is.
     */
   private def releasingRecordedOnFailure[B](run: (Managed[B] => Managed[B]) => Managed[B]): Managed[B] =
-    var output: Option[Managed[B]] = None
-    try
-      run: produced =>
-        output = Some(produced)
-        produced
-    catch
-      case error: Throwable =>
-        output match
-          case Some(produced) => Cleanup.rethrowAfterRelease(error)(produced.release())
-          case None => throw error
+    Cleanup.producing[Managed[B], Managed[B]](_.release())(run)
 
   /** The `own` handed to a [[Managed.scope]] body: registers a native object with the scope and hands it
     * straight back, so `val m = own(Mat())` reads as an ordinary binding.
