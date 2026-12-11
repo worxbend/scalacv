@@ -24,6 +24,9 @@ object GestureRecognizer:
 
   /** Names the gesture in `pose`, which must be a 21-landmark hand pose. `minScore` gates which keypoints are
     * trusted; a finger whose tip *or middle joint* is below it counts as not extended.
+    *
+    * @throws IllegalArgumentException
+    *   if `pose` does not have the 21 landmarks of [[PoseTopology.Hand21]].
     */
   def recognize(pose: Pose, minScore: Float = 0.3f): HandGesture =
     require(

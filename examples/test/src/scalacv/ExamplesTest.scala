@@ -39,9 +39,10 @@ class ExamplesTest extends munit.FunSuite:
 
   test("CannyEdges.writeTo produces a file on disk"):
     val out = Files.createTempFile("scalacv-canny-", ".png")
-    val p = CannyEdges.writeTo(out)
-    assert(Files.size(p) > 100, "the written PNG is implausibly small")
-    Files.deleteIfExists(out)
+    try
+      val p = CannyEdges.writeTo(out)
+      assert(Files.size(p) > 100, "the written PNG is implausibly small")
+    finally Files.deleteIfExists(out): Unit
 
   test("QrDecode round-trips its payload"):
     val payload = "https://github.com/w0rxbend/scalacv"

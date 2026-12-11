@@ -57,7 +57,7 @@ object Ocr:
     else engine.recognize(image)
 
 /** The high-level OCR-preparation verb on [[Image]] — an extension method so the preprocessing pipeline lives
-  * beside [[Ocr]]. `import scalacv.*` gives `image.forOcr()`.
+  * beside [[Ocr]]. `import scalacv.vision.*` gives `image.forOcr()`.
   */
 extension (img: Image)
 

@@ -20,7 +20,8 @@ import scalacv.vision.*
 
   // 2. Query (borrows) then annotate (consumes): find an ArUco marker and label it.
   val marker = Image.wrap(Fixtures.arucoMarker(id = 7))
-  val found = marker.arucoMarkers() // borrow — marker stays alive
+  // Borrow — marker stays alive. Nothing has consumed it yet, so a failed query must free it here.
+  val found = Cleanup.releasingOnFailure(marker.close())(marker.arucoMarkers())
   println(s"aruco markers found: ${found.size}")
   marker
     .drawText(s"${found.size} marker(s)", Point(10, 20), Scalar.Red)

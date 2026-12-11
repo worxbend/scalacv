@@ -27,9 +27,10 @@ class OpsTest extends munit.FunSuite:
     */
   private def fixture(): Mat =
     val m = Mat(Height, Width, CvType.CV_8UC3, cv.Scalar(30, 30, 30))
-    Imgproc.rectangle(m, cv.Point(20, 20), cv.Point(70, 90), cv.Scalar(200, 200, 200), -1)
-    Imgproc.circle(m, cv.Point(115, 60), 30, cv.Scalar(255, 255, 255), -1)
-    m
+    Cleanup.releasingOnFailure(m.release()):
+      Imgproc.rectangle(m, cv.Point(20, 20), cv.Point(70, 90), cv.Scalar(200, 200, 200), -1)
+      Imgproc.circle(m, cv.Point(115, 60), 30, cv.Scalar(255, 255, 255), -1)
+      m
 
   /** `Using.Manager`, unwrapped. Every Mat registered inside is released on the way out, including on a
     * failed assertion — a leak here would be a leak in the test of the leak guard.
@@ -296,6 +297,20 @@ class OpsTest extends munit.FunSuite:
         val e = intercept[IllegalArgumentException](colour.rotated(0, scale = bad))
         assert(e.getMessage.contains("rotated"), e.getMessage)
 
+  test("rotated rejects non-finite degrees"):
+    withImages: (colour, _) =>
+      for bad <- Seq(Double.NaN, Double.PositiveInfinity) do
+        val e = intercept[IllegalArgumentException](colour.rotated(bad))
+        assert(e.getMessage.contains("degrees"), e.getMessage)
+
+  test("rotated rejects a scale whose expanded canvas is empty or overflows an Int, naming the op"):
+    // warpAffine reads a zero dsize as "use the source size", so a vanishing scale used to come back 100x100.
+    scoped: use =>
+      val square = use(Managed(Mat(100, 100, CvType.CV_8UC1, cv.Scalar(0))))
+      for scale <- Seq(0.001, 3e8) do
+        val e = intercept[IllegalArgumentException](square.get.rotated(30, scale = scale))
+        assert(e.getMessage.contains("warpAffine"), e.getMessage)
+
   test("erode rejects a radius whose kernel side overflows, naming the radius"):
     withImages: (_, grey) =>
       val radius = 1 << 30
@@ -317,8 +332,9 @@ class OpsTest extends munit.FunSuite:
     */
   private def floatFixture(): Mat =
     val m = Mat(Height, Width, CvType.CV_32FC1, cv.Scalar(0))
-    val _ = m.put(0, 0, 1000.0)
-    m
+    Cleanup.releasingOnFailure(m.release()):
+      val _ = m.put(0, 0, 1000.0)
+      m
 
   test("normalize brings a float image down to 8-bit, which is what makes it displayable"):
     scoped: use =>

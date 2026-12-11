@@ -32,8 +32,9 @@ class VideoTest extends SuiteTempDirectories:
   private def frameFixture(i: Int): Mat =
     val grey = (20 + i * 25).toDouble
     val m = Mat(Height, Width, CvType.CV_8UC3, CvScalar(grey, grey, grey))
-    Imgproc.rectangle(m, CvPoint(squareX(i), 4), CvPoint(squareX(i) + 8, 12), CvScalar(255, 255, 255), -1)
-    m
+    Cleanup.releasingOnFailure(m.release()):
+      Imgproc.rectangle(m, CvPoint(squareX(i), 4), CvPoint(squareX(i) + 8, 12), CvScalar(255, 255, 255), -1)
+      m
 
   private def squareX(i: Int): Int = 4 + i * 8
   private def expectedGrey(i: Int): Double = (20 + i * 25).toDouble
@@ -218,7 +219,7 @@ class VideoTest extends SuiteTempDirectories:
     finally copies.foreach(_.release())
 
   test("opening a nonexistent path is a Left, not a capture that yields no frames"):
-    val missing = Files.createTempDirectory("scalacv-video").resolve("no-such-video.avi").toString
+    val missing = suiteTempDirectory("scalacv-video").resolve("no-such-video.avi").toString
     Video.open(missing) match
       case Right(c) => c.release(); fail("a missing file must not produce an open capture")
       case Left(e) => assert(e.getMessage.contains(missing), s"the error should name the source: $e")

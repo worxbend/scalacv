@@ -22,11 +22,12 @@ final case class QrCode(text: String, corners: Seq[Point])
 /** QR code detection over `org.opencv.objdetect.QRCodeDetector`.
   *
   * Both this and [[Aruco]] report their geometry through `Mat`s that the caller would otherwise own, and
-  * neither `QRCodeDetector` nor `ArucoDetector` has a public `release()` — they are two of the 185 types that
-  * only expose a private `delete(long)`. So each detector is created, used and freed inside a single call
-  * here, and the results cross the boundary as ordinary immutable Scala data ([[Point]] case classes) rather
-  * than as live native handles. That is what makes these signatures return `Seq` instead of `Managed[…]`:
-  * there is nothing left to own.
+  * neither `QRCodeDetector` nor `ArucoDetector` has a public `release()` — each is one of the generated types
+  * with no public `release()` (see [[scalacv.Releasable.nativeHandle]]), exposing only a private
+  * `delete(long)`. So each detector is created, used and freed inside a single call here, and the results
+  * cross the boundary as ordinary immutable Scala data ([[Point]] case classes) rather than as live native
+  * handles. That is what makes these signatures return `Seq` instead of `Managed[…]`: there is nothing left
+  * to own.
   */
 object Qr:
 
@@ -127,7 +128,7 @@ object Aruco:
           // detectMarkers fills this with one freshly allocated 1x4 CV_32FC2 Mat per marker, all of
           // them ours to free.
           val corners = java.util.ArrayList[Mat]()
-          try
+          Cleanup.releasingAfter(Cleanup.releaseAll(corners.asScala)(_.release())):
             Cv.orThrow("ArucoDetector.detectMarkers")(detector.detectMarkers(mat, corners, ids))
             val quads = corners.asScala.toSeq
             (0 until ids.rows).iterator
@@ -135,7 +136,6 @@ object Aruco:
                 val corner = quads.lift(i).fold(Seq.empty[Point])(DetectorQuads.first)
                 ArucoMarker(ids.get(i, 0)(0).toInt, corner)
               .toSeq
-          finally corners.asScala.foreach(_.release())
 
   /** Renders marker `id` from `dictionary` as a `sizePixels` x `sizePixels` 8-bit single-channel image.
     *
@@ -199,8 +199,8 @@ private object DetectorQuads:
   def first(m: Mat): Seq[Point] = read(m).headOption.getOrElse(Seq.empty)
 
 /** The high-level [[Image]] entry points for fiducial and barcode detection. Extension methods rather than
-  * members of [[Image]] so that class stays about the image, not about every detector; `import scalacv.*`
-  * brings them in and `image.qrCodes` reads the same as a method would.
+  * members of [[Image]] so that class stays about the image, not about every detector;
+  * `import scalacv.vision.*` brings them in and `image.qrCodes` reads the same as a method would.
   */
 extension (img: Image)
 

@@ -14,10 +14,10 @@ import scalacv.*
   *
   * ==Ownership==
   *
-  * `Net` is one of the 185 generated types with no public `release()`, so it is freed through the
-  * `delete(long)` bridge — see [[Releasable.nativeHandle]]. Both the `Net` from [[fromOnnx]] and the `Mat`s
-  * from [[blobFromImage]] and [[forward]] are **caller-owned**: release them, or take them with
-  * [[Managed.use]]. Nothing here takes ownership of an argument.
+  * `Net` is one of the generated types with no public `release()` (see [[scalacv.Releasable.nativeHandle]]),
+  * so it is freed through the `delete(long)` bridge. Both the `Net` from [[fromOnnx]] and the `Mat`s from
+  * [[blobFromImage]] and [[forward]] are **caller-owned**: release them, or take them with [[Managed.use]].
+  * Nothing here takes ownership of an argument.
   *
   * ==Statefulness==
   *
@@ -65,10 +65,6 @@ object Dnn:
         path,
         describe = s"reading an ONNX model from '$path'",
         missingDetails = "no such file (or it is a directory), so there is no model to read",
-        // The empty() guard is belt-and-braces: 4.13.0's importer throws rather than handing back an
-        // empty Net, but the sibling readers in the same header do not all behave that way
-        // (CascadeClassifier famously does the opposite), and an empty Net that reaches a caller fails
-        // much later, inside forward, with nothing pointing back at the load.
         validate =
           net => Option.when(net.empty())("OpenCV read this file but produced a network with no layers")
       )(CvDnn.readNetFromONNX(path))

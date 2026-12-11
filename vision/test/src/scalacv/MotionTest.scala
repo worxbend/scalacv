@@ -19,8 +19,9 @@ class MotionTest extends munit.FunSuite:
   /** A grey `w`×`h` scene with a 20×20 white square whose left edge is at `squareX`. */
   private def frameSized(w: Int, h: Int, squareX: Int): Image =
     val m = Mat(h, w, CvType.CV_8UC3, cv.Scalar(60, 60, 60))
-    Imgproc.rectangle(m, cv.Point(squareX, 40), cv.Point(squareX + 20, 60), cv.Scalar(240, 240, 240), -1)
-    Image.wrap(Managed(m))
+    Cleanup.releasingOnFailure(m.release()):
+      Imgproc.rectangle(m, cv.Point(squareX, 40), cv.Point(squareX + 20, 60), cv.Scalar(240, 240, 240), -1)
+      Image.wrap(Managed(m))
 
   /** A grey scene with a 20×20 white square whose left edge is at `squareX`. */
   private def frameWith(squareX: Int): Image = frameSized(Width, Height, squareX)

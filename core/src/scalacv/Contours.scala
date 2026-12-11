@@ -14,8 +14,9 @@ import org.opencv.imgproc.Imgproc
   * and this type is ordinary immutable Scala data with no pointer behind it. It stays valid after the source
   * Mat is released.
   *
-  * The measurements ([[Point]] carries `Double`) come back whole: `findContours` produces `CV_32SC2`, so
-  * every coordinate is an integer that happens to be widened.
+  * The points ([[Point]] carries `Double`) come back whole: `findContours` produces `CV_32SC2`, so every
+  * coordinate is an integer that happens to be widened. A hand-built contour may carry fractional points, and
+  * every measurement except [[convexHull]] honours them.
   *
   * Construction copies the points into an immutable `Vector` (see the companion's `apply`): the metrics are
   * lazy, so a `Contour` that merely retained the caller's `Seq` would see a mutable buffer's later edits
@@ -39,7 +40,7 @@ final case class Contour(points: Seq[Point]):
     */
   lazy val boundingRect: Rect =
     if isEmpty then Rect(0, 0, 0, 0)
-    else withPointMat(m => Rect.from(Cv.orThrow("boundingRect")(Imgproc.boundingRect(m))))
+    else withPoint2fMat(m => Rect.from(Cv.orThrow("boundingRect")(Imgproc.boundingRect(m))))
 
   /** Enclosed area in pixels, via the shoelace formula (`Imgproc.contourArea`).
     *
@@ -50,7 +51,7 @@ final case class Contour(points: Seq[Point]):
     */
   lazy val area: Double =
     if isEmpty then 0.0
-    else withPointMat(m => Cv.orThrow("contourArea")(Imgproc.contourArea(m)))
+    else withPoint2fMat(m => Cv.orThrow("contourArea")(Imgproc.contourArea(m)))
 
   /** Closed perimeter (`Imgproc.arcLength` with `closed = true`).
     *
@@ -59,10 +60,7 @@ final case class Contour(points: Seq[Point]):
     */
   lazy val perimeter: Double =
     if isEmpty then 0.0
-    else
-      // arcLength takes MatOfPoint2f specifically, not the MatOfPoint the other two accept.
-      Managed(fillNative(MatOfPoint2f())(m => m.fromArray(cvPoints*)))
-        .use(m => Cv.orThrow("arcLength")(Imgproc.arcLength(m, true)))
+    else withPoint2fMat(m => Cv.orThrow("arcLength")(Imgproc.arcLength(m, true)))
 
   /** The centroid (centre of mass) from image moments, or `None` where it is undefined: an empty contour, or
     * a zero-area one (`m00 == 0` — a single point or a collinear run) where the division would be by zero.
@@ -71,14 +69,16 @@ final case class Contour(points: Seq[Point]):
   lazy val centroid: Option[Point] =
     if isEmpty then None
     else
-      withPointMat: m =>
+      withPoint2fMat: m =>
         val mo = Cv.orThrow("moments")(Imgproc.moments(m))
         if mo.m00 == 0.0 then None
         else Some(Point(mo.m10 / mo.m00, mo.m01 / mo.m00))
 
   /** The convex hull as a new [[Contour]] — the tightest convex outline enclosing these points. `convexHull`
     * returns indices into this contour, which are mapped back to the original points (so the hull's vertices
-    * are exactly points of this contour, not re-derived).
+    * are exactly points of this contour, not re-derived). The Java binding takes only an integer
+    * `MatOfPoint`, so the vertex selection runs on coordinates truncated toward zero; a hand-built contour
+    * with fractional points can therefore keep or drop a vertex that the exact geometry would not.
     */
   lazy val convexHull: Contour =
     if isEmpty then this
@@ -97,21 +97,31 @@ final case class Contour(points: Seq[Point]):
     require(epsilon >= 0, s"approx epsilon cannot be negative, got $epsilon")
     if isEmpty then this
     else
-      Managed(fillNative(MatOfPoint2f())(m => m.fromArray(cvPoints*))).use: src =>
+      withPoint2fMat: src =>
         Managed(MatOfPoint2f()).use: dst =>
           Cv.orThrow("approxPolyDP")(Imgproc.approxPolyDP(src, dst, epsilon, closed))
           Contour(dst.toArray.toIndexedSeq.map(Point.from))
 
-  /** The points converted to OpenCV's own type, once. Shared by all three metrics so reading two or three off
-    * the same contour does not re-materialise the conversion each time. Lazy, so a `Contour` a caller never
+  /** The points converted to OpenCV's own type, once. Shared by every metric so reading two or three off the
+    * same contour does not re-materialise the conversion each time. Lazy, so a `Contour` a caller never
     * measures never pays for it. The native Mats below still cannot be shared — each owns a handle that must
     * be released — but the point conversion feeding them can.
     */
   private lazy val cvPoints: Seq[org.opencv.core.Point] = points.map(_.toCv)
 
-  /** Materialises the points as a native `MatOfPoint` for the duration of `f`, then frees it. */
+  /** Materialises the points as a native integer `MatOfPoint` for the duration of `f`, then frees it. Only
+    * for the one call whose Java binding accepts nothing else ([[convexHull]]): the copy truncates every
+    * coordinate toward zero.
+    */
   private def withPointMat[A](f: MatOfPoint => A): A =
     Managed(fillNative(MatOfPoint())(m => m.fromArray(cvPoints*))).use(f)
+
+  /** Materialises the points as a native float `MatOfPoint2f` for the duration of `f`, then frees it. The
+    * measuring path: a hand-built contour's fractional coordinates survive, where the integer copy would
+    * truncate them, and a `findContours` result measures exactly as before since its points are whole.
+    */
+  private def withPoint2fMat[A](f: MatOfPoint2f => A): A =
+    Managed(fillNative(MatOfPoint2f())(m => m.fromArray(cvPoints*))).use(f)
 
   /** Empty-allocates, then copies. The varargs constructors call `create` before the copy, so a throw after
     * that never reaches `Managed`.
@@ -186,11 +196,7 @@ extension (mat: Mat)
         // still allocated whatever it managed to fill in, and that is precisely when a leak goes
         // unnoticed. One release failure must not skip the contours still in the list. Failures are ranked
         // by `Cleanup.preferFailure`; a winner other than the in-flight exception replaces it.
-        val failure = found.asScala.foldLeft(original): (primary, contour) =>
-          try
-            contour.release()
-            primary
-          catch
-            case cleanup: Throwable =>
-              Some(primary.fold(cleanup)(Cleanup.preferFailure(_, cleanup)))
-        failure.filterNot(winner => original.exists(_ eq winner)).foreach(winner => throw winner)
+        Cleanup
+          .releaseEach(found.asScala, original)(_.release())
+          .filterNot(winner => original.exists(_ eq winner))
+          .foreach(winner => throw winner)

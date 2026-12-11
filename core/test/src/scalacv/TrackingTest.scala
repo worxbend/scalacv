@@ -1,5 +1,7 @@
 package scalacv
 
+import scala.util.Using
+
 import org.opencv.core as cv
 import org.opencv.core.{CvType, Mat}
 import org.opencv.imgproc.Imgproc
@@ -16,8 +18,9 @@ class TrackingTest extends munit.ScalaCheckSuite:
   /** A frame with a white square whose centre is at `cx`, on black. */
   private def frame(cx: Int): Image =
     val m = Mat(200, 200, CvType.CV_8UC3, cv.Scalar(0, 0, 0))
-    Imgproc.rectangle(m, cv.Point(cx - 15, 85), cv.Point(cx + 15, 115), cv.Scalar(255, 255, 255), -1)
-    Image.wrap(Managed(m))
+    Cleanup.releasingOnFailure(m.release()):
+      Imgproc.rectangle(m, cv.Point(cx - 15, 85), cv.Point(cx + 15, 115), cv.Scalar(255, 255, 255), -1)
+      Image.wrap(Managed(m))
 
   test("IoU is 1 for identical boxes, 0 for disjoint, and partial for overlap"):
     assertEquals(ObjectTracker.iou(Rect(0, 0, 10, 10), Rect(0, 0, 10, 10)), 1.0)
@@ -54,20 +57,17 @@ class TrackingTest extends munit.ScalaCheckSuite:
     finally k.close()
 
   test("a CSRT tracker follows an object across frames"):
-    val tracker = Tracker.create(TrackerKind.Csrt).fold(throw _, identity)
-    val f0 = frame(50)
-    try
-      tracker.init(f0, Rect(35, 85, 30, 30))
-      val f1 = frame(90)
-      try
+    Using
+      .Manager: use =>
+        val tracker = use(Tracker.create(TrackerKind.Csrt).fold(throw _, identity))
+        val f0 = use(frame(50))
+        tracker.init(f0, Rect(35, 85, 30, 30))
+        val f1 = use(frame(90))
         val box = tracker.update(f1)
         assert(box.isDefined, "the tracker should still have the object")
         val centreX = box.get.x + box.get.width / 2
         assert(centreX > 65, s"the box should have followed the square rightward, centre x=$centreX")
-      finally f1.close()
-    finally
-      tracker.close()
-      f0.close()
+      .get
 
   test("ObjectTracker keeps a stable id for each object across frames"):
     val t = ObjectTracker.create()
@@ -227,55 +227,55 @@ class TrackingTest extends munit.ScalaCheckSuite:
     t.close() // second close must not throw
 
   test("Tracker.update before init is an IllegalArgumentException, not a native call"):
-    val fresh = Tracker.create(TrackerKind.Csrt).fold(throw _, identity)
-    val f0 = frame(50)
-    try intercept[IllegalArgumentException](fresh.update(f0)): Unit
-    finally
-      fresh.close()
-      f0.close()
+    Using
+      .Manager: use =>
+        val fresh = use(Tracker.create(TrackerKind.Csrt).fold(throw _, identity))
+        val f0 = use(frame(50))
+        intercept[IllegalArgumentException](fresh.update(f0)): Unit
+      .get
 
   test("Tracker.update after close is an IllegalStateException"):
-    val t = Tracker.create(TrackerKind.Csrt).fold(throw _, identity)
-    val f0 = frame(50)
-    try
-      t.init(f0, Rect(35, 85, 30, 30))
-      t.close()
-      intercept[IllegalStateException](t.update(f0)): Unit
-    finally
-      // Idempotent, so this only matters if init throws before the close above.
-      t.close()
-      f0.close()
+    Using
+      .Manager: use =>
+        // Close is idempotent, so the manager's close only matters if init throws before the explicit one.
+        val t = use(Tracker.create(TrackerKind.Csrt).fold(throw _, identity))
+        val f0 = use(frame(50))
+        t.init(f0, Rect(35, 85, 30, 30))
+        t.close()
+        intercept[IllegalStateException](t.update(f0)): Unit
+      .get
 
   test("every TrackerKind constructs and keeps an unchanged object on a still frame"):
     val box = Rect(35, 85, 30, 30)
     for kind <- TrackerKind.values do
-      val tr = Tracker.create(kind).fold(throw _, identity)
-      val f0 = frame(50)
-      val f1 = frame(50)
-      try
-        tr.init(f0, box)
-        val out = tr.update(f1)
-        assert(out.isDefined, s"$kind lost an unchanged object")
-        assert(ObjectTracker.iou(out.get, box) > 0.5, s"$kind drifted to ${out.get}")
-      finally
-        tr.close()
-        f0.close()
-        f1.close()
+      Using
+        .Manager: use =>
+          val tr = use(Tracker.create(kind).fold(throw _, identity))
+          val f0 = use(frame(50))
+          val f1 = use(frame(50))
+          tr.init(f0, box)
+          val out = tr.update(f1)
+          assert(out.isDefined, s"$kind lost an unchanged object")
+          assert(ObjectTracker.iou(out.get, box) > 0.5, s"$kind drifted to ${out.get}")
+        .get
 
   test("Tracker.init rejects a box whose far edge overflows Int instead of handing it to native code"):
     // Probed in isolation (scratch, not here): CSRT SIGSEGVs the JVM on such a box, KCF and MIL hit a native
     // assertion. A Rect admits Int.MaxValue extents, so the far edge must be checked in Long arithmetic.
     for kind <- TrackerKind.values do
-      val tr = Tracker.create(kind).fold(throw _, identity)
-      val f0 = frame(50)
-      try
-        for box <- Seq(Rect(Int.MaxValue, 0, 1, 1), Rect(0, Int.MaxValue, 1, 1), Rect(1, 0, Int.MaxValue, 1))
-        do
-          val e = intercept[IllegalArgumentException](tr.init(f0, box))
-          assert(e.getMessage.contains("Tracker.init"), s"$kind: ${e.getMessage}")
-        // The precondition consumed nothing: the tracker and the frame are still usable afterwards.
-        tr.init(f0, Rect(35, 85, 30, 30))
-        assert(tr.update(f0).isDefined, s"$kind should still track after the rejected boxes")
-      finally
-        tr.close()
-        f0.close()
+      Using
+        .Manager: use =>
+          val tr = use(Tracker.create(kind).fold(throw _, identity))
+          val f0 = use(frame(50))
+          for box <- Seq(
+              Rect(Int.MaxValue, 0, 1, 1),
+              Rect(0, Int.MaxValue, 1, 1),
+              Rect(1, 0, Int.MaxValue, 1)
+            )
+          do
+            val e = intercept[IllegalArgumentException](tr.init(f0, box))
+            assert(e.getMessage.contains("Tracker.init"), s"$kind: ${e.getMessage}")
+          // The precondition consumed nothing: the tracker and the frame are still usable afterwards.
+          tr.init(f0, Rect(35, 85, 30, 30))
+          assert(tr.update(f0).isDefined, s"$kind should still track after the rejected boxes")
+        .get

@@ -51,8 +51,9 @@ class HoughTest extends munit.FunSuite:
     try
       draw(canvas)
       val out = Mat()
-      Imgproc.Canny(canvas, out, 50, 150)
-      out
+      Cleanup.releasingOnFailure(out.release()):
+        Imgproc.Canny(canvas, out, 50, 150)
+        out
     finally canvas.release()
 
   private def deg(theta: Double): Double = math.toDegrees(theta)
@@ -97,6 +98,9 @@ class HoughTest extends munit.FunSuite:
     val s = Segment(1, 2, 3, 4)
     assertEquals(s.start, Point(1.0, 2.0))
     assertEquals(s.end, Point(3.0, 4.0))
+
+  test("Segment.length widens before subtracting, so far-apart endpoints do not overflow Int"):
+    assertEqualsDouble(Segment(-2000000000, 0, 2000000000, 0).length, 4.0e9, 0.0)
 
   test("houghLines recovers both thetas — theta is the angle of the normal, not of the line"):
     Using.resource(Managed(edges())): m =>

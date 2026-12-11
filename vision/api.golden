@@ -1295,6 +1295,10 @@ object scalacv.vision.VisualOdometry
   implements java.io.Serializable
   def estimate(scala.collection.immutable.Seq<scalacv.Point>, scala.collection.immutable.Seq<scalacv.Point>, scalacv.Intrinsics): scala.Option<scalacv.vision.CameraMotion>
   def estimateCandidates(scala.collection.immutable.Seq<scalacv.Point>, scala.collection.immutable.Seq<scalacv.Point>, scalacv.Intrinsics): scala.collection.immutable.Seq<scalacv.vision.CameraMotion>
+object scalacv.vision.internal.Causes
+  extends java.lang.Object
+  implements java.io.Serializable
+  def describe(java.lang.Throwable): java.lang.String
 object scalacv.vision.internal.ModelLoader
   extends java.lang.Object
   implements java.io.Serializable

@@ -19,16 +19,50 @@ import scalacv.vision.*
   * uses.
   */
 @main def calibrationDemo(): Unit =
+  import CalibrationScene.*
   OpenCv.load()
 
+  // The three helper matrices outlive every view, so they are freed in a `finally`, on every path.
+  val k = Mat(3, 3, CvType.CV_64F, cv.Scalar(0))
+  val aFlat = Mat(3, 3, CvType.CV_64F, cv.Scalar(0))
+  val aInv = Mat()
+  try
+    fillCameraMatrix(k)
+    fillBoardToImage(aFlat)
+    Core.invert(aFlat, aInv)
+
+    // Each view is owned the moment it exists, so a throwing projection or calibration frees the flat board
+    // and every view already built, not only on the happy path.
+    Using
+      .Manager: own =>
+        val views = Using.resource(flatBoard()): flat =>
+          Calibration.findCorners(flat, board) match
+            case Some(corners) =>
+              println(s"found ${corners.size} of ${board.corners} inner corners on the flat board")
+            case None => println("no board found (unexpected)")
+          tilts.map((rx, ry) => own(warpView(flat, k, aInv, rx, ry)))
+        report(Calibration.fromChessboard(views, board, minViews = 4), views)
+      .get
+  finally Seq(k, aFlat, aInv).foreach(_.release())
+
+  // Reading a real capture from disk instead:
+  //   val frames = (1 to 15).flatMap(i => Image.read(s"calib/$i.jpg").toOption)
+  //   Calibration.fromChessboard(frames, board).foreach { calib =>
+  //     Image.reading("wide.jpg")(_.undistort(calib).write("straight.jpg"))
+  //   }
+  println("OK")
+
+/** The synthetic scene behind [[calibrationDemo]]: the board, the known camera and the views it produces. */
+private object CalibrationScene:
   val board = ChessboardPattern(columns = 9, rows = 6, squareSize = 0.025) // 25 mm squares
   val imgW = 640
   val imgH = 480
   val (fx, cx, cy) = (800.0, 320.0, 240.0)
-
-  // --- a crisp flat board with a white quiet zone -------------------------------------------------
   val square = 60
   val margin = 60
+  val tilts = Seq((0.0, 0.0), (14.0, 0.0), (-14.0, 0.0), (0.0, 14.0), (0.0, -14.0), (10.0, 10.0))
+
+  /** A crisp flat board with a white quiet zone. */
   def flatBoard(): Image =
     val w = (board.columns + 1) * square + 2 * margin
     val h = (board.rows + 1) * square + 2 * margin
@@ -48,14 +82,12 @@ import scalacv.vision.*
         )
         Managed.use(cell)(roi => roi.setTo(cv.Scalar(0, 0, 0)): Unit))
 
-  // --- project the flat board through the known camera, tilted by (rx, ry) degrees ----------------
-  // The three helper matrices outlive every view, so they are freed in a `finally`: the previous
-  // `Seq(k, aFlat, aInv).foreach(_.release())` at the end of the program ran only on the happy path.
-  val k = Mat(3, 3, CvType.CV_64F, cv.Scalar(0))
-  val aFlat = Mat(3, 3, CvType.CV_64F, cv.Scalar(0))
-  val aInv = Mat()
-  try
-    k.put(0, 0, fx, 0.0, cx, 0.0, fx, cy, 0.0, 0.0, 1.0)
+  /** Writes the known pinhole camera matrix into the 3x3 `k`. */
+  def fillCameraMatrix(k: Mat): Unit =
+    k.put(0, 0, fx, 0.0, cx, 0.0, fx, cy, 0.0, 0.0, 1.0): Unit
+
+  /** Writes the flat board's board-to-image homography (square size and margin) into the 3x3 `aFlat`. */
+  def fillBoardToImage(aFlat: Mat): Unit =
     aFlat.put(
       0,
       0,
@@ -68,81 +100,59 @@ import scalacv.vision.*
       0.0,
       0.0,
       1.0
-    )
-    Core.invert(aFlat, aInv)
+    ): Unit
 
-    def view(flat: Image, rx: Double, ry: Double): Image =
-      // One scope for every working matrix. The previous `Seq(...).foreach(_.release())` at the end of this
-      // function released four of them but ran only on the happy path, and it missed two more entirely: the
-      // empty Mat `gemm` insists on being handed, and the intermediate `matMul(k, model)` product that the
-      // outer multiplication consumed and nobody named.
-      Managed.scope: own =>
-        def matMul(a: Mat, b: Mat): Mat =
-          val dst = own(Mat())
-          // gemm computes alpha*A*B + beta*C. beta is 0, so C contributes nothing — but the signature still
-          // requires a Mat, and that Mat still has to be freed.
-          Core.gemm(a, b, 1.0, own(Mat()), 0.0, dst)
-          dst
+  /** Projects the flat board through camera `k`, tilted by (rx, ry) degrees. `aInv` maps image to board. */
+  def warpView(flat: Image, k: Mat, aInv: Mat, rx: Double, ry: Double): Image =
+    // One scope for every working matrix, including the empty Mat `gemm` insists on being handed and the
+    // intermediate `matMul(k, model)` product that the outer multiplication consumes unnamed.
+    Managed.scope: own =>
+      def matMul(a: Mat, b: Mat): Mat =
+        val dst = own(Mat())
+        // gemm computes alpha*A*B + beta*C. beta is 0, so C contributes nothing — but the signature still
+        // requires a Mat, and that Mat still has to be freed.
+        Core.gemm(a, b, 1.0, own(Mat()), 0.0, dst)
+        dst
 
-        val rvec = own(Mat(3, 1, CvType.CV_64F))
-        rvec.put(0, 0, math.toRadians(rx), math.toRadians(ry), 0.0)
-        val rot = own(Mat())
-        Calib3d.Rodrigues(rvec, rot)
-        val t = Array(-5.0, -3.5, 18.0) // centre the board in front of the camera
-        // Model = [r1 r2 t]: the first two rotation columns beside the translation, read and written in one
-        // native call each rather than one JNI round-trip per element.
-        val r = new Array[Double](9)
-        rot.get(0, 0, r): Unit
-        val model = own(Mat(3, 3, CvType.CV_64F))
-        model.put(0, 0, r(0), r(1), t(0), r(3), r(4), t(1), r(6), r(7), t(2)): Unit
-        val h = matMul(matMul(k, model), aInv)
-        // The warped view is the one Mat here the scope must not own — it escapes to the caller. A bare
-        // `Managed(Mat())` filled afterwards had no rollback: a throwing warpPerspective left it allocated
-        // and unowned. `Mats.produce` allocates, fills under the Cv guard and releases on the exception path.
-        Image.wrap(
-          Mats.produce("warpPerspective"): dst =>
-            Imgproc.warpPerspective(
-              flat.mat,
-              dst,
-              h,
-              cv.Size(imgW.toDouble, imgH.toDouble),
-              Imgproc.INTER_LINEAR,
-              Core.BORDER_CONSTANT,
-              cv.Scalar(255, 255, 255)
-            )
-        )
+      val rvec = own(Mat(3, 1, CvType.CV_64F))
+      rvec.put(0, 0, math.toRadians(rx), math.toRadians(ry), 0.0)
+      val rot = own(Mat())
+      Calib3d.Rodrigues(rvec, rot)
+      val t = Array(-5.0, -3.5, 18.0) // centre the board in front of the camera
+      // Model = [r1 r2 t]: the first two rotation columns beside the translation, read and written in one
+      // native call each rather than one JNI round-trip per element.
+      val r = new Array[Double](9)
+      rot.get(0, 0, r): Unit
+      val model = own(Mat(3, 3, CvType.CV_64F))
+      model.put(0, 0, r(0), r(1), t(0), r(3), r(4), t(1), r(6), r(7), t(2)): Unit
+      val h = matMul(matMul(k, model), aInv)
+      // The warped view is the one Mat here the scope must not own — it escapes to the caller.
+      // `Mats.produce` allocates, fills under the Cv guard and releases on the exception path.
+      Image.wrap(
+        Mats.produce("warpPerspective"): dst =>
+          Imgproc.warpPerspective(
+            flat.mat,
+            dst,
+            h,
+            cv.Size(imgW.toDouble, imgH.toDouble),
+            Imgproc.INTER_LINEAR,
+            Core.BORDER_CONSTANT,
+            cv.Scalar(255, 255, 255)
+          )
+      )
 
-    val tilts = Seq((0.0, 0.0), (14.0, 0.0), (-14.0, 0.0), (0.0, 14.0), (0.0, -14.0), (10.0, 10.0))
-    // Each view is owned the moment it exists, so a throwing projection or calibration frees the flat board
-    // and every view already built, not only on the happy path.
-    Using
-      .Manager: own =>
-        val views = Using.resource(flatBoard()): flat =>
-          Calibration.findCorners(flat, board) match
-            case Some(corners) =>
-              println(s"found ${corners.size} of ${board.corners} inner corners on the flat board")
-            case None => println("no board found (unexpected)")
-          tilts.map((rx, ry) => own(view(flat, rx, ry)))
-
-        Calibration.fromChessboard(views, board, minViews = 4) match
-          case Right(calib) =>
-            val i = calib.intrinsics
-            println(f"recovered:  fx=${i.fx}%.1f  fy=${i.fy}%.1f  centre=(${i.cx}%.1f, ${i.cy}%.1f)")
-            println(f"ground truth: fx=$fx%.1f  fy=$fx%.1f  centre=($cx%.1f, $cy%.1f)")
-            println(f"RMS reprojection error: ${calib.reprojectionError}%.4f px")
-            // Undistort the first view with the recovered model — a no-op here (synthetic lens is ideal), but
-            // this is exactly the call that straightens a real wide-angle frame.
-            views.head
-              .undistort(calib)
-              .bytes(".png")
-              .foreach(b => println(s"undistorted a frame: ${b.length} bytes"))
-          case Left(err) => println(s"calibration failed: ${err.getMessage}")
-      .get
-  finally Seq(k, aFlat, aInv).foreach(_.release())
-
-  // Reading a real capture from disk instead:
-  //   val frames = (1 to 15).flatMap(i => Image.read(s"calib/$i.jpg").toOption)
-  //   Calibration.fromChessboard(frames, board).foreach { calib =>
-  //     Image.reading("wide.jpg")(_.undistort(calib).write("straight.jpg"))
-  //   }
-  println("OK")
+  /** Prints the recovered camera against the ground truth and undistorts the first of `views` with it. */
+  def report(result: Either[CvError, Calibration], views: Seq[Image]): Unit =
+    result match
+      case Right(calib) =>
+        val i = calib.intrinsics
+        println(f"recovered:  fx=${i.fx}%.1f  fy=${i.fy}%.1f  centre=(${i.cx}%.1f, ${i.cy}%.1f)")
+        println(f"ground truth: fx=$fx%.1f  fy=$fx%.1f  centre=($cx%.1f, $cy%.1f)")
+        println(f"RMS reprojection error: ${calib.reprojectionError}%.4f px")
+        // Undistort the first view with the recovered model — a no-op here (synthetic lens is ideal), but
+        // this is exactly the call that straightens a real wide-angle frame.
+        views.head
+          .undistort(calib)
+          .bytes(".png")
+          .foreach(b => println(s"undistorted a frame: ${b.length} bytes"))
+      case Left(err) => println(s"calibration failed: ${err.getMessage}")

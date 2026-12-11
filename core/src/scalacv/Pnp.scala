@@ -74,23 +74,23 @@ private[scalacv] object Pnp:
     val world = objectPoints.map(p => Vector(p.x, p.y, p.z))
     val pixels = imagePoints.map(p => Vector(p.x, p.y, 0.0))
     val minimum = if solver == PnpSolver.SQPnP then 3 else 4
-    if world.distinct.size < minimum || pixels.distinct.size < minimum || !hasPlane(world) || !hasPlane(
-        pixels
-      )
-    then return Right(None)
-    Managed.scope: own =>
-      val obj = own(MatOfPoint3f(objectPoints.map(_.toCv)*))
-      val img = own(MatOfPoint2f(imagePoints.map(_.toCv)*))
-      val camera = own(intrinsics.cameraMatrix)
-      val distortion = own(intrinsics.distCoeffs)
-      val rvec = own(Mat())
-      val tvec = own(Mat())
-      Cv.attempt(s"solvePnP($solver)"):
-        val ok = Calib3d.solvePnP(obj, img, camera, distortion, rvec, tvec, false, solver.cvValue)
-        val accepted = ok && Mats.readColumn(rvec, 3).forall(_.isFinite) &&
-          Mats.readColumn(tvec, 3).forall(_.isFinite) &&
-          acceptable(own, obj, imagePoints, camera, distortion, rvec, tvec)
-        Option.when(accepted)(decode(own, rvec, tvec))
+    val wellPosed = world.distinct.size >= minimum && pixels.distinct.size >= minimum &&
+      hasPlane(world) && hasPlane(pixels)
+    if !wellPosed then Right(None)
+    else
+      Managed.scope: own =>
+        val obj = own(MatOfPoint3f(objectPoints.map(_.toCv)*))
+        val img = own(MatOfPoint2f(imagePoints.map(_.toCv)*))
+        val camera = own(intrinsics.cameraMatrix)
+        val distortion = own(intrinsics.distCoeffs)
+        val rvec = own(Mat())
+        val tvec = own(Mat())
+        Cv.attempt(s"solvePnP($solver)"):
+          val ok = Calib3d.solvePnP(obj, img, camera, distortion, rvec, tvec, false, solver.cvValue)
+          val accepted = ok && Mats.readColumn(rvec, 3).forall(_.isFinite) &&
+            Mats.readColumn(tvec, 3).forall(_.isFinite) &&
+            acceptable(own, obj, imagePoints, camera, distortion, rvec, tvec)
+          Option.when(accepted)(decode(own, rvec, tvec))
 
   // Require rank >= 2, not rank 3: planar markers are a supported and important case.
   private def hasPlane(points: Seq[Vector[Double]]): Boolean =

@@ -1,6 +1,6 @@
 package scalacv.graphs
 
-import org.opencv.core.{Core, Mat, MatOfPoint}
+import org.opencv.core.{Core, Mat, MatOfPoint, Scalar as CvScalar}
 import org.opencv.imgproc.Imgproc
 
 import scalacv.*
@@ -22,7 +22,7 @@ object OpenCvRenderer:
     renderOn(picture, Image.blank(width, height, background.toBgrScalar))
 
 /** Native raster operations and ROI blending, isolated from scene data and geometric layout. */
-private[scalacv] object Graphics:
+private[graphs] object Graphics:
 
   def renderTo(picture: Picture, mat: Mat): Unit = new OpenCvDrawing(mat).render(picture)
 
@@ -55,12 +55,7 @@ private[scalacv] object Graphics:
         style.strokeColor.foreach: col =>
           val scale = style.fontScale
           val m = OpenCvRenderer.textMeasurer.measure(txt, style.font, scale)
-          // putText anchors on the baseline: glyphs rise `size.height` above `p.y` and descend `baseline` below.
-          val roi = roiOf(
-            Seq(Point(p.x, p.y - m.size.height), Point(p.x + m.size.width, p.y + m.baseline)),
-            style.strokeWidth,
-            mat
-          )
+          val roi = roiOf(PictureLayout.textCorners(p, m), style.strokeWidth, mat)
           alpha(mat, col.alpha, roi): dst =>
             Imgproc.putText(
               dst,
@@ -95,17 +90,18 @@ private[scalacv] object Graphics:
           paint(mat)
           Core.addWeighted(view, t, backup, 1 - t, 0, view)
 
-  /** A pixel-space bounding box that conservatively contains every pixel a draw of `points` with the given
-    * stroke width can touch, clipped to the image. The margin covers the stroke half-width, round caps/joins
-    * and antialiasing spread; over-covering only costs a little speed, under-covering would clip, so it errs
-    * generous. An empty result (fully off-canvas) tells [[alpha]] there is nothing to blend.
-    */
-  private def cvColor(col: Color): org.opencv.core.Scalar = col.toBgrScalar.toCv
+  /** OpenCV BGR scalar for `col`; alpha is applied by [[alpha]], not here. */
+  private def cvColor(col: Color): CvScalar = col.toBgrScalar.toCv
 
   /** Pixels beyond the geometry a stroke can reach: its half-width, round caps/joins and antialiasing spread.
     */
   private def inkMargin(strokeWidth: Int): Double = strokeWidth + 3.0
 
+  /** A pixel-space bounding box that conservatively contains every pixel a draw of `points` with the given
+    * stroke width can touch, clipped to the image; [[inkMargin]] sets how far beyond the geometry that
+    * reaches. Over-covering only costs a little speed, under-covering would clip. An empty result (fully
+    * off-canvas) tells [[alpha]] there is nothing to blend.
+    */
   private def roiOf(points: Seq[Point], strokeWidth: Int, mat: Mat): Rect =
     // No points means nothing to blend. Without this the sentinels below survive untouched and the clamped
     // corners come out crossed (x0 = cols, x1 = 0), i.e. a negative-extent Rect, whose `require` would throw
@@ -117,19 +113,13 @@ private[scalacv] object Graphics:
 
   private def roiAround(points: Seq[Point], strokeWidth: Int, mat: Mat): Rect =
     val margin = inkMargin(strokeWidth)
-    var minX = Double.MaxValue
-    var minY = Double.MaxValue
-    var maxX = -Double.MaxValue
-    var maxY = -Double.MaxValue
-    points.foreach: p =>
-      minX = math.min(minX, p.x)
-      minY = math.min(minY, p.y)
-      maxX = math.max(maxX, p.x)
-      maxY = math.max(maxY, p.y)
-    val x0 = math.max(0, math.min(mat.cols, math.floor(minX - margin).toInt))
-    val y0 = math.max(0, math.min(mat.rows, math.floor(minY - margin).toInt))
-    val x1 = math.max(0, math.min(mat.cols, math.ceil(maxX + margin).toInt))
-    val y1 = math.max(0, math.min(mat.rows, math.ceil(maxY + margin).toInt))
+    val box = points.foldLeft(Bounds(Double.MaxValue, Double.MaxValue, -Double.MaxValue, -Double.MaxValue)):
+      (b, p) =>
+        Bounds(math.min(b.minX, p.x), math.min(b.minY, p.y), math.max(b.maxX, p.x), math.max(b.maxY, p.y))
+    val x0 = math.max(0, math.min(mat.cols, math.floor(box.minX - margin).toInt))
+    val y0 = math.max(0, math.min(mat.rows, math.floor(box.minY - margin).toInt))
+    val x1 = math.max(0, math.min(mat.cols, math.ceil(box.maxX + margin).toInt))
+    val y1 = math.max(0, math.min(mat.rows, math.ceil(box.maxY + margin).toInt))
     Rect(x0, y0, x1 - x0, y1 - y0)
 
   private def fillPoly(mat: Mat, points: Seq[Point], col: Color, style: PictureStyle): Unit =
@@ -154,30 +144,24 @@ private[scalacv] object Graphics:
               Imgproc.line(m, s.toCv, e.toCv, cvColor(col), style.strokeWidth, lineType(style))
             )
           case Some(dash) =>
-            var phase = 0.0
-            segments.foreach { (s, e) =>
-              phase = dashSegment(m, s, e, col, style, dash, phase)
-            }
+            val stroke = Stroke(cvColor(col), style.strokeWidth, lineType(style), dash)
+            val _ = segments.foldLeft(0.0) { case (phase, (s, e)) => dashSegment(m, s, e, stroke, phase) }
+
+  /** The resolved, native-ready parameters of one dashed stroke. */
+  private final case class Stroke(color: CvScalar, width: Int, lineType: Int, dash: Dash):
+    def period: Double = dash.on.toDouble + dash.off.toDouble
 
   /** Clip work to the canvas, but advance phase over the entire (even invisible) edge. */
-  private def dashSegment(
-      mat: Mat,
-      from: Point,
-      to: Point,
-      col: Color,
-      style: PictureStyle,
-      dash: Dash,
-      phase: Double
-  ): Double =
+  private def dashSegment(mat: Mat, from: Point, to: Point, stroke: Stroke, phase: Double): Double =
     val dx = to.x - from.x
     val dy = to.y - from.y
     val length = math.hypot(dx, dy)
     require(length.isFinite, "dash segment length must be finite")
-    val period = dash.on.toDouble + dash.off.toDouble
+    val period = stroke.period
     if length > 0 then
       val ux = dx / length
       val uy = dy / length
-      val margin = inkMargin(style.strokeWidth)
+      val margin = inkMargin(stroke.width)
       val (start, end) = clipDashInterval(from, Point(ux, uy), length, mat, margin)
       // Check even a collapsed interval: at astronomical distances both clip boundaries can round
       // to the same Double, silently hiding an intersecting edge. Require quarter-pixel distance
@@ -192,25 +176,34 @@ private[scalacv] object Graphics:
         val maxVisible = math.hypot(mat.cols.toDouble + 2 * margin, mat.rows.toDouble + 2 * margin)
         require(visible <= maxVisible * 1.01, "dash clipping exceeds floating-point resolution")
         require(anchor.x.isFinite && anchor.y.isFinite, "dash clipping must produce finite coordinates")
-        var pos = 0.0
-        var localPhase = (phase + start % period) % period
-        while pos < visible do
-          val on = localPhase < dash.on
-          val remaining = if on then dash.on - localPhase else period - localPhase
-          val next = math.min(visible, pos + remaining)
-          require(next > pos, "dash geometry exceeds floating-point resolution")
-          if on then
-            Imgproc.line(
-              mat,
-              Point(anchor.x + ux * pos, anchor.y + uy * pos).toCv,
-              Point(anchor.x + ux * next, anchor.y + uy * next).toCv,
-              cvColor(col),
-              style.strokeWidth,
-              lineType(style)
-            )
-          pos = next
-          localPhase = if on then dash.on.toDouble else 0.0
+        emitDashes(mat, anchor, Point(ux, uy), visible, (phase + start % period) % period, stroke)
     (phase + length % period) % period
+
+  /** Draws the "on" runs of `stroke`'s dash along `visible` pixels from `anchor` in unit `direction`,
+    * starting `startPhase` into the dash period.
+    */
+  private def emitDashes(
+      mat: Mat,
+      anchor: Point,
+      direction: Point,
+      visible: Double,
+      startPhase: Double,
+      stroke: Stroke
+  ): Unit =
+    val dash = stroke.dash
+    val period = stroke.period
+    def at(distance: Double): Point =
+      Point(anchor.x + direction.x * distance, anchor.y + direction.y * distance)
+    var pos = 0.0
+    var localPhase = startPhase
+    while pos < visible do
+      val on = localPhase < dash.on
+      val remaining = if on then dash.on - localPhase else period - localPhase
+      val next = math.min(visible, pos + remaining)
+      require(next > pos, "dash geometry exceeds floating-point resolution")
+      if on then Imgproc.line(mat, at(pos).toCv, at(next).toCv, stroke.color, stroke.width, stroke.lineType)
+      pos = next
+      localPhase = if on then dash.on.toDouble else 0.0
 
   private def clipDashInterval(
       from: Point,
@@ -233,11 +226,13 @@ private[scalacv] object Graphics:
     clip(from.y, direction.y, -margin, mat.rows.toDouble + margin)
     (start, end)
 
+  /** Vertices of the polygon a dashed circle is stroked along. */
+  private val DashedCircleSegments = 48
+
   private def circlePolygon(center: Point, radius: Int): Seq[Point] =
-    (0 until 48).map { i =>
-      val a = 2 * math.Pi * i / 48
-      Point(center.x + radius * math.cos(a), center.y + radius * math.sin(a))
-    }
+    (0 until DashedCircleSegments).map(i =>
+      Picture.polar(center, radius, 2 * math.Pi * i / DashedCircleSegments)
+    )
 
   private def lineType(style: PictureStyle): Int = if style.antialias then Imgproc.LINE_AA else Imgproc.LINE_8
 

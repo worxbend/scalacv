@@ -30,7 +30,7 @@ import java.nio.file.Files
       .usingFile(clip)(
         _.recordTo(edges, codec = Codec.Mjpg)(_.gray.canny(60, 180).convert(ColorConversion.GrayToBgr))
       )
-      .flatMap(identity)
+      .flatten
 
   written match
     case Right(n) => println(s"OK: wrote $n edge frames to $edges")

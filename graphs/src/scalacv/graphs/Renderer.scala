@@ -31,7 +31,7 @@ trait Renderer:
 
   protected def draw(primitive: RenderPrimitive, style: PictureStyle): Unit
 
-private[scalacv] object PictureTraversal:
+private[graphs] object PictureTraversal:
   def foreach(picture: Picture)(draw: (RenderPrimitive, PictureStyle) => Unit): Unit =
     var pending = List((picture, Affine.identity, PictureStyle()))
     while pending.nonEmpty do

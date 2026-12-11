@@ -1,40 +1,16 @@
 package scalacv
 
 import java.awt.image.BufferedImage
-import java.nio.file.{Files, Path}
-import java.security.MessageDigest
 
-import scala.jdk.CollectionConverters.*
 import scala.util.Using
 
 import org.opencv.core.{Core, CvType, Mat}
 
-import scalacv.vision.*
-
-/** BufferedImage interop and the Models downloader (tested offline through file:// URLs). */
+/** BufferedImage interop. The Models downloader, which used to share this suite, has its own [[ModelsTest]].
+  */
 class InteropTest extends munit.FunSuite:
 
   override def beforeAll(): Unit = OpenCv.load()
-
-  /** Runs `body` against a throwaway "model" that lives entirely on the local filesystem.
-    *
-    * Every Models.fetch test needs the same three things: a source file to download *from* (served over a
-    * `file://` URL, so the tests never touch the network), the SHA-256 of that file's bytes so a spec can pin
-    * it, and an empty destination directory to download *into*. They also all need the same cleanup, and the
-    * recursive delete of the destination directory is the fiddly part: a directory has to be emptied before
-    * it can be removed, hence walking it in reverse order so children go before their parents. Writing that
-    * out once here keeps each test down to the behaviour it is actually asserting, and means a mistake in the
-    * cleanup can only be made in one place.
-    *
-    * The body receives `(source, sha256, into)`; the cleanup runs even when the body fails.
-    */
-  private def withModelSource[A](content: String = "a pretend model")(body: (Path, String, Path) => A): A =
-    val bytes = content.getBytes
-    val src = Files.createTempFile("scalacv-model-src", ".bin")
-    Files.write(src, bytes)
-    val sha = MessageDigest.getInstance("SHA-256").digest(bytes).map(b => f"$b%02x").mkString
-    try TempDirs.withTempDirectory("scalacv-models")(into => body(src, sha, into))
-    finally Files.deleteIfExists(src): Unit
 
   test("a 3-channel image round-trips through BufferedImage preserving pixels"):
     val img = Image.blank(20, 12, Scalar(30, 60, 200)) // BGR
@@ -106,60 +82,6 @@ class InteropTest extends munit.FunSuite:
       val p = img.mat.get(3, 3) // BGR: green is (0, 255, 0)
       assert(p(1) > 200 && p(0) < 60 && p(2) < 60, s"expected green, got ${p.toList}")
     finally img.close()
-
-  test("Models.fetch downloads from a file:// URL, verifies the checksum, and is idempotent"):
-    withModelSource() { (src, sha, into) =>
-      val spec = ModelSpec("model.bin", Seq(src.toUri.toString), sha)
-      val first = Models.fetch(spec, into)
-      assert(first.isRight, s"expected a downloaded path, got $first")
-      assert(Files.isRegularFile(into.resolve("model.bin")))
-      // Idempotent: the second call verifies the existing file and returns it.
-      assertEquals(Models.fetch(spec, into), first)
-    }
-
-  test("Models.fetch reports a pinned-size mismatch as a size, not as a checksum failure"):
-    // This is the LFS-pointer / HTML-error-page case: the server answers 200 with something that is not the
-    // model. Both checks reject it, but only one of them tells the reader what happened, and the size check
-    // gets there without hashing a file that was never the model.
-    withModelSource() { (src, sha, into) =>
-      val size = Files.size(src)
-      val wrongSize = ModelSpec("m.bin", Seq(src.toUri.toString), sha, sizeBytes = Some(size + 1))
-      Models.fetch(wrongSize, into) match
-        case Right(p) => fail(s"a size mismatch must fail, got $p")
-        case Left(e) =>
-          assert(e.getMessage.contains("bytes"), s"the error should name the size, got: ${e.getMessage}")
-          assert(
-            !e.getMessage.contains("SHA-256 mismatch"),
-            s"a wrong size must not be reported as tampering, got: ${e.getMessage}"
-          )
-      // The right size and the right hash still pass, so the check is not simply always-fail.
-      val exact = ModelSpec("m.bin", Seq(src.toUri.toString), sha, sizeBytes = Some(size))
-      assert(Models.fetch(exact, into).isRight, "an exact size and hash must be accepted")
-    }
-
-  test("Models.fetch treats a cached file that no longer verifies as a miss and re-downloads"):
-    // The cache check must never throw past the Either, and a stale or corrupted cache entry must not be
-    // handed back as if it were the model.
-    withModelSource() { (src, sha, into) =>
-      val spec = ModelSpec("model.bin", Seq(src.toUri.toString), sha)
-      assert(Models.fetch(spec, into).isRight)
-      // Corrupt the cached copy: the next fetch must notice and replace it, not return it.
-      Files.write(into.resolve("model.bin"), "not the model any more".getBytes)
-      assert(Models.fetch(spec, into).isRight, "a corrupted cache entry must be re-downloaded")
-      assertEquals(Files.readAllBytes(into.resolve("model.bin")).toSeq, Files.readAllBytes(src).toSeq)
-    }
-
-  test("Models.fetch rejects a checksum mismatch and an unreachable source"):
-    withModelSource("content") { (src, _, into) =>
-      val wrongHash = ModelSpec("m.bin", Seq(src.toUri.toString), "00" * 32)
-      assert(Models.fetch(wrongHash, into).isLeft, "a checksum mismatch must fail")
-      val missing = ModelSpec.unverified("n.bin", Seq("file:///no/such/model.bin"))
-      assert(Models.fetch(missing, into).isLeft, "an unreachable source must fail")
-    }
-
-  test("the YuNet spec carries the same file and checksum FaceDetect pins"):
-    assertEquals(FaceDetect.modelSpec.fileName, FaceDetect.ModelFileName)
-    assertEquals(FaceDetect.modelSpec.sha256, Some(FaceDetect.ModelSha256))
 
   test(
     "toBufferedImage rejects a non-8-bit, an empty, and a 2-channel Mat before any raster is touched, and a 1×1 image round-trips"
@@ -252,65 +174,3 @@ class InteropTest extends munit.FunSuite:
         assertEquals(Core.norm(expected.mat, back.mat, Core.NORM_INF), 0.0)
       }
     }
-
-  test(
-    "Models.fetch falls through a dead mirror to the next one, and when every mirror fails names each of them in order"
-  ):
-    withModelSource() { (src, sha, into) =>
-      val dead = "file:///no/such/dir/first.bin"
-      val dead2 = "file:///no/such/dir/second.bin"
-      val spec = ModelSpec("m.bin", Seq(dead, src.toUri.toString), sha)
-      assert(
-        Models.fetch(spec, into).isRight,
-        "a dead first mirror must not prevent the second from being used"
-      )
-      assertEquals(Files.readAllBytes(into.resolve("m.bin")).toSeq, Files.readAllBytes(src).toSeq)
-
-      Models.fetch(ModelSpec.unverified("n.bin", Seq(dead, dead2)), into) match
-        case Left(e: CvError.LoadFailed) =>
-          val msg = e.getMessage
-          assert(
-            msg.contains("first.bin") && msg.contains("second.bin"),
-            s"every mirror must be named, got: $msg"
-          )
-          assert(
-            msg.indexOf("first.bin") < msg.indexOf("second.bin"),
-            s"mirrors must be listed in order, got: $msg"
-          )
-        case other => fail(other.toString)
-    }
-
-  test(
-    "Models.fetch reports an unusable destination as a Left, and a rejected download leaves neither a target nor a .part file behind"
-  ):
-    withModelSource() { (src, sha, into) =>
-      // A regular file standing where the directory should be: createDirectories refuses it on every JDK/OS,
-      // unlike a permission-based failure, which root would sail through.
-      val notADir = Files.createTempFile("scalacv-not-a-dir", "")
-      try
-        Models.fetch(ModelSpec("m.bin", Seq(src.toUri.toString), sha), notADir) match
-          case Left(e: CvError.LoadFailed) =>
-            assert(
-              e.getMessage.contains("download directory"),
-              s"the failing stage must be named, got: ${e.getMessage}"
-            )
-          case other => fail(other.toString)
-      finally Files.deleteIfExists(notADir)
-
-      val rejected = ModelSpec("m.bin", Seq(src.toUri.toString), "00" * 32)
-      assert(Models.fetch(rejected, into).isLeft, "a checksum mismatch must fail")
-      assert(!Files.exists(into.resolve("m.bin")), "a rejected download must not be moved into place")
-      val leftovers = Using.resource(Files.list(into))(_.iterator.asScala.map(_.getFileName.toString).toList)
-      assert(leftovers.forall(!_.endsWith(".part")), s"the temp file must be cleaned up, found: $leftovers")
-    }
-
-  test(
-    "ModelSpec rejects an empty file name, an empty mirror list and a non-positive pinned size; unverified pins nothing"
-  ):
-    intercept[IllegalArgumentException](ModelSpec("", Seq("file:///x"), "00" * 32))
-    intercept[IllegalArgumentException](ModelSpec("m.bin", Seq.empty, "00" * 32))
-    intercept[IllegalArgumentException](ModelSpec("m.bin", Seq("file:///x"), "00" * 32, sizeBytes = Some(0L)))
-    intercept[IllegalArgumentException](ModelSpec.unverified("m.bin", Seq.empty))
-    val u = ModelSpec.unverified("m.bin", Seq("file:///x"))
-    assertEquals(u.sha256, None)
-    assertEquals(u.sizeBytes, None)

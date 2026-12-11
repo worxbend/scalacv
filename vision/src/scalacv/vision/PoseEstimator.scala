@@ -32,7 +32,7 @@ enum KeypointLayout:
   * // With a caller-loaded Net (see Dnn):
   * val pose = Dnn.blobFromImage(image.mat, size = Some(Size(192, 192)), swapRB = true).use { blob =>
   *   Dnn.forward(net, blob).use { out =>
-  *     PoseEstimator.decode(out.mat, image.size, KeypointLayout.Regression)
+  *     PoseEstimator.decode(out, image.size, KeypointLayout.Regression)
   *   }
   * }
   * }}}
@@ -54,6 +54,12 @@ object PoseEstimator:
     *   how the tensor encodes keypoints — see [[KeypointLayout]].
     * @param topology
     *   the naming/connectivity; its `size` must match the model's keypoint count.
+    * @throws IllegalArgumentException
+    *   if `imageSize` is not finite and at least one pixel, if `output` is not a nonempty contiguous
+    *   single-channel CV_32F tensor with positive extents, or if its shape or batch size is not one the
+    *   `layout` accepts.
+    * @throws CvError.NativeCall
+    *   if the tensor's value count, rank or keypoint count does not match the `layout` and `topology`.
     */
   def decode(
       output: Mat,
@@ -131,7 +137,7 @@ object PoseEstimator:
       Pose(kps.toSeq, topology)
 
 /** The one-call pose pipeline on [[Image]] — an extension method so it lives beside the estimator rather than
-  * in the image class. `import scalacv.*` gives `image.estimatePose(net, ...)`.
+  * in the image class. `import scalacv.vision.*` gives `image.estimatePose(net, ...)`.
   */
 extension (img: Image)
 

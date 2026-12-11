@@ -120,6 +120,12 @@ class FaceDetectTest extends munit.FunSuite:
   private def sha256(p: Path): String =
     MessageDigest.getInstance("SHA-256").digest(Files.readAllBytes(p)).map(b => f"$b%02x").mkString
 
+  /** Deletes `dir` and everything under it, deepest entry first, so a stray `.part` file cannot keep it. */
+  private def deleteRecursively(dir: Path): Unit =
+    scala.util.Using.resource(Files.walk(dir))(
+      _.sorted(java.util.Comparator.reverseOrder[Path]()).forEach(Files.deleteIfExists(_): Unit)
+    )
+
   // ---------------------------------------------------------------- create
 
   test("create on a path with no file is a Left, not a detector that silently finds nothing"):
@@ -289,9 +295,7 @@ class FaceDetectTest extends munit.FunSuite:
         case Right(p) =>
           assertEquals(p, target)
           assertEquals(sha256(p), FaceDetect.ModelSha256, "the corrupt cached file was returned as-is")
-    finally
-      Files.deleteIfExists(target): Unit
-      Files.deleteIfExists(dir): Unit
+    finally deleteRecursively(dir)
 
   test("every mirror URL is an LFS media URL, not a raw one that serves a 131-byte pointer"):
     assert(FaceDetect.ModelUrls.nonEmpty)

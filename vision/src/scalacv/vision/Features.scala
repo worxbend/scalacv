@@ -21,8 +21,10 @@ final class Descriptors private[scalacv] (
   /** How many features were found. */
   def size: Int = points.size
 
+  /** Whether no feature was found. */
   def isEmpty: Boolean = points.isEmpty
 
+  /** Releases the native descriptor Mat. Idempotent. */
   def close(): Unit = descriptors.release()
 
 /** ORB feature detection and matching — the recognition front end for localization and loop closure.

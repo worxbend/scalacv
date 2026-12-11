@@ -4,6 +4,7 @@ import java.nio.file.Files
 import java.util.concurrent.ConcurrentLinkedQueue
 
 import scala.jdk.CollectionConverters.*
+import scala.util.Using
 
 import org.opencv.core.Mat
 
@@ -55,8 +56,10 @@ class NativeScopeConcurrencyTest extends munit.FunSuite:
       Files.deleteIfExists(png): Unit
 
   test("an explicit Image.Scope reports zero active handles after concurrent own/forget"):
-    val scope = new Image.Scope
-    onThreads(Threads): _ =>
-      for _ <- 0 until 2000 do scope.own(Image.blank(8, 8)).gray.invert.close()
-    scope.close()
-    assertEquals(scope.activeCount, 0)
+    Using.resource(new Image.Scope): scope =>
+      onThreads(Threads): _ =>
+        for _ <- 0 until 2000 do scope.own(Image.blank(8, 8)).gray.invert.close()
+      // Before close: every chain closed its own end, so a dropped forget would still be counted here.
+      assertEquals(scope.activeCount, 0, "a handle closed on a worker thread is still registered")
+      scope.close()
+      assertEquals(scope.activeCount, 0)

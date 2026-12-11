@@ -17,10 +17,11 @@ class ModelLoaderTest extends munit.FunSuite:
 
   override def beforeAll(): Unit = OpenCv.load()
 
-  private def tempModel(): java.nio.file.Path =
+  /** Runs `body` against a small temp model file, deleting the file when `body` ends. */
+  private def withTempModel[A](body: java.nio.file.Path => A): A =
     val f = Files.createTempFile("scalacv-model-loader", ".onnx")
-    f.toFile.deleteOnExit()
-    Files.write(f, Array[Byte](1, 2, 3))
+    try body(Files.write(f, Array[Byte](1, 2, 3)))
+    finally Files.deleteIfExists(f): Unit
 
   test("a missing path is a Left naming the path, before any native call runs"):
     val path = "/no/such/scalacv-model.onnx"
@@ -40,41 +41,41 @@ class ModelLoaderTest extends munit.FunSuite:
   test("a factory that returns null is a Left, not a Right wrapping null"):
     // The quiet failure mode of the generated factory methods — the guard FaceRecognizer.load was missing
     // before the loaders converged on ModelLoader.
-    val f = tempModel()
-    internal.ModelLoader.loadNative[Mat](
-      f.toString,
-      describe = "creating a test model",
-      missingDetails = "no file here"
-    )(null) match
-      case Left(e: CvError.LoadFailed) =>
-        assert(e.getMessage.contains(f.toString), e.getMessage)
-        assert(e.getMessage.contains("null"), e.getMessage)
-      case other => fail(s"expected a LoadFailed, got $other")
+    withTempModel: f =>
+      internal.ModelLoader.loadNative[Mat](
+        f.toString,
+        describe = "creating a test model",
+        missingDetails = "no file here"
+      )(null) match
+        case Left(e: CvError.LoadFailed) =>
+          assert(e.getMessage.contains(f.toString), e.getMessage)
+          assert(e.getMessage.contains("null"), e.getMessage)
+        case other => fail(s"expected a LoadFailed, got $other")
 
   test("a handle validate rejects is released before the Left is returned"):
     // The handle is real even though the model is not — CascadeClassifier's silent-empty failure mode —
     // so the error path must free it, which is observable here through a recording Releasable.
-    val f = tempModel()
-    var released = false
-    val recording: Releasable[Mat] = m => { released = true; m.release() }
-    internal.ModelLoader.loadNative[Mat](
-      f.toString,
-      describe = "creating a test model",
-      missingDetails = "no file here",
-      validate = m => Option.when(m.empty())("an empty Mat is not a model")
-    )(Mat())(using recording) match
-      case Left(e: CvError.LoadFailed) =>
-        assert(e.getMessage.contains("an empty Mat is not a model"), e.getMessage)
-      case other => fail(s"expected a LoadFailed, got $other")
-    assert(released, "a rejected handle must be released, not leaked")
+    withTempModel: f =>
+      var released = false
+      val recording: Releasable[Mat] = m => { released = true; m.release() }
+      internal.ModelLoader.loadNative[Mat](
+        f.toString,
+        describe = "creating a test model",
+        missingDetails = "no file here",
+        validate = m => Option.when(m.empty())("an empty Mat is not a model")
+      )(Mat())(using recording) match
+        case Left(e: CvError.LoadFailed) =>
+          assert(e.getMessage.contains("an empty Mat is not a model"), e.getMessage)
+        case other => fail(s"expected a LoadFailed, got $other")
+      assert(released, "a rejected handle must be released, not leaked")
 
   test("a good handle comes back Right and caller-owned"):
-    val f = tempModel()
-    internal.ModelLoader.loadNative[Mat](
-      f.toString,
-      describe = "creating a test model",
-      missingDetails = "no file here",
-      validate = m => Option.when(m.empty())("an empty Mat is not a model")
-    )(Mat(2, 2, CvType.CV_8UC1)) match
-      case Left(e) => fail(s"a usable handle should load: $e")
-      case Right(mat) => mat.release()
+    withTempModel: f =>
+      internal.ModelLoader.loadNative[Mat](
+        f.toString,
+        describe = "creating a test model",
+        missingDetails = "no file here",
+        validate = m => Option.when(m.empty())("an empty Mat is not a model")
+      )(Mat(2, 2, CvType.CV_8UC1)) match
+        case Left(e) => fail(s"a usable handle should load: $e")
+        case Right(mat) => mat.release()

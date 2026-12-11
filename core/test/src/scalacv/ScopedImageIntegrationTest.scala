@@ -2,6 +2,8 @@ package scalacv
 
 import java.nio.file.Files
 
+import scala.util.Using
+
 import org.opencv.core.Mat
 
 import scalacv.graphs.*
@@ -36,22 +38,22 @@ class ScopedImageIntegrationTest extends munit.FunSuite:
 
   test("reading releases replacement output but not borrowed background and mask"):
     withInput: path =>
-      val mask = Image.blank(8, 8, Scalar.White, channels = 1)
-      val background = Image.blank(8, 8, Scalar.Black)
       var observed = Option.empty[Mat]
       try
-        val result = Image.reading(path): image =>
-          val replaced = image.replaceBackground(mask, background, feather = 0)
-          observed = Some(replaced.mat)
-          replaced.height
-        assertEquals(result, Right(8))
-        assertEquals(observed.get.dataAddr(), 0L)
-        assertEquals(mask.width, 8)
-        assertEquals(background.width, 8)
-      finally
-        observed.foreach(_.release())
-        background.close()
-        mask.close()
+        Using
+          .Manager: use =>
+            val mask = use(Image.blank(8, 8, Scalar.White, channels = 1))
+            val background = use(Image.blank(8, 8, Scalar.Black))
+            val result = Image.reading(path): image =>
+              val replaced = image.replaceBackground(mask, background, feather = 0)
+              observed = Some(replaced.mat)
+              replaced.height
+            assertEquals(result, Right(8))
+            assertEquals(observed.get.dataAddr(), 0L)
+            assertEquals(mask.width, 8)
+            assertEquals(background.width, 8)
+          .get
+      finally observed.foreach(_.release())
 
   test("reading follows graphics paint ownership into a later image transform"):
     withInput: path =>

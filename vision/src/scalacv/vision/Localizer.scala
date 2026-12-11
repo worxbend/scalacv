@@ -38,7 +38,7 @@ object Localizer:
     * initialiser is a direct linear transform that has no solution below six points. OpenCV decides which of
     * the two cases applies, so scalacv does not try to predict it.
     *
-    * Returns `None` — never throws — whenever the pose cannot be recovered: fewer than four correspondences,
+    * Returns `None`, rather than throwing, whenever the correspondences cannot yield a pose: fewer than four,
     * four or five non-coplanar ones, nonfinite/collapsed/collinear inputs, or a refused/invalid solution.
     * Acceptance requires independent correspondences, positive depth for every point and reprojection RMS no
     * larger than max(8 pixels, 5% of the image-point bounding-box diagonal). This generous sanity gate
@@ -46,6 +46,8 @@ object Localizer:
     *
     * @param intrinsics
     *   the pinhole camera model, including any lens distortion — use [[Intrinsics.approx]] when uncalibrated.
+    * @throws IllegalArgumentException
+    *   if `worldPoints` and `imagePoints` differ in length.
     */
   def locate(
       worldPoints: Seq[(Double, Double, Double)],

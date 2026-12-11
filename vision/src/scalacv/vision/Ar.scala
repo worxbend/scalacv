@@ -50,8 +50,9 @@ object Ar:
     Seq(Point3(-h, h, 0), Point3(h, h, 0), Point3(h, -h, 0), Point3(-h, -h, 0))
 
   /** Recovers `marker`'s pose relative to the camera. `markerLength` is the tag's real side length (in
-    * whatever unit you want the pose expressed in — metres is conventional). `None` if `solvePnP` fails to
-    * converge, which for four coplanar corners is rare but not impossible.
+    * whatever unit you want the pose expressed in — metres is conventional). `None` when the solver declines
+    * or its result fails scalacv's sanity gate (see [[Localizer.locate]]), which for four coplanar corners is
+    * rare but not impossible.
     *
     * Every Mat this needs is owned for the duration of the call and freed before it returns, on the throwing
     * path as well as the normal one — the returned [[Pose3D]] is plain `Seq[Double]`, so nothing native
@@ -59,6 +60,8 @@ object Ar:
     *
     * @throws IllegalArgumentException
     *   if the marker does not have four corners or `markerLength` is not positive.
+    * @throws CvError.NativeCall
+    *   if OpenCV's `solvePnP` fails natively.
     */
   def estimatePose(marker: ArucoMarker, markerLength: Double, intrinsics: Intrinsics): Option[Pose3D] =
     // The two preconditions stay above the first acquisition, so a rejected marker throws while there is
@@ -142,7 +145,10 @@ extension (img: Image)
 
   /** Detects every marker and recovers its 3D [[Pose3D]] in one step — the query behind marker AR.
     * `markerLength` is the tag's real side length (metres, conventionally); `intrinsics` is the camera model
-    * ([[Intrinsics.approx]] if you have not calibrated). Markers whose pose fails to solve are dropped.
+    * ([[Intrinsics.approx]] if you have not calibrated). Markers the solver declines are dropped.
+    *
+    * @throws CvError.NativeCall
+    *   if `solvePnP` fails natively for any marker (see [[Ar.estimatePose]]).
     */
   def arMarkers(
       intrinsics: Intrinsics,
@@ -155,7 +161,11 @@ extension (img: Image)
 
   /** Draws a 3D coordinate frame at every marker's pose — the classic "is my pose right?" overlay. X is red,
     * Y green, Z blue (pointing out of the tag toward the camera). `markerLength` is the tag's real side; the
-    * axes are drawn at `axisLength`, or at half the side when it is `None`.
+    * axes are drawn at `axisLength`, or at half the side when it is `None`. Markers the solver declines are
+    * dropped.
+    *
+    * @throws CvError.NativeCall
+    *   if `solvePnP` fails natively for any marker (see [[Ar.estimatePose]]).
     */
   def drawMarkerAxes(
       intrinsics: Intrinsics,
@@ -177,7 +187,11 @@ extension (img: Image)
         m.drawLine(pts(0), pts(3), Scalar.Blue, Thickness.Stroke(2)) // Z
 
   /** Draws a wireframe cube standing on every marker, sized to the marker's side when `size` is `None` — the
-    * "hello world" of marker AR. Consumes this image and returns the annotated one.
+    * "hello world" of marker AR. Consumes this image and returns the annotated one. Markers the solver
+    * declines are dropped.
+    *
+    * @throws CvError.NativeCall
+    *   if `solvePnP` fails natively for any marker (see [[Ar.estimatePose]]).
     */
   def drawMarkerCube(
       intrinsics: Intrinsics,

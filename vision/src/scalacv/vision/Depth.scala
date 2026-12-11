@@ -24,12 +24,24 @@ object StereoDepth:
     * **brighter = nearer**. `numDisparities` (the depth range searched) must be positive and a multiple of
     * 16; `blockSize` is the odd matching window. Display only: per-frame normalization is NOT a stable
     * proximity scale. For measurement/navigation use [[measure]] instead.
+    *
+    * @throws IllegalArgumentException
+    *   if `numDisparities` is not a positive multiple of 16, `blockSize` is not odd and at least 3, or the
+    *   two images differ in size.
+    * @throws CvError.NativeCall
+    *   if OpenCV cannot create the stereo matcher or the match itself fails.
     */
   def disparity(left: Image, right: Image, numDisparities: Int = 64, blockSize: Int = 9): Image =
     withRaw(left, right, numDisparities, blockSize)(raw => Image.wrap(raw.normalize(0, 255)))
 
   /** Measures owned pixel disparity and validity. Inputs are borrowed and must already be rectified. Unlike
     * [[disparity]], values do not change when an unrelated scene extremum changes.
+    *
+    * @throws IllegalArgumentException
+    *   if `numDisparities` is not a positive multiple of 16, `blockSize` is not odd and at least 3, or the
+    *   two images differ in size.
+    * @throws CvError.NativeCall
+    *   if OpenCV cannot create the stereo matcher or the match itself fails.
     */
   def measure(left: Image, right: Image, numDisparities: Int = 64, blockSize: Int = 9): DisparityMeasurement =
     withRaw(left, right, numDisparities, blockSize): raw =>
@@ -55,12 +67,11 @@ object StereoDepth:
         Mats
           .grayscale(right.mat)
           .use: r =>
-            // A build without the stereo contrib module returns null from `create` (the same failure
-            // mode Tracker.create guards against); wrapping that in Managed would surface later as an
-            // opaque "already released" at the first `compute`. It is an environment failure, not a
-            // programmer error, so it is a CvError.NativeCall — thrown, not returned, because this
-            // method's contract is Image-or-throw, exactly like the `compute` orThrow below it.
-            val created = StereoSGBM.create(0, numDisparities, blockSize)
+            // A build without the stereo module makes `create` throw, which `Cv.orThrow` reports as a
+            // CvError.NativeCall. The null check is defensive: wrapping a null in Managed would surface later
+            // as an opaque "already released" at the first `compute`. Both are thrown, not returned, because
+            // this method's contract is Image-or-throw, exactly like the `compute` orThrow below it.
+            val created = Cv.orThrow("StereoSGBM.create")(StereoSGBM.create(0, numDisparities, blockSize))
             if created == null then
               throw CvError.NativeCall(
                 "StereoSGBM.create",

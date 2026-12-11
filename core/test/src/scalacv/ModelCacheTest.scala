@@ -91,7 +91,14 @@ class ModelCacheTest extends munit.FunSuite:
     withDirectory: dir =>
       val bytes = "one download, many callers".getBytes(UTF_8)
       withServer(bytes): (url, requests, entered, release) =>
-        val pool = Executors.newFixedThreadPool(12)
+        val poolThreads = new java.util.concurrent.ConcurrentLinkedQueue[Thread]
+        val pool = Executors.newFixedThreadPool(
+          12,
+          task =>
+            val thread = new Thread(task)
+            poolThreads.add(thread): Unit
+            thread
+        )
         val ready = new CountDownLatch(12)
         val start = new CountDownLatch(1)
         val spec = ModelSpec("model.bin", Seq(url), hash(bytes))
@@ -105,8 +112,8 @@ class ModelCacheTest extends munit.FunSuite:
           assert(ready.await(10, TimeUnit.SECONDS))
           start.countDown()
           assert(entered.await(10, TimeUnit.SECONDS))
-          // Keep the first download in flight while the simultaneous requests contend.
-          Thread.sleep(200)
+          // Keep the first download in flight until every other caller is parked on the cache lock behind it.
+          awaitCondition(poolThreads.asScala.count(parkedOnCacheLock) == 11)
           release.countDown()
           val results = jobs.map(_.get(15, TimeUnit.SECONDS))
           results.foreach(result => assert(result.isRight, result.toString))
@@ -266,6 +273,12 @@ class ModelCacheTest extends munit.FunSuite:
       assertEquals(ModelCache.publish(temporary, target), target)
       assertEquals(Files.readString(target), "verified new bytes")
       assert(!Files.exists(temporary))
+
+  /** True while `thread` is parked waiting for the cache's in-JVM lock stripe. */
+  private def parkedOnCacheLock(thread: Thread): Boolean =
+    val state = thread.getState
+    (state == Thread.State.WAITING || state == Thread.State.BLOCKED) &&
+    thread.getStackTrace.exists(_.getMethodName == "lockInterruptibly")
 
   private def awaitCondition(condition: => Boolean): Unit =
     val deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(10)

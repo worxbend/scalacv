@@ -296,8 +296,8 @@ object PublicApi:
 
     (ms ++ fs ++ cs).distinct.sorted
 
-  /** The block for one class: a header line, its supertypes, then its sorted members. */
-  private def classBlock(c: Class[?], all: Set[String]): Vector[String] =
+  /** The block for one class: a header line, its supertypes, then its sorted `members`. */
+  private def classBlock(c: Class[?], members: Vector[String]): Vector[String] =
     val header = s"${kind(c)} ${displayName(c)}${typeParams(c.getTypeParameters)}"
     val superClass = Try(c.getGenericSuperclass).toOption
       .flatMap(Option(_))
@@ -307,7 +307,7 @@ object PublicApi:
     val implemented =
       if ifaces.isEmpty then Vector.empty
       else Vector(ifaces.map(typeName).sorted.mkString("  implements ", ", ", ""))
-    header +: (superClass ++ implemented ++ memberLines(c, all).map("  " + _))
+    header +: (superClass ++ implemented ++ members.map("  " + _))
 
   /** A class that exists only to carry static forwarders to its companion object.
     *
@@ -315,16 +315,20 @@ object PublicApi:
     * forwarders are filtered out nothing is left, and an empty block next to the real `object` one is pure
     * noise. Dropping it loses nothing: the object's own block carries every member.
     */
-  private def isEmptyForwarderShell(c: Class[?], all: Set[String]): Boolean =
-    hasModule(c, all) && memberLines(c, all).isEmpty
+  private def isEmptyForwarderShell(c: Class[?], all: Set[String], members: Vector[String]): Boolean =
+    hasModule(c, all) && members.isEmpty
 
   /** Renders the given classes under `goldenLabel`'s header. Order of the argument is irrelevant — everything
     * is sorted here.
     */
   def dump(cs: Seq[Class[?]], goldenLabel: String): String =
     val all = cs.map(_.getName).toSet
-    val blocks =
-      cs.filterNot(c => isEmptyForwarderShell(c, all)).map(c => classBlock(c, all)).sortBy(_.head)
+    // memberLines reflects over every declared member, so each class is walked once and the result shared.
+    val blocks = cs
+      .flatMap: c =>
+        val members = memberLines(c, all)
+        Option.unless(isEmptyForwarderShell(c, all, members))(classBlock(c, members))
+      .sortBy(_.head)
     (header(goldenLabel) +: blocks.map(_.mkString("\n"))).mkString("\n") + "\n"
 
   /** The dump of one module's compiled `scalacv` surface as it stands right now. */

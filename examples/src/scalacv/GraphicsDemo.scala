@@ -1,5 +1,7 @@
 package scalacv
 
+import java.nio.file.Files
+
 import scalacv.graphs.*
 
 /** The Picture graphics layer, headless: annotate a detection, make generative art, plot data, and animate.
@@ -40,7 +42,7 @@ import scalacv.graphs.*
     .foreach(b => println(s"bar chart:      ${b.length} bytes"))
 
   // 4. Animation — a spinning star written to a video.
-  val clip = java.nio.file.Files.createTempFile("scalacv-anim-", ".avi").toString
+  val clip = Files.createTempFile("scalacv-anim-", ".avi").toString
   Animation
     .record(clip, frames = 20, width = 160, height = 160, fps = 15, codec = Codec.Mjpg) { i =>
       Picture

@@ -183,6 +183,10 @@ final class Image private (private val handle: Managed[Mat]) extends AutoCloseab
 
   /** Rotates by an arbitrary angle (degrees, counter-clockwise), expanding the canvas so no corner is
     * clipped. `scale` zooms at the same time.
+    *
+    * @throws IllegalArgumentException
+    *   if `degrees` is not finite, if `scale` is not finite and positive, or if the expanded canvas would be
+    *   empty or wider or taller than `Int.MaxValue` pixels.
     */
   def rotate(degrees: Double, scale: Double = 1.0): Image = transform(_.rotated(degrees, scale))
 

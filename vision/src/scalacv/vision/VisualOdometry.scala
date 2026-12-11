@@ -39,6 +39,8 @@ object VisualOdometry:
     *
     * @param intrinsics
     *   the pinhole camera model — use [[Intrinsics.approx]] when the camera is uncalibrated.
+    * @throws IllegalArgumentException
+    *   if `from` and `to` differ in length. A native solver failure is reported as `None`, never thrown.
     */
   def estimate(from: Seq[Point], to: Seq[Point], intrinsics: Intrinsics): Option[CameraMotion] =
     val ranked = estimateCandidates(from, to, intrinsics)
@@ -55,7 +57,11 @@ object VisualOdometry:
     * solutions: these are alternatives, NOT independent measured motions. [[estimate]] returns None on
     * materially different equal-support alternatives; a caller may disambiguate with more points or external
     * motion priors. Requires five cheirality inliers and median rotation-compensated normalized parallax >
-    * 0.001 (a heuristic observability threshold). Distortion and the RANSAC mask are respected.
+    * 0.001 (a heuristic observability threshold). Distortion and the RANSAC mask are respected. A native
+    * solver failure is reported as no candidates, never thrown.
+    *
+    * @throws IllegalArgumentException
+    *   if `from` and `to` differ in length.
     */
   def estimateCandidates(from: Seq[Point], to: Seq[Point], intrinsics: Intrinsics): Seq[CameraMotion] =
     require(from.size == to.size, s"from and to must be the same length, got ${from.size} and ${to.size}")
@@ -93,7 +99,7 @@ object VisualOdometry:
             val candidates = (0 until essential.rows by 3).flatMap: row =>
               recoveredMotion(essential, row, robustMask, a, b, identity)
             candidates.sortBy(-_.inliers)
-      }.getOrElse(Seq.empty)
+      }.getOrElse(Seq.empty) // solvers CV_Assert on degenerate input: that means no candidates
 
   private def recoveredMotion(
       essential: Mat,

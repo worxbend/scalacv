@@ -40,6 +40,9 @@ final class LoopDetector private (
 
   /** Stores a keyframe with a stable monotonic ID. Eviction does not renumber surviving IDs. After close,
     * this reusable store starts again at ID zero, as before.
+    *
+    * @throws IllegalArgumentException
+    *   if keyframe IDs are exhausted; [[close]] the detector to start again at zero.
     */
   def addKeyframe(image: Image): Int =
     checkId()
@@ -72,7 +75,11 @@ final class LoopDetector private (
         .filter(_._2 >= minMatches)
         .map((id, matches) => LoopClosure(id, matches, matches.toDouble / math.max(1, current.size)))
 
-  /** Detects then records a keyframe, extracting its owned descriptors only once. */
+  /** Detects then records a keyframe, extracting its owned descriptors only once.
+    *
+    * @throws IllegalArgumentException
+    *   if keyframe IDs are exhausted; [[close]] the detector to start again at zero.
+    */
   def process(image: Image): Option[LoopClosure] =
     checkId()
     val current = Features.detect(image, maxFeatures)
@@ -85,14 +92,16 @@ final class LoopDetector private (
 
   /** Releases the store and resets IDs. Idempotent; the detector remains reusable. */
   def close(): Unit =
-    try keyframes.foreach(_._2.close())
+    try Cleanup.releaseAll(keyframes)(_._2.close())
     finally
       keyframes.clear()
       nextId = 0
 
 object LoopDetector:
 
-  /** @param maxFeatures
+  /** Builds an empty, caller-owned loop detector; [[LoopDetector.close]] it when done.
+    *
+    * @param maxFeatures
     *   ORB features per keyframe.
     * @param minMatches
     *   how many feature matches count as the same place.
@@ -101,6 +110,8 @@ object LoopDetector:
     * @param maxKeyframes
     *   the most keyframes to keep live before evicting the oldest and freeing their descriptors. Defaults to
     *   unbounded (the original behaviour); set it to cap native memory over a long run.
+    * @throws IllegalArgumentException
+    *   if `maxFeatures`, `minMatches` or `maxKeyframes` is not positive, or `recentExclusion` is negative.
     */
   def apply(
       maxFeatures: Int = 500,

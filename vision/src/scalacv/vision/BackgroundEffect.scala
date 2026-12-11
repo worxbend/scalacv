@@ -106,6 +106,10 @@ object Segmenter:
     *
     * @param threshold
     *   the probability above which a pixel is the person.
+    * @throws IllegalArgumentException
+    *   if `imageSize` is not finite and at least one pixel, `output` is not a nonempty contiguous
+    *   single-channel CV_32F tensor with positive extents, its rank is not 3 or 4, its batch size is not one,
+    *   or `threshold` is outside `[0, 1]`.
     */
   def decodeMask(output: Mat, imageSize: Size, threshold: Float = 0.5f): Image =
     val shape = TensorShape.validate(output, imageSize)
@@ -126,7 +130,7 @@ object Segmenter:
         Image.wrap(small.resize(imageSize, Interpolation.Nearest))
 
 /** The high-level virtual-background verbs on [[Image]] — extension methods so they sit beside the
-  * compositing in [[BackgroundEffect]]. `import scalacv.*` gives `image.blurBackground(mask)` and
+  * compositing in [[BackgroundEffect]]. `import scalacv.vision.*` gives `image.blurBackground(mask)` and
   * `image.replaceBackground(mask, bg)`.
   */
 extension (img: Image)

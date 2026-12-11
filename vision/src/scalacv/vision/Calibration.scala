@@ -1,6 +1,7 @@
 package scalacv.vision
 
 import scala.jdk.CollectionConverters.*
+import scala.util.chaining.*
 
 import org.opencv.calib3d.Calib3d
 import org.opencv.core.{Mat, MatOfPoint2f, MatOfPoint3f, Point3, Size as CvSize, TermCriteria}
@@ -131,7 +132,7 @@ object Calibration:
     else
       val imageSize = views.head.size
       val imagePoints = scala.collection.mutable.ArrayBuffer.empty[MatOfPoint2f]
-      try
+      Cleanup.releasingAfter(Cleanup.releaseAll(imagePoints)(_.release())):
         for view <- views do Mats.grayscale(view.mat).use(g => detect(g, pattern).foreach(imagePoints += _))
         if imagePoints.size < minViews then
           Left(
@@ -141,7 +142,6 @@ object Calibration:
             )
           )
         else calibrate(imagePoints.toSeq, pattern, imageSize)
-      finally imagePoints.foreach(_.release())
 
   /** Runs `calibrateCamera` over the collected correspondences and reads the result back into a
     * [[Calibration]].
@@ -156,10 +156,10 @@ object Calibration:
       imageSize: Size
   ): Either[CvError, Calibration] =
     // OpenCV allocates the per-view rotation/translation Mats it puts in these lists, so they are the one
-    // thing the scope below cannot own; they are freed in the `finally` whatever happens inside.
+    // thing the scope below cannot own; they are freed afterwards whatever happens inside.
     val rvecs = java.util.ArrayList[Mat]()
     val tvecs = java.util.ArrayList[Mat]()
-    try
+    Cleanup.releasingAfter(Cleanup.releaseAll(rvecs.asScala ++ tvecs.asScala)(_.release())):
       Managed.scope: own =>
         // Every view sees the same rigid board, so one object-point Mat is shared across all views (OpenCV
         // accepts the same Mat repeated) — owned once by the scope, so it is freed exactly once.
@@ -180,11 +180,12 @@ object Calibration:
         solved match
           case Right(rms) => toCalibration(rms, cameraMatrix, distCoeffs, imageSize)
           case Left(CvError.NativeCall(_, cause)) =>
-            Left(CvError.CalibrationFailed(s"calibrateCamera failed: ${cause.getMessage}"))
+            Left(
+              CvError
+                .CalibrationFailed(s"calibrateCamera failed: ${internal.Causes.describe(cause)}")
+                .tap(_.addSuppressed(cause))
+            )
           case Left(other) => Left(other)
-    finally
-      rvecs.asScala.foreach(_.release())
-      tvecs.asScala.foreach(_.release())
 
   /** Turns the solver's raw output into a [[Calibration]], or `Left(CalibrationFailed)` where the numbers are
     * unusable: a non-finite or negative RMS, or a camera matrix the [[Intrinsics]] constructor refuses (a
@@ -205,7 +206,13 @@ object Calibration:
       try Right(Calibration(readIntrinsics(camera, dist), imageSize, rms))
       catch
         case e: IllegalArgumentException =>
-          Left(CvError.CalibrationFailed(s"the solver produced an unusable camera model: ${e.getMessage}"))
+          Left(
+            CvError
+              .CalibrationFailed(
+                s"the solver produced an unusable camera model: ${internal.Causes.describe(e)}"
+              )
+              .tap(_.addSuppressed(e))
+          )
 
   /** Reads the 3×3 camera matrix and the `CV_64F` distortion row into an [[Intrinsics]]. */
   private def readIntrinsics(camera: Mat, dist: Mat): Intrinsics =
@@ -249,7 +256,7 @@ object Calibration:
 
 /** Undistort an [[Image]] straight from a [[Calibration]] — unwraps its [[Intrinsics]] and delegates to
   * `Image.undistort(intrinsics)`. An extension method (in the vision layer) rather than a member of the core
-  * `Image`, so the core need not depend on this camera-calibration type. `import scalacv.*` gives
+  * `Image`, so the core need not depend on this camera-calibration type. `import scalacv.vision.*` gives
   * `frame.undistort(calib)`.
   */
 extension (img: Image) def undistort(calibration: Calibration): Image = img.undistort(calibration.intrinsics)

@@ -79,7 +79,11 @@ final class Gallery private (private val entries: Vector[(String, FaceEmbedding)
 
   /** Every enrolled name (with duplicates if a name was enrolled more than once). */
   def names: Seq[String] = entries.map(_._1)
+
+  /** How many faces are enrolled, counting a name enrolled more than once each time. */
   def size: Int = entries.size
+
+  /** Whether no face is enrolled. */
   def isEmpty: Boolean = entries.isEmpty
 
 object Gallery:
@@ -114,6 +118,10 @@ final class FaceRecognizer private (private val handle: Managed[FaceRecognizerSF
 
   /** Aligns and crops `face` out of `image` (using its landmarks) and returns its [[FaceEmbedding]]. The
     * image must be the BGR frame the face was detected in.
+    *
+    * @throws CvError.NativeCall
+    *   if OpenCV rejects the input, or the feature is not a `CV_32F` row of `EmbeddingSize` — i.e. a model
+    *   that is not SFace.
     */
   def embed(image: Image, face: Face): FaceEmbedding =
     Managed.scope: own =>
@@ -125,19 +133,20 @@ final class FaceRecognizer private (private val handle: Managed[FaceRecognizerSF
       // A model that is not SFace still runs `feature` — it just hands back a row of the wrong shape, which
       // used to become a garbage-length embedding that compared fine against nothing. Mirror FaceDetect's
       // column-count check: a wrong shape is a wrong model, reported as a NativeCall.
-      if feature.rows != 1 || feature.cols != FaceRecognizer.EmbeddingSize then
+      if feature.rows != 1 || feature.cols != FaceRecognizer.EmbeddingSize || feature.depth() != CvType.CV_32F
+      then
         throw internal.ModelOutput.mismatch(
           "decoding the FaceRecognizerSF feature",
-          s"expected a 1x${FaceRecognizer.EmbeddingSize} feature row but the model produced " +
-            s"${feature.rows}x${feature.cols}. This is not the SFace this API decodes."
+          s"expected a 1x${FaceRecognizer.EmbeddingSize} CV_32F feature row but the model produced " +
+            s"${feature.rows}x${feature.cols} of ${CvType.typeToString(feature.`type`())}. " +
+            "This is not the SFace this API decodes."
         )
       // feature() reuses an internal buffer across calls, so copy the row out before it is overwritten.
-      // Mat.get throws UnsupportedOperationException for a non-CV_32F Mat, so the element type is checked
-      // by the read itself rather than asserted here.
       val out = Array.ofDim[Float](feature.cols)
       feature.get(0, 0, out)
       FaceEmbedding(out.toVector)
 
+  /** Releases the native recognizer. Idempotent. */
   def close(): Unit = handle.release()
 
 object FaceRecognizer:
@@ -184,7 +193,7 @@ object FaceRecognizer:
 
   /** Loads an SFace recognizer from an ONNX model file. `Left` if the path has no file, the model cannot be
     * read as an SFace network, or the factory returns `null` — the quiet failure mode of the generated
-    * bindings, which the shared loader ([[internal.ModelLoader]]) guards for every model type in this module.
+    * bindings, which the module's shared model loader guards for every model type.
     */
   def load(modelPath: String): Either[CvError, FaceRecognizer] =
     internal.ModelLoader

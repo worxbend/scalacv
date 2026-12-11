@@ -9,6 +9,7 @@ import scala.util.Using
 import org.opencv.core.{CvType, Mat, Scalar as CvScalar}
 
 import scalacv.vision.*
+import scalacv.vision.Dnn.given
 
 /** The model under test is *built here*, byte by byte.
   *
@@ -30,10 +31,11 @@ class DnnTest extends munit.FunSuite:
     */
   private def bgrFixture(): Mat = Mat(Height, Width, CvType.CV_8UC3, CvScalar(10, 20, 30))
 
-  private def tempFile(name: String, bytes: Array[Byte]): Path =
+  /** Runs `body` against a temp file holding `bytes`, deleting the file when `body` ends. */
+  private def withTempFile[A](name: String, bytes: Array[Byte])(body: Path => A): A =
     val f = Files.createTempFile("scalacv-dnn-", name)
-    f.toFile.deleteOnExit()
-    Files.write(f, bytes)
+    try body(Files.write(f, bytes))
+    finally Files.deleteIfExists(f): Unit
 
   /** Every float of a blob, in NCHW order. */
   private def floats(blob: Mat): Array[Float] =
@@ -60,32 +62,32 @@ class DnnTest extends munit.FunSuite:
 
   test("fromOnnx on a directory is a Left"):
     val dir = Files.createTempDirectory("scalacv-dnn-dir")
-    dir.toFile.deleteOnExit()
-    assert(Dnn.fromOnnx(dir.toString).isLeft, "a directory is not a model")
+    try assert(Dnn.fromOnnx(dir.toString).isLeft, "a directory is not a model")
+    finally Files.deleteIfExists(dir): Unit
 
   test("fromOnnx on a file of random bytes is a Left rather than a crash"):
     val junk = new Array[Byte](4096)
     scala.util.Random(42).nextBytes(junk)
-    val f = tempFile("junk.onnx", junk)
-    Dnn.fromOnnx(f.toString) match
-      case Left(_) => // OpenCV throws from the ONNX importer; the point is that we are still alive.
-      case Right(net) => net.release(); fail("4096 random bytes are not an ONNX model")
-    // Asserted after the fact: the JVM survived the native failure and can still do work.
-    Managed.use(bgrFixture())(m => assertEquals(m.rows, Height))
+    withTempFile("junk.onnx", junk): f =>
+      Dnn.fromOnnx(f.toString) match
+        case Left(_) => // OpenCV throws from the ONNX importer; the point is that we are still alive.
+        case Right(net) => net.release(); fail("4096 random bytes are not an ONNX model")
+      // Asserted after the fact: the JVM survived the native failure and can still do work.
+      Managed.use(bgrFixture())(m => assertEquals(m.rows, Height))
 
   test("fromOnnx on an empty file is a Left"):
-    val f = tempFile("empty.onnx", Array.emptyByteArray)
-    assert(Dnn.fromOnnx(f.toString).isLeft, "a zero-byte file is not an ONNX model")
+    withTempFile("empty.onnx", Array.emptyByteArray): f =>
+      assert(Dnn.fromOnnx(f.toString).isLeft, "a zero-byte file is not an ONNX model")
 
   test("fromOnnx loads a real ONNX graph and reports its declared output"):
-    val f = tempFile("relu.onnx", TinyOnnx.relu(Seq(1, 3, Height, Width)))
-    Dnn.fromOnnx(f.toString) match
-      case Left(e) => fail(s"the generated model should load: $e")
-      case Right(net) =>
-        net.use: n =>
-          assert(!n.empty(), "a loaded net must have layers")
-          // The importer renames nodes but keeps the graph's declared output blob name.
-          assertEquals(n.getUnconnectedOutLayersNames.toArray.toSeq, Seq("out"))
+    withTempFile("relu.onnx", TinyOnnx.relu(Seq(1, 3, Height, Width))): f =>
+      Dnn.fromOnnx(f.toString) match
+        case Left(e) => fail(s"the generated model should load: $e")
+        case Right(net) =>
+          net.use: n =>
+            assert(!n.empty(), "a loaded net must have layers")
+            // The importer renames nodes but keeps the graph's declared output blob name.
+            assertEquals(n.getUnconnectedOutLayersNames.toArray.toSeq, Seq("out"))
 
   // ----------------------------------------------------------- blobFromImage
 
@@ -163,92 +165,93 @@ class DnnTest extends munit.FunSuite:
   // ------------------------------------------------------------------ forward
 
   test("forward runs the graph — a Relu clamps the negatives its input carries"):
-    val f = tempFile("relu.onnx", TinyOnnx.relu(Seq(1, 3, Height, Width)))
-    Using
-      .Manager: use =>
-        val net = use(Dnn.fromOnnx(f.toString).fold(e => fail(s"load failed: $e"), identity))
-        // mean=50 on the B channel drives that plane to 10 - 50 = -40 and leaves G at 20, R at 30.
-        val src = use(Managed(bgrFixture()))
-        val blob = use(Dnn.blobFromImage(src.get, mean = Scalar(50, 0, 0)))
-        assertEqualsFloat(at(blob.get, 0, 0, 0), -40f, 1e-4f)
+    withTempFile("relu.onnx", TinyOnnx.relu(Seq(1, 3, Height, Width))): f =>
+      Using
+        .Manager: use =>
+          val net = use(Dnn.fromOnnx(f.toString).fold(e => fail(s"load failed: $e"), identity))
+          // mean=50 on the B channel drives that plane to 10 - 50 = -40 and leaves G at 20, R at 30.
+          val src = use(Managed(bgrFixture()))
+          val blob = use(Dnn.blobFromImage(src.get, mean = Scalar(50, 0, 0)))
+          assertEqualsFloat(at(blob.get, 0, 0, 0), -40f, 1e-4f)
 
-        val out = use(Dnn.forward(net.get, blob.get))
-        assertEquals(sizes(out.get), Seq(1, 3, Height, Width))
-        assertEqualsFloat(at(out.get, 0, 0, 0), 0f, 1e-4f) // clamped
-        assertEqualsFloat(at(out.get, 1, 0, 0), 20f, 1e-4f) // untouched
-        assertEqualsFloat(at(out.get, 2, 0, 0), 30f, 1e-4f) // untouched
-        // The output is a distinct allocation, not an alias of the input we still own.
-        assert(out.get.dataAddr != blob.get.dataAddr)
-      .get
+          val out = use(Dnn.forward(net.get, blob.get))
+          assertEquals(sizes(out.get), Seq(1, 3, Height, Width))
+          assertEqualsFloat(at(out.get, 0, 0, 0), 0f, 1e-4f) // clamped
+          assertEqualsFloat(at(out.get, 1, 0, 0), 20f, 1e-4f) // untouched
+          assertEqualsFloat(at(out.get, 2, 0, 0), 30f, 1e-4f) // untouched
+          // The output is a distinct allocation, not an alias of the input we still own.
+          assert(out.get.dataAddr != blob.get.dataAddr)
+        .get
 
   test("each forward owns its output — a later run does not rewrite an earlier result"):
-    val f = tempFile("relu.onnx", TinyOnnx.relu(Seq(1, 3, Height, Width)))
-    Using
-      .Manager: use =>
-        val net = use(Dnn.fromOnnx(f.toString).fold(e => fail(s"load failed: $e"), identity))
-        // Two *different* inputs, which is the whole point: with one input a shared buffer is
-        // indistinguishable from two copies, and every assertion below would hold either way.
-        val srcA = use(Managed(bgrFixture())) // B=10
-        val srcB = use(Managed(Mat(Height, Width, CvType.CV_8UC3, CvScalar(70, 80, 90))))
-        val blobA = use(Dnn.blobFromImage(srcA.get))
-        val blobB = use(Dnn.blobFromImage(srcB.get))
+    withTempFile("relu.onnx", TinyOnnx.relu(Seq(1, 3, Height, Width))): f =>
+      Using
+        .Manager: use =>
+          val net = use(Dnn.fromOnnx(f.toString).fold(e => fail(s"load failed: $e"), identity))
+          // Two *different* inputs, which is the whole point: with one input a shared buffer is
+          // indistinguishable from two copies, and every assertion below would hold either way.
+          val srcA = use(Managed(bgrFixture())) // B=10
+          val srcB = use(Managed(Mat(Height, Width, CvType.CV_8UC3, CvScalar(70, 80, 90))))
+          val blobA = use(Dnn.blobFromImage(srcA.get))
+          val blobB = use(Dnn.blobFromImage(srcB.get))
 
-        val outA = use(Dnn.forward(net.get, blobA.get))
-        assertEqualsFloat(at(outA.get, 0, 0, 0), 10f, 1e-4f)
-        val outB = use(Dnn.forward(net.get, blobB.get))
-        // Two headers onto the net's own reused output blob share an address; two owned copies cannot.
-        assert(outA.get.dataAddr != outB.get.dataAddr, "each forward must hand back a buffer of its own")
-        assertEqualsFloat(at(outA.get, 0, 0, 0), 10f, 1e-4f) // still A's answer, not overwritten by B's
-        assertEqualsFloat(at(outB.get, 0, 0, 0), 70f, 1e-4f)
-        // The copy must not flatten the blob back to a 2-D Mat on the way out.
-        assertEquals(sizes(outA.get), Seq(1, 3, Height, Width))
-      .get
+          val outA = use(Dnn.forward(net.get, blobA.get))
+          assertEqualsFloat(at(outA.get, 0, 0, 0), 10f, 1e-4f)
+          val outB = use(Dnn.forward(net.get, blobB.get))
+          // Two headers onto the net's own reused output blob share an address; two owned copies cannot.
+          assert(outA.get.dataAddr != outB.get.dataAddr, "each forward must hand back a buffer of its own")
+          assertEqualsFloat(at(outA.get, 0, 0, 0), 10f, 1e-4f) // still A's answer, not overwritten by B's
+          assertEqualsFloat(at(outB.get, 0, 0, 0), 70f, 1e-4f)
+          // The copy must not flatten the blob back to a 2-D Mat on the way out.
+          assertEquals(sizes(outA.get), Seq(1, 3, Height, Width))
+        .get
 
   test("forward by output name gives the same result as forwarding to the end"):
-    val f = tempFile("relu.onnx", TinyOnnx.relu(Seq(1, 3, Height, Width)))
-    Using
-      .Manager: use =>
-        val net = use(Dnn.fromOnnx(f.toString).fold(e => fail(s"load failed: $e"), identity))
-        val src = use(Managed(bgrFixture()))
-        val blob = use(Dnn.blobFromImage(src.get, mean = Scalar(50, 0, 0)))
-        val byName = use(Dnn.forward(net.get, blob.get, Some("out")))
-        val toEnd = use(Dnn.forward(net.get, blob.get))
-        // Distinct buffers first: while the two results aliased the net's own output blob, the float
-        // comparison below held for any implementation at all, including a broken one.
-        assert(byName.get.dataAddr != toEnd.get.dataAddr, "each forward must hand back a buffer of its own")
-        assertEquals(floats(byName.get).toSeq, floats(toEnd.get).toSeq)
-      .get
+    withTempFile("relu.onnx", TinyOnnx.relu(Seq(1, 3, Height, Width))): f =>
+      Using
+        .Manager: use =>
+          val net = use(Dnn.fromOnnx(f.toString).fold(e => fail(s"load failed: $e"), identity))
+          val src = use(Managed(bgrFixture()))
+          val blob = use(Dnn.blobFromImage(src.get, mean = Scalar(50, 0, 0)))
+          val byName = use(Dnn.forward(net.get, blob.get, Some("out")))
+          val toEnd = use(Dnn.forward(net.get, blob.get))
+          // Distinct buffers first: while the two results aliased the net's own output blob, the float
+          // comparison below held for any implementation at all, including a broken one.
+          assert(byName.get.dataAddr != toEnd.get.dataAddr, "each forward must hand back a buffer of its own")
+          assertEquals(floats(byName.get).toSeq, floats(toEnd.get).toSeq)
+        .get
 
   test("forward with an output name that does not exist is a named CvError, not a crash"):
-    val f = tempFile("relu.onnx", TinyOnnx.relu(Seq(1, 3, Height, Width)))
-    Using
-      .Manager: use =>
-        val net = use(Dnn.fromOnnx(f.toString).fold(e => fail(s"load failed: $e"), identity))
-        val src = use(Managed(bgrFixture()))
-        val blob = use(Dnn.blobFromImage(src.get))
-        val e = intercept[CvError.NativeCall](Dnn.forward(net.get, blob.get, Some("no-such-blob")).release())
-        assert(e.getMessage.contains("Net.forward"), e.getMessage)
-      .get
+    withTempFile("relu.onnx", TinyOnnx.relu(Seq(1, 3, Height, Width))): f =>
+      Using
+        .Manager: use =>
+          val net = use(Dnn.fromOnnx(f.toString).fold(e => fail(s"load failed: $e"), identity))
+          val src = use(Managed(bgrFixture()))
+          val blob = use(Dnn.blobFromImage(src.get))
+          val e =
+            intercept[CvError.NativeCall](Dnn.forward(net.get, blob.get, Some("no-such-blob")).release())
+          assert(e.getMessage.contains("Net.forward"), e.getMessage)
+        .get
 
   test("forward rejects an empty net and an empty blob before reaching native code"):
     Managed.use(bgrFixture()): src =>
       Using.resource(Dnn.blobFromImage(src)): blob =>
-        Using.resource(Managed(org.opencv.dnn.Net())(using Dnn.given_Releasable_Net)): empty =>
+        Using.resource(Managed(org.opencv.dnn.Net())): empty =>
           intercept[IllegalArgumentException](Dnn.forward(empty.get, blob.get).release())
-    val f = tempFile("relu.onnx", TinyOnnx.relu(Seq(1, 3, Height, Width)))
-    Using
-      .Manager: use =>
-        val net = use(Dnn.fromOnnx(f.toString).fold(e => fail(s"load failed: $e"), identity))
-        val emptyBlob = use(Managed(Mat()))
-        intercept[IllegalArgumentException](Dnn.forward(net.get, emptyBlob.get).release())
-      .get
+    withTempFile("relu.onnx", TinyOnnx.relu(Seq(1, 3, Height, Width))): f =>
+      Using
+        .Manager: use =>
+          val net = use(Dnn.fromOnnx(f.toString).fold(e => fail(s"load failed: $e"), identity))
+          val emptyBlob = use(Managed(Mat()))
+          intercept[IllegalArgumentException](Dnn.forward(net.get, emptyBlob.get).release())
+        .get
 
   test("a released Net throws on use instead of segfaulting"):
-    val f = tempFile("relu.onnx", TinyOnnx.relu(Seq(1, 3, Height, Width)))
-    val net = Dnn.fromOnnx(f.toString).fold(e => fail(s"load failed: $e"), identity)
-    net.release()
-    net.release() // idempotent: a second delete of the same pointer is undefined behaviour
-    intercept[IllegalStateException](net.get)
+    withTempFile("relu.onnx", TinyOnnx.relu(Seq(1, 3, Height, Width))): f =>
+      val net = Dnn.fromOnnx(f.toString).fold(e => fail(s"load failed: $e"), identity)
+      net.release()
+      net.release() // idempotent: a second delete of the same pointer is undefined behaviour
+      intercept[IllegalStateException](net.get)
 
 /** A hand-rolled ONNX ModelProto writer — just enough protobuf to describe one operator.
   *

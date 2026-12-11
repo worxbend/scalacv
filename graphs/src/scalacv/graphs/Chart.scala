@@ -170,10 +170,7 @@ object Chart:
       val center = Point(width / 2.0, height / 2.0)
       val radius = math.max(0.0, math.min(width, height) / 2.0 - 2)
       // Each slice's start angle is the running total of the ones before it, so `scanLeft` states it
-      // directly. The previous version carried a `var angle` that the mapping function advanced as a side
-      // effect — correct only as long as `values` is a strict, singly-traversed, in-order collection, which
-      // the signature (`Seq`) does not promise: hand it a `LazyList` and the angles come out wrong or
-      // duplicated, silently, as a wrong-looking chart rather than an error.
+      // directly, with no side effect: it stays correct for any `Seq`, including a lazy or re-traversed one.
       val starts = positive.scanLeft(-90.0)((angle, v) => angle + v / total * 360) // -90 = 12 o'clock
       Picture.all(positive.zip(starts).zipWithIndex.map { case ((v, start), i) =>
         Picture

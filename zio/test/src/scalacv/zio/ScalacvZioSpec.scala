@@ -322,8 +322,10 @@ object ScalacvZioSpec extends ZIOSpecDefault:
           thrown <- deferred.exit
           path <- blankPng("scalacv-zio-read-")
           img <- readImage(path.toString)
+          _ <- ZIO.addFinalizer(nativeFinalizer(img.close()))
           dims <- ZIO.succeed((img.width, img.height))
-          // Caller-owned: nothing else closes it, and closing it twice is the documented no-op.
+          // Caller-owned: readImage never closes it (the finalizer above is only a safety net for a failed
+          // assertion), and closing it twice is the documented no-op.
           _ <- ZIO.succeed { img.close(); img.close() }
           missing <- readImage("/does/not/exist.png").exit
         yield assertTrue(ok == 7) &&
@@ -344,7 +346,9 @@ object ScalacvZioSpec extends ZIOSpecDefault:
           _ <- loadNatives
           path <- writeSample()
           cap <- openCapture(path.toString)
-          frames <- framesCopied(cap).runCollect
+          frames <- ZIO.acquireRelease(framesCopied(cap).runCollect)(fs =>
+            nativeFinalizer(fs.foreach(_.release()))
+          )
           raws = frames.map(_.get)
           // Read only after the whole stream has completed: aliases of the one decode buffer would all
           // show the last frame's grey here, whereas true clones keep the level they were pulled with.

@@ -29,15 +29,22 @@ class GraphicsAlphaRoiTest extends munit.FunSuite:
   /** A textured background so a mis-blend is visible against varied pixels, not a flat field. */
   private def background(): Mat =
     val m = Mat(H, W, CvType.CV_8UC3, CvScalar(40, 60, 90))
-    org.opencv.imgproc.Imgproc.rectangle(
-      m,
-      org.opencv.core.Point(0, 0),
-      org.opencv.core.Point(W, H / 2),
-      CvScalar(90, 40, 60),
-      -1
-    )
-    org.opencv.imgproc.Imgproc.circle(m, org.opencv.core.Point(W / 2, H / 2), 50, CvScalar(20, 120, 200), -1)
-    m
+    Cleanup.releasingOnFailure(m.release()):
+      org.opencv.imgproc.Imgproc.rectangle(
+        m,
+        org.opencv.core.Point(0, 0),
+        org.opencv.core.Point(W, H / 2),
+        CvScalar(90, 40, 60),
+        -1
+      )
+      org.opencv.imgproc.Imgproc.circle(
+        m,
+        org.opencv.core.Point(W / 2, H / 2),
+        50,
+        CvScalar(20, 120, 200),
+        -1
+      )
+      m
 
   /** The independent reference: draw the shape opaque, then blend the whole image — the old algorithm. */
   private def referenceHash(build: Int => Picture): Long =

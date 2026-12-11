@@ -32,9 +32,10 @@ object HeadPose:
     Point3(30, 35, 22) // left mouth corner
   )
 
-  /** Estimates the head orientation for `face` under the given camera [[Intrinsics]], or `None` if `solvePnP`
-    * fails to converge (degenerate landmarks). Pass a calibrated model for a sharper result; for a quick
-    * uncalibrated guess use the [[Size]] overload.
+  /** Estimates the head orientation for `face` under the given camera [[Intrinsics]], or `None` when the
+    * solver declines, fails natively on degenerate landmarks, or its result fails scalacv's sanity gate (see
+    * [[Localizer.locate]]). Pass a calibrated model for a sharper result; for a quick uncalibrated guess use
+    * the [[Size]] overload.
     */
   def estimate(face: Face, intrinsics: Intrinsics): Option[HeadPose] =
     // Pnp.solve owns and frees every Mat the solve needs; the decode registers its two extras with the same

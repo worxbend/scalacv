@@ -2,6 +2,8 @@ package scalacv.vision
 
 import java.io.{File, IOException}
 
+import scala.util.chaining.*
+
 import org.bytedeco.javacpp.Loader
 import org.opencv.core.{Mat, MatOfRect}
 import org.opencv.objdetect.CascadeClassifier
@@ -22,22 +24,38 @@ enum CascadeName(val fileName: String):
 
   /** The usual first choice for faces: markedly fewer false positives than [[FrontalFaceDefault]]. */
   case FrontalFaceAlt extends CascadeName("haarcascade_frontalface_alt.xml")
+
+  /** A variant of [[FrontalFaceAlt]] trained with a different tree structure. */
   case FrontalFaceAlt2 extends CascadeName("haarcascade_frontalface_alt2.xml")
 
   /** The original Viola-Jones cascade. Fast and permissive — expect false positives. */
   case FrontalFaceDefault extends CascadeName("haarcascade_frontalface_default.xml")
+
+  /** Faces in profile, turned to one side. */
   case ProfileFace extends CascadeName("haarcascade_profileface.xml")
 
+  /** Open eyes, without spectacles. */
   case Eye extends CascadeName("haarcascade_eye.xml")
 
   /** Eyes, trained to survive spectacles. Slower than [[Eye]]. */
   case EyeTreeEyeglasses extends CascadeName("haarcascade_eye_tree_eyeglasses.xml")
+
+  /** The subject's left eye only. */
   case LeftEye2Splits extends CascadeName("haarcascade_lefteye_2splits.xml")
+
+  /** The subject's right eye only. */
   case RightEye2Splits extends CascadeName("haarcascade_righteye_2splits.xml")
+
+  /** A smiling mouth; run it inside a detected face to limit false positives. */
   case Smile extends CascadeName("haarcascade_smile.xml")
 
+  /** A whole standing person. */
   case FullBody extends CascadeName("haarcascade_fullbody.xml")
+
+  /** Head and shoulders. */
   case UpperBody extends CascadeName("haarcascade_upperbody.xml")
+
+  /** Hips and legs. */
   case LowerBody extends CascadeName("haarcascade_lowerbody.xml")
 
   /** Russian licence plates. The only non-anatomical cascade upstream ships. */
@@ -62,9 +80,10 @@ enum CascadeName(val fileName: String):
   */
 object Cascades:
 
-  /** `CascadeClassifier` is one of the 185 generated types with no public `release()`, so it needs the
-    * `delete(long)` bridge. Exposed as a `given` so callers who build their own classifiers can
-    * `import Cascades.given` and put them in a [[Managed]] on the same terms.
+  /** `CascadeClassifier` is one of the generated types with no public `release()` (see
+    * [[scalacv.Releasable.nativeHandle]]), so it needs the `delete(long)` bridge. Exposed as a `given` so
+    * callers who build their own classifiers can `import Cascades.given` and put them in a [[Managed]] on the
+    * same terms.
     */
   given Releasable[CascadeClassifier] = Releasable.nativeHandle
 
@@ -88,10 +107,20 @@ object Cascades:
         case Some(f) => Left(CvError.LoadFailed(f.getPath, "extracted, but not a readable file"))
         case None => Left(CvError.LoadFailed(resource, unavailable(platform)))
     catch
-      case e: IOException => Left(CvError.LoadFailed(resource, s"could not be extracted: ${e.getMessage}"))
+      case e: IOException =>
+        Left(
+          CvError
+            .LoadFailed(resource, s"could not be extracted: ${internal.Causes.describe(e)}")
+            .tap(_.addSuppressed(e))
+        )
       case e: NoClassDefFoundError =>
         Left(
-          CvError.LoadFailed(resource, s"the bytedeco OpenCV jar is not on the classpath (${e.getMessage})")
+          CvError
+            .LoadFailed(
+              resource,
+              s"the bytedeco OpenCV jar is not on the classpath (${internal.Causes.describe(e)})"
+            )
+            .tap(_.addSuppressed(e))
         )
 
   /** Extracts a cascade and loads it, failing if the result is an empty classifier.
@@ -151,9 +180,7 @@ extension (mat: Mat)
     * released before returning, which is why the result is `Seq[Rect]` and not a live Mat — the rectangles
     * are copied out at the native boundary and stay valid after everything here is freed.
     *
-    * Best results come from a single-channel, histogram-equalised image; a colour Mat works but is slower. An
-    * empty Mat makes OpenCV throw, and that throw is deliberately not caught: it is a programmer error, not a
-    * data-dependent failure.
+    * Best results come from a single-channel, histogram-equalised image; a colour Mat works but is slower.
     *
     * @param scaleFactor
     *   how much the detection window grows per pyramid level. Just above 1 is slower and finds more.
@@ -161,6 +188,10 @@ extension (mat: Mat)
     *   how many overlapping detections a candidate needs to survive. Higher is stricter.
     * @param minSize
     *   objects smaller than this are ignored. Setting it is the cheapest speed-up available.
+    * @throws IllegalArgumentException
+    *   if `scaleFactor` is not greater than 1 or `minNeighbors` is negative.
+    * @throws CvError.NativeCall
+    *   if OpenCV rejects the input or the classifier. An empty Mat is not rejected: it yields no rectangles.
     */
   def detect(
       classifier: CascadeClassifier,
@@ -171,15 +202,16 @@ extension (mat: Mat)
     require(scaleFactor > 1.0, s"scaleFactor must be greater than 1, was $scaleFactor")
     require(minNeighbors >= 0, s"minNeighbors cannot be negative, was $minNeighbors")
     Managed.use(MatOfRect()): out =>
-      minSize match
-        // The 3rd int is OpenCV's legacy CV_HAAR_* flag word, ignored by every non-old-format cascade; 0
-        // is the only value the modern implementation honours.
-        case Some(s) => classifier.detectMultiScale(mat, out, scaleFactor, minNeighbors, 0, s.toCv)
-        case None => classifier.detectMultiScale(mat, out, scaleFactor, minNeighbors)
+      Cv.orThrow("CascadeClassifier.detectMultiScale"):
+        minSize match
+          // The 3rd int is OpenCV's legacy CV_HAAR_* flag word, ignored by every non-old-format cascade; 0
+          // is the only value the modern implementation honours.
+          case Some(s) => classifier.detectMultiScale(mat, out, scaleFactor, minNeighbors, 0, s.toCv)
+          case None => classifier.detectMultiScale(mat, out, scaleFactor, minNeighbors)
       out.toArray.map(Rect.from).toSeq
 
 /** The high-level Haar-detection verb on [[Image]] — an extension method so it sits beside [[Cascades]] and
-  * the mid-level `Mat.detect` above. `import scalacv.*` gives `image.detectHaar(classifier)`.
+  * the mid-level `Mat.detect` above. `import scalacv.vision.*` gives `image.detectHaar(classifier)`.
   */
 extension (img: Image)
 

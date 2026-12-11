@@ -73,6 +73,19 @@ class ManagedTest extends munit.FunSuite:
     val e = intercept[IllegalStateException](img.width)
     assert(e.getMessage.contains("already been released or consumed"), e.getMessage)
 
+  test("a released Managed prints as released rather than throwing or printing null"):
+    val m = Managed(Mat(2, 2, CvType.CV_8UC1))
+    assert(m.toString.startsWith("Managed(Mat ["), m.toString)
+    m.release()
+    assertEquals(m.toString, "Managed(<released>)")
+
+  test("a spent BorrowedMat prints as spent rather than throwing"):
+    Managed.use(Mat(2, 2, CvType.CV_8UC1)): frame =>
+      val view = new BorrowedMat(frame)
+      assert(view.toString.startsWith("BorrowedMat(Mat ["), view.toString)
+      view.invalidate()
+      assertEquals(view.toString, "BorrowedMat(<spent>)")
+
   test("use releases on the happy path"):
     val m = Managed(Mat(8, 8, CvType.CV_8UC1))
     assertEquals(m.use(_.rows), 8)

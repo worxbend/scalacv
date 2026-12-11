@@ -20,31 +20,34 @@ object GrayBlurCloneBench:
     try Bench.blackhole(out.get.rows)
     finally out.release()
 
+  private val Side = Size(5, 5) // blurRadius = 2
+
+  /** The two shapes under test, each producing its blurred output from the borrowed grey frame. */
+  private val Shapes: Seq[(String, Mat => Managed[Mat])] = Seq(
+    "clone+blur (old)" -> (g => Managed(g.clone()).pipe(_.gaussianBlur(Side))),
+    "blur direct (new)" -> (g => g.gaussianBlur(Side))
+  )
+
   def main(args: Array[String]): Unit =
     OpenCv.load()
 
-    val sizes = Seq(640 -> 480, 1920 -> 1080)
-    val side = Size(5, 5) // blurRadius = 2
+    val sizes = BenchImages.StandardSizes.filter((w, _) => w < 3840)
 
     println("=== gray+blur output hashes (must be identical for both shapes) ===")
     // Scope-owned, so `cloned` is freed even when the `direct` blur throws.
     for (w, h) <- sizes do
       Managed.scope: own =>
         val g = own(BenchImages.gray(w, h))
-        val cloned = own.adopt(Managed(g.clone()).pipe(_.gaussianBlur(side)))
-        val direct = own.adopt(g.gaussianBlur(side))
+        val Seq(cloned, direct) = Shapes.map((_, run) => own.adopt(run(g))): @unchecked
         println(f"${w}x$h%-9s cloned=${PixelHash.of(cloned)}  direct=${PixelHash.of(direct)}")
 
     val results =
       for
         (w, h) <- sizes
-        (label, run) <- Seq[(String, Mat => Unit)](
-          "clone+blur (old)" -> (g => consume(Managed(g.clone()).pipe(_.gaussianBlur(side)))),
-          "blur direct (new)" -> (g => consume(g.gaussianBlur(side)))
-        )
+        (label, run) <- Shapes
       yield
-        val iters = if w >= 1920 then 3000 else 8000
+        val iters = Bench.iterationsFor(w, uhd = 3000, fhd = 3000, vga = 8000)
         Managed.use(BenchImages.gray(w, h)): g =>
-          Bench.measure(f"grayblur ${w}x$h $label", warmup = iters / 3, iterations = iters)(run(g))
+          Bench.measure(f"grayblur ${w}x$h $label", warmup = iters / 3, iterations = iters)(consume(run(g)))
 
     Bench.report("gray+blur clone elimination", results)

@@ -1,6 +1,6 @@
 package scalacv
 
-import java.nio.file.{Files, Path}
+import java.nio.file.Files
 
 import org.opencv.core.Mat
 
@@ -19,10 +19,6 @@ import org.opencv.core.Mat
 class ImageOwnershipTest extends SuiteTempDirectories:
 
   override def beforeAll(): Unit = OpenCv.load()
-
-  private def tempDir(): Path =
-    val d = suiteTempDirectory("scalacv-image-own")
-    d
 
   test(
     "a transform that fails natively surfaces CvError.NativeCall naming the op, spends the image and frees the source Mat"
@@ -72,7 +68,8 @@ class ImageOwnershipTest extends SuiteTempDirectories:
 
     val img2 = Image.blank(8, 8)
     val raw2 = img2.mat
-    val unwritable = tempDir().resolve("no-such-subdir").resolve("x.png").toString
+    val unwritable =
+      suiteTempDirectory("scalacv-image-own").resolve("no-such-subdir").resolve("x.png").toString
     img2.write(unwritable) match
       case Left(_: CvError.EncodeFailed) => ()
       case other => fail(s"expected EncodeFailed, got $other")
@@ -133,7 +130,7 @@ class ImageOwnershipTest extends SuiteTempDirectories:
     intercept[IllegalStateException](img2.width)
 
     // Encoding completes before the destination is touched, so a failed encode leaves no file behind.
-    val target = tempDir().resolve("empty.png")
+    val target = suiteTempDirectory("scalacv-image-own").resolve("empty.png")
     assert(Managed.use(Mat())(m => Images.write(target.toString, m)).isLeft)
     assert(!Files.exists(target), s"a failed encode must not create $target")
 

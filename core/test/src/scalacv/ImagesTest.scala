@@ -22,12 +22,9 @@ class ImagesTest extends SuiteTempDirectories:
   /** A 48x32 BGR Mat: dark grey background, a filled red square in the top-left corner. */
   private def fixture(): Mat =
     val m = Mat(Height, Width, CvType.CV_8UC3, CvScalar(20, 30, 40))
-    Imgproc.rectangle(m, CvPoint(4, 4), CvPoint(20, 20), CvScalar(0, 0, 255), -1)
-    m
-
-  private def tempDir(): Path =
-    val d = suiteTempDirectory("scalacv-images")
-    d
+    Cleanup.releasingOnFailure(m.release()):
+      Imgproc.rectangle(m, CvPoint(4, 4), CvPoint(20, 20), CvScalar(0, 0, 255), -1)
+      m
 
   private def assertSamePixels(a: Mat, b: Mat)(using munit.Location): Unit =
     assertEquals(a.rows, b.rows)
@@ -48,7 +45,7 @@ class ImagesTest extends SuiteTempDirectories:
         case Right(decoded) => decoded.use(assertSamePixels(src, _))
 
   test("write/read round-trips through the filesystem"):
-    val file = tempDir().resolve("drawn.png")
+    val file = suiteTempDirectory("scalacv-images").resolve("drawn.png")
     Managed.use(fixture()): src =>
       assertEquals(Images.write(file.toString, src), Right(()))
       assert(Files.exists(file))
@@ -57,14 +54,14 @@ class ImagesTest extends SuiteTempDirectories:
         case Right(back) => back.use(assertSamePixels(src, _))
 
   test("read honours the flags — Grayscale collapses three channels to one"):
-    val file = tempDir().resolve("grey.png")
+    val file = suiteTempDirectory("scalacv-images").resolve("grey.png")
     Managed.use(fixture())(src => assertEquals(Images.write(file.toString, src), Right(())))
     Images.read(file.toString, ImreadFlags.Grayscale) match
       case Left(e) => fail(s"read failed: $e")
       case Right(m) => assertEquals(m.use(_.channels), 1)
 
   test("read of a nonexistent path is a Left, not an empty Mat"):
-    val missing = tempDir().resolve("definitely-not-here.png").toString
+    val missing = suiteTempDirectory("scalacv-images").resolve("definitely-not-here.png").toString
     Images.read(missing) match
       case Right(m) => m.release(); fail("a missing file must not produce a usable Mat")
       case Left(e) =>
@@ -72,13 +69,13 @@ class ImagesTest extends SuiteTempDirectories:
         assert(e.getMessage.contains(missing), e.getMessage)
 
   test("read of a directory is a Left"):
-    val dir = tempDir().toString
+    val dir = suiteTempDirectory("scalacv-images").toString
     Images.read(dir) match
       case Right(m) => m.release(); fail("a directory must not produce a usable Mat")
       case Left(e) => assert(e.isInstanceOf[CvError.DecodeFailed], s"expected DecodeFailed, got $e")
 
   test("read of a file that is not an image is a Left"):
-    val junk = tempDir().resolve("not-an-image.png")
+    val junk = suiteTempDirectory("scalacv-images").resolve("not-an-image.png")
     Files.write(junk, "this is text, not a PNG".getBytes("UTF-8"))
     assert(Images.read(junk.toString).isLeft)
 
@@ -87,7 +84,7 @@ class ImagesTest extends SuiteTempDirectories:
     // across all of them and every one of its three suggestions was wrong two times out of three. Reading
     // the bytes on the JVM makes them distinguishable; this pins that they stay distinct and keep naming
     // the file.
-    val dir = tempDir()
+    val dir = suiteTempDirectory("scalacv-images")
     val missing = dir.resolve("definitely-not-here.png")
     val junk = dir.resolve("not-an-image.png")
     Files.write(junk, "this is text, not a PNG".getBytes("UTF-8"))
@@ -101,7 +98,7 @@ class ImagesTest extends SuiteTempDirectories:
     assertEquals(details.distinct.size, 3, s"the three causes must not share one message: $details")
 
   test("read of an empty file says the file is empty"):
-    val empty = tempDir().resolve("empty.png")
+    val empty = suiteTempDirectory("scalacv-images").resolve("empty.png")
     Files.createFile(empty)
     Images.read(empty.toString) match
       case Right(m) => m.release(); fail("a zero-byte file must not produce a usable Mat")
@@ -116,7 +113,7 @@ class ImagesTest extends SuiteTempDirectories:
     // different, nonexistent file: imwrite returned false and imread returned an empty Mat, on a path that
     // was perfectly valid. Doing the I/O on the JVM removes the narrowing. This assertion holds on Linux
     // and macOS either way — POSIX open takes the bytes verbatim — so it is the pin for the Windows job.
-    val dir = tempDir()
+    val dir = suiteTempDirectory("scalacv-images")
     // A JVM whose sun.jnu.encoding cannot represent these characters at all would fail below for a reason
     // that has nothing to do with the code under test, so probe for that and skip rather than fail.
     val probe = dir.resolve("проба")
@@ -138,7 +135,10 @@ class ImagesTest extends SuiteTempDirectories:
     // caught explicitly: Cv.attempt does not, and an Either-returning function must not throw it.
     // The NUL is spelled as a char rather than as a string escape, so that this source file does not
     // itself have to contain a NUL byte.
-    val bad = tempDir().resolve("nulbyte.png").toString.replace("nulbyte", s"nul${0.toChar}byte")
+    val bad = suiteTempDirectory("scalacv-images")
+      .resolve("nulbyte.png")
+      .toString
+      .replace("nulbyte", s"nul${0.toChar}byte")
     Managed.use(fixture()): src =>
       Images.write(bad, src) match
         case Right(_) => fail("a path containing a NUL byte must not report a successful write")
@@ -165,14 +165,14 @@ class ImagesTest extends SuiteTempDirectories:
   test("write to an unwritable path is a Left"):
     // A parent directory that does not exist: imwrite signals this by returning false rather than
     // throwing, which is the half of write() that Cv.attempt alone would miss.
-    val bad = tempDir().resolve("no-such-subdir").resolve("out.png").toString
+    val bad = suiteTempDirectory("scalacv-images").resolve("no-such-subdir").resolve("out.png").toString
     Managed.use(fixture()): src =>
       Images.write(bad, src) match
         case Right(_) => fail("writing under a missing directory must not report success")
         case Left(e) => assert(e.getMessage.contains(bad), e.getMessage)
 
   test("write with an unknown extension is EncodeFailed — the throwing failure mode"):
-    val bad = tempDir().resolve("out.notaformat").toString
+    val bad = suiteTempDirectory("scalacv-images").resolve("out.notaformat").toString
     Managed.use(fixture()): src =>
       Images.write(bad, src) match
         case Left(_: CvError.EncodeFailed) => ()
@@ -191,7 +191,7 @@ class ImagesTest extends SuiteTempDirectories:
         case other => fail(s"expected EncodeFailed, got $other")
 
   test("write of an empty Mat is EncodeFailed naming the path"):
-    val file = tempDir().resolve("empty.png").toString
+    val file = suiteTempDirectory("scalacv-images").resolve("empty.png").toString
     Managed.use(Mat()): empty =>
       Images.write(file, empty) match
         case Left(e: CvError.EncodeFailed) =>
@@ -200,7 +200,7 @@ class ImagesTest extends SuiteTempDirectories:
         case other => fail(s"expected EncodeFailed, got $other")
 
   test("a file above 2 GB is a Left, not an OutOfMemoryError"):
-    val huge = tempDir().resolve("huge.png")
+    val huge = suiteTempDirectory("scalacv-images").resolve("huge.png")
     try
       Using.resource(RandomAccessFile(huge.toFile, "rw"))(_.setLength(3L << 30))
       assume(Files.size(huge) == (3L << 30), "this filesystem did not produce a 3 GB sparse file")

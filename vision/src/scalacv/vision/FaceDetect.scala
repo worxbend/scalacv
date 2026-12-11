@@ -32,8 +32,14 @@ final case class Face(box: Rect, landmarks: Seq[Point], score: Float):
 
   /** The subject's left eye — image-right. */
   def leftEye: Point = landmarks(1)
+
+  /** The tip of the nose. */
   def noseTip: Point = landmarks(2)
+
+  /** The subject's right mouth corner — image-left. */
   def rightMouthCorner: Point = landmarks(3)
+
+  /** The subject's left mouth corner — image-right. */
   def leftMouthCorner: Point = landmarks(4)
 
   /** This face's [[box]] intersected with a `width`×`height` frame, or `None` when the box falls entirely
@@ -113,9 +119,10 @@ final case class Face(box: Rect, landmarks: Seq[Point], score: Float):
   */
 object FaceDetect:
 
-  /** `FaceDetectorYN` is one of the 185 generated types with no public `release()`, so it needs the
-    * `delete(long)` bridge. Public so callers who build their own detector — with a `MatOfByte` buffer, or a
-    * non-default `topK` — can `import FaceDetect.given` and manage it on the same terms.
+  /** `FaceDetectorYN` is one of the generated types with no public `release()` (see
+    * [[scalacv.Releasable.nativeHandle]]), so it needs the `delete(long)` bridge. Public so callers who build
+    * their own detector — with a `MatOfByte` buffer, or a non-default `topK` — can `import FaceDetect.given`
+    * and manage it on the same terms.
     *
     * This is the same one-liner every other handle type uses ([[Cascades]], [[Dnn]], [[Qr]], [[Aruco]]):
     * [[Releasable.nativeHandle]] reads the address, then disarms the binding's unconditional `finalize()`
@@ -128,8 +135,8 @@ object FaceDetect:
     * Current thread: JavaThread "Finalizer"
     * }}}
     *
-    * The hazard belongs to every one of the 185 types, not to YuNet, so the fix lives in `handle` rather than
-    * here.
+    * The hazard belongs to every generated type with no public `release()`, not to YuNet, so the fix lives in
+    * `handle` rather than here.
     */
   given Releasable[FaceDetectorYN] = Releasable.nativeHandle
 
@@ -258,7 +265,8 @@ object FaceDetect:
     *   `CV_8UC3` and fails inside the DNN module otherwise, with a message about layer shapes that says
     *   nothing about the real mistake. Convert with `image.cvtColor(ColorConversion.GrayToBgr)` first.
     * @throws CvError.NativeCall
-    *   if the result Mat is not `ResultColumns` wide — i.e. a model that is not this YuNet.
+    *   if the result Mat is not `ResultColumns` wide or its element type is not `CV_32F` — i.e. a model that
+    *   is not this YuNet.
     */
   def detect(detector: FaceDetectorYN, image: Mat): Seq[Face] =
     require(!image.empty(), "FaceDetect.detect needs a non-empty image")
@@ -280,16 +288,15 @@ object FaceDetect:
       // faces stays a 0x0 Mat when nothing was found, so cols() is 0 too — the empty() check has to come
       // before the column-count check or every blank frame looks like a corrupt model.
       if status <= 0 || faces.empty() || faces.rows == 0 then Seq.empty
-      else if faces.cols != ResultColumns then
+      else if faces.cols != ResultColumns || faces.depth() != CvType.CV_32F then
         throw internal.ModelOutput.mismatch(
           "decoding the FaceDetectorYN result",
-          s"expected $ResultColumns columns (x, y, w, h, 5 landmark pairs, score) but the model " +
-            s"produced ${faces.cols}. This is not the YuNet this API decodes."
+          s"expected $ResultColumns CV_32F columns (x, y, w, h, 5 landmark pairs, score) but the model " +
+            s"produced ${faces.cols} of ${CvType.typeToString(faces.`type`())}. " +
+            "This is not the YuNet this API decodes."
         )
       else
         val row = Array.ofDim[Float](ResultColumns)
-        // Mat.get(r, 0, row) throws UnsupportedOperationException for a non-CV_32F Mat, so the element
-        // type is checked by the read itself rather than asserted here.
         (0 until faces.rows).map { r =>
           faces.get(r, 0, row)
           Face(
@@ -332,7 +339,8 @@ object FaceDetect:
   def downloadModel(into: Path): Either[CvError, Path] = Models.fetch(modelSpec, into)
 
 /** The high-level face verbs on [[Image]] — extension methods so YuNet detection lives beside [[FaceDetect]]
-  * rather than in the image class. `import scalacv.*` gives `image.faces(detector)` and `image.markFaces(…)`.
+  * rather than in the image class. `import scalacv.vision.*` gives `image.faces(detector)` and
+  * `image.markFaces(…)`.
   */
 extension (img: Image)
 

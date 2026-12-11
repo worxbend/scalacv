@@ -20,7 +20,7 @@ final case class Color(red: Int, green: Int, blue: Int, alpha: Int = 255):
   /** The same colour at a new alpha, clamped to `[0, 255]` — unlike the constructor, which rejects
     * out-of-range channels.
     */
-  def withAlpha(a: Int): Color = copy(alpha = clamp(a))
+  def withAlpha(a: Int): Color = copy(alpha = Color.clampChannel(a))
 
   /** Reduces the alpha by `amount` in `[0, 1]` — `fadeOut(0.5)` is half as opaque. */
   def fadeOut(amount: Double): Color = withAlpha((alpha * (1 - amount)).round.toInt)
@@ -89,12 +89,14 @@ final case class Color(red: Int, green: Int, blue: Int, alpha: Int = 255):
   // (ci/binary-compatibility.py) forbids removing it. Use [[toBgrScalar]].
   private[scalacv] def toBgr: Scalar = toBgrScalar
 
-  private def clamp(v: Int): Int = math.max(0, math.min(255, v))
   private def mix(a: Int, b: Int, t: Double): Int = (a + (b - a) * t).round.toInt
 
 object Color:
 
   private def clampUnit(v: Double): Double = math.max(0.0, math.min(1.0, v))
+
+  /** Clamps a channel value into `[0, 255]`. */
+  private[graphs] def clampChannel(v: Int): Int = math.max(0, math.min(255, v))
 
   def rgb(red: Int, green: Int, blue: Int): Color = Color(red, green, blue)
   def rgba(red: Int, green: Int, blue: Int, alpha: Int): Color = Color(red, green, blue, alpha)
@@ -167,5 +169,5 @@ object Color:
   */
 extension (self: Scalar)
   def toColor: Color =
-    def channel(v: Double): Int = math.max(0, math.min(255, v.round.toInt))
+    def channel(v: Double): Int = Color.clampChannel(v.round.toInt)
     Color(red = channel(self.v2), green = channel(self.v1), blue = channel(self.v0))

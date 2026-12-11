@@ -34,7 +34,7 @@ object ToMatBench:
   def main(args: Array[String]): Unit =
     OpenCv.load()
 
-    val sizes = Seq(640 -> 480, 1920 -> 1080, 3840 -> 2160)
+    val sizes = BenchImages.StandardSizes
 
     // Correctness: hash the resulting Mat so before/after is provably pixel-exact.
     println("=== fromBufferedImage output hashes (must be identical before/after) ===")
@@ -49,7 +49,7 @@ object ToMatBench:
         (name, mk) <- Seq[(String, (Int, Int) => BufferedImage)]("3BYTE_BGR" -> bgr, "INT_ARGB" -> argb)
       yield
         val src = mk(w, h)
-        val iters = if w >= 3840 then 500 else if w >= 1920 then 2000 else 8000
+        val iters = Bench.iterationsFor(w, uhd = 500, fhd = 2000, vga = 8000)
         Bench.measure(f"fromBufferedImage ${w}x$h $name", warmup = iters / 3, iterations = iters):
           val img = Image.fromBufferedImage(src)
           try Bench.blackhole(img.width)

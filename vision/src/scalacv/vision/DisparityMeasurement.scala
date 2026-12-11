@@ -17,7 +17,13 @@ final class DisparityMeasurement private (
   /** Height in pixels; access after close is rejected. */
   def height: Int = values.get.rows
 
-  /** A valid disparity in pixels, or None for an invalid correspondence. */
+  /** A valid disparity in pixels, or None for an invalid correspondence.
+    *
+    * @throws IllegalArgumentException
+    *   if `(x, y)` lies outside the map.
+    * @throws java.lang.IllegalStateException
+    *   after [[close]].
+    */
   def at(x: Int, y: Int): Option[Double] =
     require(x >= 0 && x < width && y >= 0 && y < height, "sample outside disparity map")
     Option.when(mask.get.get(y, x)(0) != 0)(values.get.get(y, x)(0))
@@ -30,6 +36,11 @@ final class DisparityMeasurement private (
 
   /** Display-only image using an explicit fixed pixel scale; invalid pixels are black. This is not metric
     * depth: depth additionally requires calibrated focal length and baseline.
+    *
+    * @throws IllegalArgumentException
+    *   if `maxDisparityPixels` is not finite and positive.
+    * @throws java.lang.IllegalStateException
+    *   after [[close]].
     */
   def visualize(maxDisparityPixels: Double): Image =
     require(
@@ -49,6 +60,9 @@ final class DisparityMeasurement private (
 object DisparityMeasurement:
   /** Copies a borrowed CV_32FC1 pixel-disparity matrix, deriving an independent validity mask. Positive
     * finite values are valid. Zero, negative and nonfinite values are unknown.
+    *
+    * @throws IllegalArgumentException
+    *   if `pixels` is not a nonempty 2-D CV_32FC1 matrix.
     */
   def fromPixels(pixels: Mat): DisparityMeasurement =
     require(

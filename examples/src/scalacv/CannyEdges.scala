@@ -25,5 +25,5 @@ object CannyEdges:
     Files.write(out, png)
 
 @main def cannyDemo(out: String): Unit =
-  val p = CannyEdges.writeTo(java.nio.file.Path.of(out))
+  val p = CannyEdges.writeTo(Path.of(out))
   println(s"wrote ${Files.size(p)} bytes of edges to $p")

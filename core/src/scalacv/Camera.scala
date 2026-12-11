@@ -109,11 +109,13 @@ final class Camera private (private val handle: Managed[VideoCapture], sourceLab
     *
     * The recorder is sized from the **first transformed frame**, not from [[info]]. So `transform` may
     * resize, as long as it resizes every frame the same way: a size that changes part-way through is a
-    * `Left`, and a source that yields no frames at all returns `Right(0)` and creates no file. `transform`
-    * must hand back 8-bit frames — colour-convert, filter and annotate all do; an operation that widens the
-    * depth (a Sobel asked for `OutputDepth.Float32`, a raw disparity map) has to be brought back to 8 bits
-    * first, or [[Recorder.write]] rejects it. A frame that fails to encode is a `Left`, as is a recorder that
-    * cannot open (an unavailable codec, an unwritable path).
+    * `Left`, and a source that yields no frames at all returns `Right(0)` and creates no file. The first
+    * transformed frame also picks the stream's colour mode: a 1-channel transform (such as `_.gray`) records
+    * a greyscale video, anything else a colour one. `transform` must hand back 8-bit frames — colour-convert,
+    * filter and annotate all do; an operation that widens the depth (a Sobel asked for `OutputDepth.Float32`,
+    * a raw disparity map) has to be brought back to 8 bits first, or [[Recorder.write]] rejects it. A frame
+    * that fails to encode is a `Left`, as is a recorder that cannot open (an unavailable codec, an unwritable
+    * path).
     *
     * @param fps
     *   frames per second for the output; `0` derives it from the source, falling back to 30 when the source
@@ -142,7 +144,9 @@ final class Camera private (private val handle: Managed[VideoCapture], sourceLab
     // no equivalent source of truth, so it keeps the advisory-with-fallback treatment above.
     def writeFrame(processed: Image): Unit =
       val rec = recorder.getOrElse:
-        val opened = Recorder.open(path, processed.size, outFps, codec).fold(throw _, identity)
+        val opened = Recorder
+          .open(path, processed.size, outFps, codec, color = processed.channels != 1)
+          .fold(throw _, identity)
         recorder = Some(opened)
         opened
       // A source that renegotiates its resolution mid-stream (adaptive RTSP, an MSMF format change) is

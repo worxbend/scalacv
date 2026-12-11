@@ -18,19 +18,20 @@ class PixelHashTest extends munit.FunSuite:
   /** A deterministic single-channel grey scene — no image assets ship, so it is drawn. */
   private def grayScene(w: Int, h: Int): Mat =
     val m = Mat(h, w, CvType.CV_8UC1, CvScalar(40))
-    var i = 0
-    while i < 12 do
-      val x = (i * 61) % w
-      val y = (i * 27) % h
-      Imgproc.rectangle(
-        m,
-        org.opencv.core.Point(x, y),
-        org.opencv.core.Point(x + 40, y + 30),
-        CvScalar((i * 47) % 256),
-        -1
-      )
-      i += 1
-    m
+    Cleanup.releasingOnFailure(m.release()):
+      var i = 0
+      while i < 12 do
+        val x = (i * 61) % w
+        val y = (i * 27) % h
+        Imgproc.rectangle(
+          m,
+          org.opencv.core.Point(x, y),
+          org.opencv.core.Point(x + 40, y + 30),
+          CvScalar((i * 47) % 256),
+          -1
+        )
+        i += 1
+      m
 
   test("gaussianBlur is bit-identical on the borrowed frame and a clone, and never mutates its source"):
     for (w, h) <- Seq((640, 480), (320, 240)) do

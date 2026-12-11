@@ -40,8 +40,7 @@ class CoreOwnershipRegressionTest extends munit.FunSuite:
     val constructor = classOf[Camera].getDeclaredConstructor(classOf[Managed[?]], classOf[String])
     constructor.setAccessible(true)
     val handle = Managed(capture)
-    try constructor.newInstance(handle, "injected")
-    catch case error: Throwable => scala.util.Using.resource(handle)(_ => throw error)
+    Cleanup.releasingOnFailure(handle.release())(constructor.newInstance(handle, "injected"))
 
   test("snapshot reports decoder failures through its Either boundary"):
     val source = camera(new FailingBatchCapture)
@@ -71,24 +70,20 @@ class CoreOwnershipRegressionTest extends munit.FunSuite:
       delete.invoke(null, Long.box(address)): Unit
 
   test("an interrupted model download stops before a succeeding mirror and removes its temporary file"):
-    val dir = Files.createTempDirectory("scalacv-interrupt-")
-    val source = Files.createTempFile("scalacv-mirror-", ".bin")
-    Files.write(source, Array[Byte](1, 2, 3)): Unit
-    try
-      val spec = ModelSpec.unverified("model.bin", Seq("http://127.0.0.1:1/model", source.toUri.toString))
-      Thread.currentThread().interrupt()
-      var interrupted = false
-      try Models.fetch(spec, dir)
-      catch case _: InterruptedException => interrupted = true
-      assert(interrupted, "cancellation must propagate instead of trying the file mirror")
-      assert(Thread.currentThread().isInterrupted)
-      assert(!Files.exists(dir.resolve("model.bin")))
-      scala.util.Using.resource(Files.list(dir))(paths => assertEquals(paths.count(), 0L))
-    finally
-      Thread.interrupted(): Unit
-      Files.deleteIfExists(dir.resolve("model.bin")): Unit
-      Files.deleteIfExists(source): Unit
-      Files.deleteIfExists(dir): Unit
+    TempDirs.withTempDirectory("scalacv-interrupt-"): dir =>
+      TempDirs.withTempDirectory("scalacv-mirror-"): mirrorDir =>
+        try
+          val source = Files.write(mirrorDir.resolve("mirror.bin"), Array[Byte](1, 2, 3))
+          val spec = ModelSpec.unverified("model.bin", Seq("http://127.0.0.1:1/model", source.toUri.toString))
+          Thread.currentThread().interrupt()
+          var interrupted = false
+          try Models.fetch(spec, dir)
+          catch case _: InterruptedException => interrupted = true
+          assert(interrupted, "cancellation must propagate instead of trying the file mirror")
+          assert(Thread.currentThread().isInterrupted)
+          assert(!Files.exists(dir.resolve("model.bin")))
+          scala.util.Using.resource(Files.list(dir))(paths => assertEquals(paths.count(), 0L))
+        finally Thread.interrupted(): Unit
 
   test("scope follows copies, in-place moves, identities and managed pipelines"):
     val scope = new Image.Scope
@@ -330,6 +325,73 @@ class CoreOwnershipRegressionTest extends munit.FunSuite:
     assert(observed eq failure)
     assertEquals(releases, 1)
     assertEquals(observed.getSuppressed.toSeq, Seq.empty)
+
+  test("releasingOnFailure suppresses a throwing release on the body failure"):
+    val body = IllegalArgumentException("body")
+    val cleanup = IllegalStateException("release")
+    var releases = 0
+    val observed = intercept[IllegalArgumentException]:
+      Cleanup.releasingOnFailure {
+        releases += 1
+        throw cleanup
+      }(throw body)
+    assert(observed eq body)
+    assertEquals(releases, 1)
+    assertEquals(body.getSuppressed.toSeq, Seq(cleanup))
+
+  test("releaseEach releases every item even when one throws, and returns the ranked failure"):
+    val released = scala.collection.mutable.ArrayBuffer.empty[Int]
+    val ordinary = IllegalStateException("release 1")
+    val linkage = LinkageError("release 3")
+    val winner = Cleanup.releaseEach(Seq(0, 1, 2, 3, 4)): i =>
+      released += i
+      if i == 1 then throw ordinary
+      if i == 3 then throw linkage
+    assertEquals(released.toSeq, Seq(0, 1, 2, 3, 4))
+    assert(winner.exists(_ eq linkage), s"winner $winner")
+    assertEquals(linkage.getSuppressed.toSeq, Seq(ordinary))
+
+  test("releaseEach keeps an in-flight primary over an ordinary release failure"):
+    val primary = IllegalArgumentException("body")
+    val cleanup = IllegalStateException("release")
+    val winner = Cleanup.releaseEach(Seq(()), Some(primary))(_ => throw cleanup)
+    assert(winner.exists(_ eq primary), s"winner $winner")
+    assertEquals(primary.getSuppressed.toSeq, Seq(cleanup))
+
+  test("releaseEach answers None when nothing failed, and releaseAll throws the ranked failure"):
+    assertEquals(Cleanup.releaseEach(Seq(1, 2))(_ => ()), None)
+    val failure = IllegalStateException("release")
+    var attempts = 0
+    val observed = intercept[IllegalStateException]:
+      Cleanup.releaseAll(Seq(1, 2)): _ =>
+        attempts += 1
+        throw failure
+    assert(observed eq failure)
+    assertEquals(attempts, 2)
+
+  test("releasingAfter releases once after a successful body and returns its result"):
+    var releases = 0
+    assertEquals(Cleanup.releasingAfter(releases += 1)(42), 42)
+    assertEquals(releases, 1)
+
+  test("releasingAfter suppresses a release failure onto the body failure, releasing once"):
+    val body = IllegalArgumentException("body")
+    val cleanup = IllegalStateException("release")
+    var releases = 0
+    val observed = intercept[IllegalArgumentException]:
+      Cleanup.releasingAfter {
+        releases += 1
+        throw cleanup
+      }(throw body)
+    assert(observed eq body)
+    assertEquals(releases, 1)
+    assertEquals(body.getSuppressed.toSeq, Seq(cleanup))
+
+  test("releasingAfter throws the release failure after a successful body"):
+    val cleanup = IllegalStateException("release")
+    val observed = intercept[IllegalStateException]:
+      Cleanup.releasingAfter(throw cleanup)(42)
+    assert(observed eq cleanup)
 
   test("rethrowAfterRelease keeps the fill failure when release throws"):
     val primary = IllegalArgumentException("fill")

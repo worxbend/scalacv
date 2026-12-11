@@ -38,12 +38,10 @@ object Animation:
     * after a failure, a non-fatal close error is suppressed on it so the recorded failure is the one
     * reported.
     */
-  private def closeAfter(recorder: Recorder, failure: Throwable | Null): Unit =
-    failure match
-      case null => recorder.close()
-      case primary: Throwable =>
-        try recorder.close()
-        catch case NonFatal(e) => primary.addSuppressed(e)
+  private def closeAfter(recorder: Recorder, failure: Option[Throwable]): Unit =
+    failure.fold(recorder.close()): primary =>
+      try recorder.close()
+      catch case NonFatal(e) => primary.addSuppressed(e)
 
   /** Renders `count` frames as owned canvases, in frame order. If rendering throws, the canvases already
     * built are closed before the exception propagates: nobody else holds them yet.
@@ -55,21 +53,14 @@ object Animation:
     // already built when element k throws, so they would leak.
     val rendered = ArrayBuffer.empty[Image]
     Cleanup.releasingOnFailure(closeAll(rendered)):
-      var i = 0
-      while i < count do
-        rendered += frame(i).render(width, height, background)
-        i += 1
+      (0 until count).foreach(i => rendered += frame(i).render(width, height, background))
       rendered.toList
 
   /** Closes every image, even after one close throws; the first failure propagates with the later ones ranked
     * and suppressed on it by [[Cleanup.preferFailure]].
     */
   private def closeAll(images: Iterable[Image]): Unit =
-    var failure: Option[Throwable] = None
-    images.foreach: image =>
-      try image.close()
-      catch case e: Throwable => failure = Some(failure.fold(e)(Cleanup.preferFailure(_, e)))
-    failure.foreach(e => throw e)
+    Cleanup.releaseAll(images)(_.close())
 
   /** Renders `frames` frames — each the picture `frame(i)` drawn on a `width`×`height` `background` canvas —
     * and writes them to `path` as a video at `fps`. Returns the number of frames written, or a `Left` if the
@@ -100,26 +91,23 @@ object Animation:
           // One close, in the finally: the recorder is released exactly once however the loop ends, and the
           // close must run BEFORE `deletePartial` — the writer holds the file, and an open file will not
           // delete on Windows. Recording the failure and acting on it after the finally keeps that order
-          // with a single close call; the previous shape closed in the try and again in the catch, correct
-          // only because `Managed.release` happens to be idempotent.
+          // with a single close call.
           var written = 0L
-          var failure: Throwable | Null = null
+          var failure: Option[Throwable] = None
           try
-            var i = 0
-            while i < frames do
+            (0 until frames).foreach: i =>
               val canvas = frame(i).render(width, height, background)
               try recorder.write(canvas).fold(e => throw e, _ => written += 1)
               finally canvas.close()
-              i += 1
-          catch case e => failure = e
+          catch case e => failure = Some(e)
           finally closeAfter(recorder, failure)
           // A CvError (a failed encode) becomes a Left; a bad Picture's IllegalArgumentException stays a throw.
           failure match
-            case null => Right(written)
-            case cv: CvError =>
+            case None => Right(written)
+            case Some(cv: CvError) =>
               deletePartial(path, cv)
               Left(cv)
-            case other: Throwable =>
+            case Some(other) =>
               deletePartial(path, other)
               throw other
 
@@ -162,10 +150,7 @@ object Animation:
       frame: Int => Picture
   )(f: Image => Unit): Unit =
     require(count >= 0, s"count cannot be negative, got $count")
-    var i = 0
-    while i < count do
-      Image.scoped(frame(i).render(width, height, background))(f)
-      i += 1
+    (0 until count).foreach(i => Image.scoped(frame(i).render(width, height, background))(f))
 
   /** Renders `frames` frames and writes them to `path` as an **animated GIF** at `fps` — the shareable format
     * for a short loop (a demo, a rendered chart animation). `loop` true repeats forever. Returns the number

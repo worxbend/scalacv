@@ -1,6 +1,6 @@
 package scalacv.bench
 
-import org.opencv.core.{CvType, Mat, Scalar as CvScalar}
+import org.opencv.core.{CvType, Mat, Point as CvPoint, Scalar as CvScalar}
 import org.opencv.imgproc.Imgproc
 
 import scalacv.{Cleanup, Managed}
@@ -10,6 +10,9 @@ import scalacv.{Cleanup, Managed}
   * (see `examples/Fixtures`), so everything is drawn or filled programmatically.
   */
 object BenchImages:
+
+  /** The VGA, Full HD and 4K UHD frame sizes, as (width, height), most benchmarks sweep. */
+  val StandardSizes: Seq[(Int, Int)] = Seq(640 -> 480, 1920 -> 1080, 3840 -> 2160)
 
   /** A deterministic BGR scene of the given size with hard edges and gradients — realistic input for
     * colour/edge/resize pipelines. Caller owns the returned Mat; a failed draw releases it before rethrowing.
@@ -26,8 +29,8 @@ object BenchImages:
         val h = 20 + (i * 53) % (height / 3 + 1)
         Imgproc.rectangle(
           m,
-          org.opencv.core.Point(x, y),
-          org.opencv.core.Point(x + w, y + h),
+          CvPoint(x, y),
+          CvPoint(x + w, y + h),
           CvScalar((i * 40) % 256, (i * 90) % 256, (i * 150) % 256),
           -1
         )
@@ -44,8 +47,8 @@ object BenchImages:
       // A diagonal band so the content is not uniform (matters for depth conversions).
       Imgproc.line(
         m,
-        org.opencv.core.Point(0, 0),
-        org.opencv.core.Point(width, height),
+        CvPoint(0, 0),
+        CvPoint(width, height),
         CvScalar(200, 150, 100, 250),
         math.max(1, height / 20)
       )

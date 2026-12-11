@@ -13,6 +13,8 @@ from pathlib import Path
 import subprocess
 import tempfile
 
+from release_modules import MODULES
+
 ROOT = Path(__file__).resolve().parents[1]
 BASELINES = {
     "v0.4.0": "3714fc10c1272fa29c23de22b35f2cf004c64d10",
@@ -21,7 +23,6 @@ BASELINES = {
     "v0.4.3": "7f2d0e6c5130b9ab8e81984afaa937e6526259fe",
     "v0.4.4": "32fd13a5c4aa8e1394703182cf0f163d40ac0d06",
 }
-MODULES = ("core", "vision", "graphs", "zio")
 VERSION = "0.23.1"
 SHA256 = "f2300a8531b68e25b678247874a1eae13a07d6842a4a1236845481fc90c5c6c7"
 

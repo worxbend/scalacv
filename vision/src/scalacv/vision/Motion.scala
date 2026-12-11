@@ -38,6 +38,7 @@ object Motion:
   *
   * {{{
   * import scalacv.*
+  * import scalacv.vision.*
   * OpenCv.load()
   *
   * val detector = MotionDetector.frameDifference()
@@ -72,11 +73,19 @@ object Motion:
   */
 trait MotionDetector extends AutoCloseable:
 
-  /** Feeds the next frame and reports what moved. The image is **borrowed** (read only), not consumed. */
+  /** Feeds the next frame and reports what moved. The image is **borrowed** (read only), not consumed.
+    *
+    * @throws java.lang.IllegalStateException
+    *   after [[close]].
+    * @throws CvError.NativeCall
+    *   if a native step fails. For [[MotionDetector.frameDifference]] that includes a frame whose size or
+    *   type differs from the retained baseline; the baseline is kept, so a matching frame can follow.
+    */
   def detect(image: Image): Motion
 
   /** Decodes an encoded image (a JPEG straight off an MJPEG stream, a PNG, …) and detects motion in it — the
-    * MJPEG-stream entry point. `Left` only if the bytes are not a decodable image.
+    * MJPEG-stream entry point. Undecodable bytes give a `Left`; a decoded frame behaves exactly like
+    * `detect(image)`, including what it throws.
     */
   def detect(encoded: Array[Byte]): Either[CvError, Motion] =
     Image
@@ -112,6 +121,9 @@ object MotionDetector:
     *   pre-blur applied before differencing, to suppress sensor noise; `0` disables it.
     * @param motionRatio
     *   the fraction of the frame that must change for [[Motion.moving]] to be `true`.
+    * @throws IllegalArgumentException
+    *   if `threshold` is outside `[0, 255]`, `minArea` or `blurRadius` is negative, `blurRadius` is too large
+    *   for its kernel side to fit an `Int`, or `motionRatio` is outside `[0, 1]`.
     */
   def frameDifference(
       threshold: Int = 25,
@@ -141,6 +153,8 @@ object MotionDetector:
     *   frame-fraction threshold for [[Motion.moving]].
     * @param learningRate
     *   how fast the model adapts; `-1` lets OpenCV choose automatically.
+    * @throws IllegalArgumentException
+    *   if `history` is below 1, `minArea` is negative, or `motionRatio` is outside `[0, 1]`.
     */
   def backgroundSubtraction(
       history: Int = 200,
@@ -226,7 +240,7 @@ object MotionDetector:
             Motion.still
           case prev =>
             taken = Some(prev)
-            // absdiff throws CvException when this frame's size or type differs from the baseline.
+            // absdiff throws CvError.NativeCall when this frame's size or type differs from the baseline.
             val motion = difference(prev.get, current.get)
             prev.release() // absdiff has returned; this call still owns the Mat it took out
             taken = None

@@ -19,6 +19,15 @@ private[scalacv] object Cleanup:
     try body
     catch case original: Throwable => rethrowAfterRelease(original)(release)
 
+  /** Runs `body`, then `release` whatever happened: a `finally` that cannot mask the body's failure. When
+    * both throw, [[preferFailure]] ranks them, so an ordinary release failure is suppressed on the body's
+    * failure instead of replacing it. After a successful body a release failure propagates.
+    */
+  def releasingAfter[A](release: => Unit)(body: => A): A =
+    val result = releasingOnFailure(release)(body)
+    release
+    result
+
   /** Runs `release`, then throws `primary` — or, when the release throws as well, whichever of the two
     * [[preferFailure]] ranks higher, with the other suppressed on it.
     */
@@ -29,6 +38,26 @@ private[scalacv] object Cleanup:
     catch
       case secondary: Throwable =>
         preferFailure(primary, secondary)
+
+  /** Releases every item in order, even after one release throws, and returns the failure that should
+    * propagate: `primary` and every release failure folded together by [[preferFailure]], or `None` when
+    * there was no `primary` and every release succeeded. The caller decides what to do with the winner — a
+    * winner that is `primary` itself means the in-flight failure still stands.
+    */
+  def releaseEach[A](items: IterableOnce[A], primary: Option[Throwable] = None)(
+      release: A => Unit
+  ): Option[Throwable] =
+    items.iterator.foldLeft(primary): (ranked, item) =>
+      try
+        release(item)
+        ranked
+      catch
+        case failure: Throwable =>
+          Some(ranked.fold(failure)(preferFailure(_, failure)))
+
+  /** Releases every item in order, then throws the highest-ranked release failure, if any. */
+  def releaseAll[A](items: IterableOnce[A])(release: A => Unit): Unit =
+    releaseEach(items)(release).foreach(failure => throw failure)
 
   /** Ranks two failures the way `scala.util.Using` does. A higher score wins; on a tie `primary` wins. The
     * loser is suppressed on the winner, unless both are the same throwable.

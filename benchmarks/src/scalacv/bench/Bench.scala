@@ -1,5 +1,14 @@
 package scalacv.bench
 
+import java.lang.management.ManagementFactory
+import java.util.Arrays
+
+import scala.jdk.CollectionConverters.*
+
+import org.opencv.core.Core
+
+import scalacv.Cleanup
+
 /** A small, honest micro-benchmark harness.
   *
   * Not JMH — see the `benchmarks` module scaladoc for why — but it does the things that make a timing number
@@ -33,8 +42,8 @@ object Bench:
       case null => 0L
       case n: Long => n
       case n: Int => n.toLong
-      case a: Array[Byte] => java.util.Arrays.hashCode(a).toLong
-      case a: Array[Int] => java.util.Arrays.hashCode(a).toLong
+      case a: Array[Byte] => Arrays.hashCode(a).toLong
+      case a: Array[Int] => Arrays.hashCode(a).toLong
       case other => other.hashCode.toLong
     sink ^= h
 
@@ -49,8 +58,14 @@ object Bench:
       f"$name%-38s $meanMicros%10.2f µs  ± $ci95Micros%7.2f (95%%)   cv=$cvPercent%5.1f%%  n=$n"
 
   object Result:
-    /** The mean and sample standard deviation (n - 1 denominator) of `samples`, in nanoseconds. */
+    /** The mean and sample standard deviation (n - 1 denominator) of `samples`, in nanoseconds. Needs at
+      * least two samples: with fewer the n - 1 denominator makes the deviation NaN.
+      */
     def fromSamples(name: String, samples: Array[Long]): Result =
+      require(
+        samples.length >= 2,
+        s"$name: need at least 2 samples for a standard deviation, got ${samples.length}"
+      )
       val n = samples.length
       var sum = 0.0
       var k = 0
@@ -65,6 +80,8 @@ object Bench:
     * call to `body`; `body` must consume its own output via [[blackhole]].
     */
   def measure(name: String, warmup: Int = 2000, iterations: Int = 5000)(body: => Unit): Result =
+    require(iterations >= 2, s"$name: need at least 2 iterations, got $iterations")
+    require(warmup >= 0, s"$name: warmup must not be negative, got $warmup")
     var i = 0
     while i < warmup do { body; i += 1 }
     val samples = new Array[Long](iterations)
@@ -76,12 +93,27 @@ object Bench:
       i += 1
     Result.fromSamples(name, samples)
 
+  /** The iteration count for a frame `width` wide: `uhd` from 3840 up, `fhd` from 1920 up, `vga` below. Big
+    * frames get fewer iterations so a run stays a few seconds.
+    */
+  def iterationsFor(width: Int, uhd: Int, fhd: Int, vga: Int): Int =
+    if width >= 3840 then uhd else if width >= 1920 then fhd else vga
+
+  /** Runs `body`, then puts OpenCV's native thread count back to what it was, whatever `body` did to it. */
+  def restoringNativeThreads[A](body: => A): A =
+    val previous = Core.getNumThreads()
+    Cleanup.releasingAfter(Core.setNumThreads(previous))(body)
+
+  /** Runs `body` with OpenCV on `n` native threads, then restores the previous count. */
+  def withNativeThreads[A](n: Int)(body: => A): A =
+    restoringNativeThreads:
+      Core.setNumThreads(n)
+      body
+
   /** Header printed once per run so a pasted table is self-describing. */
   def environment: String =
     val rt = Runtime.getRuntime
-    val gc = java.lang.management.ManagementFactory.getGarbageCollectorMXBeans.toArray
-      .map(_.asInstanceOf[java.lang.management.GarbageCollectorMXBean].getName)
-      .mkString(", ")
+    val gc = ManagementFactory.getGarbageCollectorMXBeans.asScala.map(_.getName).mkString(", ")
     val jvm = s"${sys.props("java.vm.name")} ${sys.props("java.vm.version")}"
     val os = s"${sys.props("os.name")} ${sys.props("os.arch")}"
     s"JVM: $jvm\nOS:  $os\nCPUs: ${rt.availableProcessors}   GC: $gc"

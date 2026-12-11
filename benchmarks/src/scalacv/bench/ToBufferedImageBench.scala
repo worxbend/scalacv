@@ -1,6 +1,7 @@
 package scalacv.bench
 
 import java.awt.image.{BufferedImage, DataBufferByte}
+import java.util.Arrays
 
 import scala.util.Using
 
@@ -16,9 +17,11 @@ import scalacv.*
   */
 object ToBufferedImageBench:
 
-  private def hashOf(img: BufferedImage): Long =
-    val data = img.getRaster.getDataBuffer.asInstanceOf[DataBufferByte].getData
-    java.util.Arrays.hashCode(data).toLong
+  /** The backing bytes of an 8-bit `img`; every image `toBufferedImage` returns here is byte-backed. */
+  private def pixels(img: BufferedImage): Array[Byte] =
+    img.getRaster.getDataBuffer.asInstanceOf[DataBufferByte].getData
+
+  private def hashOf(img: BufferedImage): Long = Arrays.hashCode(pixels(img)).toLong
 
   /** A deterministic 8-bit image with `channels` channels, owned by the caller. */
   private def fixture(width: Int, height: Int, channels: Int): Image =
@@ -27,7 +30,7 @@ object ToBufferedImageBench:
   def main(args: Array[String]): Unit =
     OpenCv.load()
 
-    val sizes = Seq(640 -> 480, 1920 -> 1080, 3840 -> 2160)
+    val sizes = BenchImages.StandardSizes
     val channels = Seq(1, 3, 4)
 
     // Correctness: print a hash per (size, channels) so before/after can be diffed by eye and in CI.
@@ -39,9 +42,9 @@ object ToBufferedImageBench:
     val results =
       for (w, h) <- sizes; ch <- channels yield
         // Warmup/iteration counts scale down for the big frames so the run stays a few seconds.
-        val iters = if w >= 3840 then 400 else if w >= 1920 then 1500 else 6000
+        val iters = Bench.iterationsFor(w, uhd = 400, fhd = 1500, vga = 6000)
         Using.resource(fixture(w, h, ch)): img =>
           Bench.measure(f"toBufferedImage ${w}x$h ch=$ch", warmup = iters / 3, iterations = iters):
-            Bench.blackhole(img.toBufferedImage.getRaster.getDataBuffer.asInstanceOf[DataBufferByte].getData)
+            Bench.blackhole(pixels(img.toBufferedImage))
 
     Bench.report("toBufferedImage", results)

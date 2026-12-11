@@ -15,7 +15,7 @@ object GraphicsAlphaBench:
   def main(args: Array[String]): Unit =
     OpenCv.load()
 
-    val sizes = Seq(640 -> 480, 1920 -> 1080, 3840 -> 2160)
+    val sizes = BenchImages.StandardSizes
     // A small shape relative to the canvas — the case the full-image clone punishes hardest.
     def shape(alpha: Int): Picture =
       Picture.rectangle(Rect(20, 20, 60, 40)).fillColor(Color.Orange.withAlpha(alpha)).noStroke
@@ -25,7 +25,7 @@ object GraphicsAlphaBench:
         (w, h) <- sizes
         (name, a) <- Seq("opaque" -> 255, "translucent" -> 128)
       yield
-        val iters = if w >= 3840 then 800 else if w >= 1920 then 2500 else 8000
+        val iters = Bench.iterationsFor(w, uhd = 800, fhd = 2500, vga = 8000)
         val pic = shape(a)
         Bench.measure(f"draw $name%-11s ${w}x$h", warmup = iters / 3, iterations = iters):
           val img = Image.blank(w, h, Color.DarkGray.toBgrScalar).draw(pic)

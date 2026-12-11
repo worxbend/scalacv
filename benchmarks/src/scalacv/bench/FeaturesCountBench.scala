@@ -1,6 +1,8 @@
 package scalacv.bench
 
-import scala.util.Using
+import java.lang.management.ManagementFactory
+
+import scala.util.{Random, Using}
 
 import org.opencv.core.Core
 
@@ -16,7 +18,7 @@ import scalacv.vision.*
 object FeaturesCountBench:
 
   private def scene(ox: Int, oy: Int): Image =
-    val random = new scala.util.Random(7481L)
+    val random = Random(7481L)
     val blocks = Vector.fill(450)(
       Rect(
         40 + random.nextInt(850) + ox,
@@ -74,7 +76,7 @@ object FeaturesCountBench:
     println(f"paired saving=${difference.meanMicros}%.2f µs ± ${difference.ci95Micros}%.2f (95%%)")
     println(f"count reduction=${100.0 * difference.meanNs / sorted.meanNs}%.2f%%")
 
-    java.lang.management.ManagementFactory.getThreadMXBean match
+    ManagementFactory.getThreadMXBean match
       case bean: com.sun.management.ThreadMXBean if bean.isThreadAllocatedMemorySupported =>
         if !bean.isThreadAllocatedMemoryEnabled then bean.setThreadAllocatedMemoryEnabled(true)
         def allocated(body: => Int): Long =
@@ -95,8 +97,7 @@ object FeaturesCountBench:
     OpenCv.load()
     val threads = Core.getNumThreads()
     // Keep native scheduling noise controlled, not hidden: both methods use the same single native thread.
-    Core.setNumThreads(1)
-    try
+    Bench.withNativeThreads(1):
       println(s"OpenCV threads=${Core.getNumThreads()} (previous=$threads); ORB extraction excluded")
       Using
         .Manager: use =>
@@ -110,4 +111,3 @@ object FeaturesCountBench:
                 compare(a, b, budget)
               .get
         .get
-    finally Core.setNumThreads(threads)

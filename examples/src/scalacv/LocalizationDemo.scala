@@ -1,5 +1,7 @@
 package scalacv
 
+import scala.util.Using
+
 import scalacv.vision.*
 
 /** Localization and reactive navigation, headless: recover a camera pose from known landmarks (solvePnP), and
@@ -31,8 +33,7 @@ import scalacv.vision.*
   val disparity = Image
     .blank(300, 150, Scalar.Black, channels = 1)
     .drawRect(Rect(120, 0, 180, 150), Scalar(220), Thickness.Filled)
-  try
-    val guidance = Navigator.steer(disparity)
+  Using.resource(disparity): depth =>
+    val guidance = Navigator.steer(depth)
     println(f"steering: ${guidance.steering} (clearance ahead ${guidance.clearanceAhead}%.2f)")
-  finally disparity.close()
   println("OK")

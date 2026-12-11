@@ -29,17 +29,15 @@ object ConfigProbeBench:
       .foreach(l => println("  " + l.trim))
 
     // Bilateral filter is compute-heavy and internally parallel — a good probe for thread scaling.
-    // Restored in a `finally`, as the other thread-pinning benches do: a throwing measurement must not leave
-    // the process on the last probed thread count.
-    val previous = Core.getNumThreads()
+    // Restored, as the other thread-pinning benches do: a throwing measurement must not leave the process on
+    // the last probed thread count.
     val src = BenchImages.scene(1280, 720)
     try
-      val threadCounts = Seq(1, 2, 4, Core.getNumberOfCPUs)
-      val results = threadCounts.distinct.map: t =>
-        Core.setNumThreads(t)
-        Bench.measure(s"bilateralFilter 1280x720 threads=$t", warmup = 30, iterations = 120):
-          src.bilateralFilter(9, 75, 75).release()
-      Bench.report("thread scaling (bilateralFilter)", results)
-    finally
-      try Core.setNumThreads(previous)
-      finally src.release()
+      Bench.restoringNativeThreads:
+        val threadCounts = Seq(1, 2, 4, Core.getNumberOfCPUs)
+        val results = threadCounts.distinct.map: t =>
+          Core.setNumThreads(t)
+          Bench.measure(s"bilateralFilter 1280x720 threads=$t", warmup = 30, iterations = 120):
+            src.bilateralFilter(9, 75, 75).release()
+        Bench.report("thread scaling (bilateralFilter)", results)
+    finally src.release()

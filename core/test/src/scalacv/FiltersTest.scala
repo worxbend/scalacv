@@ -12,9 +12,10 @@ class FiltersTest extends munit.FunSuite:
   /** A small colourful scene (needed 8-bit 3-channel for the photo/stylisation filters). */
   private def sample(): Image =
     val m = Mat(80, 100, CvType.CV_8UC3, cv.Scalar(60, 90, 140))
-    Imgproc.rectangle(m, cv.Point(15, 15), cv.Point(45, 45), cv.Scalar(40, 200, 60), -1)
-    Imgproc.circle(m, cv.Point(70, 40), 18, cv.Scalar(220, 80, 60), -1)
-    Image.wrap(Managed(m))
+    Cleanup.releasingOnFailure(m.release()):
+      Imgproc.rectangle(m, cv.Point(15, 15), cv.Point(45, 45), cv.Scalar(40, 200, 60), -1)
+      Imgproc.circle(m, cv.Point(70, 40), 18, cv.Scalar(220, 80, 60), -1)
+      Image.wrap(Managed(m))
 
   test("saturate(0) produces a grey (channels equal)"):
     val grey = Image.blank(40, 40, Scalar(0, 0, 255)).saturate(0) // pure red → grey
@@ -99,42 +100,64 @@ class FiltersTest extends munit.FunSuite:
       pair.grey.release()
       img.close()
 
-  test("a throwing colour allocation releases grey and keeps that failure"):
-    val allocation = new IllegalStateException("colour allocation")
-    val releaseFailure = new IllegalStateException("grey release")
-    val grey = new Mat:
-      override def release(): Unit =
-        super.release()
-        throw releaseFailure
-    val observed = intercept[IllegalStateException](secondPlate(grey)(throw allocation))
-    assert(observed eq allocation)
-    assertEquals(observed.getSuppressed.toSeq, Seq(releaseFailure))
-    assertEquals(grey.dataAddr(), 0L, "the grey plate must be released when colour allocation throws")
+  test("the photo-module effects reject a grey image as a named precondition, not a native failure"):
+    val effects: Seq[(String, Image => Image)] = Seq(
+      "stylize" -> (_.stylize()),
+      "pencilSketchBoth" -> (_.sketch()),
+      "detailEnhance" -> (_.enhance()),
+      "edgePreserving" -> (_.edgePreserving())
+    )
+    for (op, effect) <- effects do
+      val grey = Image.blank(16, 16, Scalar(128), channels = 1)
+      try
+        val e = intercept[IllegalArgumentException](effect(grey))
+        assert(e.getMessage.contains(op) && e.getMessage.contains("CV_8UC3"), e.getMessage)
+      finally grey.close()
+    Managed.use(Mat(16, 16, CvType.CV_8UC1)): grey =>
+      val e = intercept[IllegalArgumentException](grey.pencilSketchBoth())
+      assert(e.getMessage.contains("pencilSketchBoth"), e.getMessage)
 
-  test("a throwing grey release frees the colour sketch and keeps the grey failure"):
-    val greyFailure = new IllegalStateException("grey release")
-    val colourFailure = new IllegalStateException("colour release")
-    val greyMat = new Mat()
-    val colourMat = new Mat()
-    val grey = Managed(greyMat)(using
-      _ =>
-        greyMat.release()
-        throw greyFailure
-    )
-    val colour = Managed(colourMat)(using
-      _ =>
-        colourMat.release()
-        throw colourFailure
-    )
+  test("the tone effects reject an out-of-range parameter, naming the value"):
+    Managed.use(Mat(4, 4, CvType.CV_8UC3)): colour =>
+      val rejected: Seq[(String, () => Managed[Mat])] = Seq(
+        "0.0" -> (() => colour.gamma(0)),
+        "-1.0" -> (() => colour.gamma(-1)),
+        "1" -> (() => colour.posterize(1)),
+        "257" -> (() => colour.posterize(257)),
+        "-0.1" -> (() => colour.saturate(-0.1)),
+        "1.5" -> (() => colour.temperature(1.5)),
+        "-1.5" -> (() => colour.temperature(-1.5))
+      )
+      for (value, op) <- rejected do
+        val e = intercept[IllegalArgumentException](op().release())
+        assert(e.getMessage.endsWith(value), e.getMessage)
+
+  test("edgePreserving flattens noise inside a region while keeping the edge between regions"):
+    val m = Mat(60, 60, CvType.CV_8UC3, cv.Scalar(60, 60, 60))
+    val noisy = Cleanup.releasingOnFailure(m.release()):
+      Imgproc.rectangle(m, cv.Point(30, 0), cv.Point(60, 60), cv.Scalar(200, 200, 200), -1)
+      Managed.use(Mat(60, 60, CvType.CV_8UC3)): noise =>
+        cv.Core.randu(noise, 0, 40)
+        cv.Core.add(m, noise, m)
+      Image.wrap(Managed(m))
+    def spread(img: Image): Double =
+      Managed.use(img.mat.submat(5, 55, 5, 25)): region =>
+        val mean = cv.MatOfDouble()
+        val stddev = cv.MatOfDouble()
+        try
+          cv.Core.meanStdDev(region, mean, stddev)
+          stddev.get(0, 0)(0)
+        finally
+          mean.release()
+          stddev.release()
+    val before = spread(noisy)
+    val smoothed = noisy.edgePreserving()
     try
-      val observed = intercept[IllegalStateException](colourReleasingGrey(PencilSketchPair(colour, grey)))
-      assert(observed eq greyFailure)
-      assertEquals(observed.getSuppressed.toSeq, Seq(colourFailure))
-      assertEquals(greyMat.dataAddr(), 0L)
-      assertEquals(colourMat.dataAddr(), 0L, "the colour sketch must not escape a throwing grey release")
-    finally
-      if greyMat.dataAddr() != 0L then greyMat.release()
-      if colourMat.dataAddr() != 0L then colourMat.release()
+      assert(spread(smoothed) < before * 0.7, s"noise spread ${spread(smoothed)} not well below $before")
+      val dark = smoothed.mat.get(30, 10)(0)
+      val bright = smoothed.mat.get(30, 50)(0)
+      assert(bright - dark > 100, s"the edge between the regions was smeared: dark $dark, bright $bright")
+    finally smoothed.close()
 
   test("inpaint fills a masked hole from its surroundings"):
     val holed = Image
@@ -209,16 +232,3 @@ class FiltersTest extends munit.FunSuite:
     assertEquals(Filter.grayscale.andThen(Filter.invert).name, "grayscale+invert")
     val four = Filter.grayscale.andThen(Filter.invert).andThen(Filter.warm).andThen(Filter.cool)
     assertEquals(four.name, "grayscale+…+cool")
-
-  // The pencil-sketch guards are inline `Cleanup.releasingOnFailure` calls that native code cannot be made to
-  // fail, so these mirror their exact shape to pin the policy with a substituted constructor or releaser.
-
-  /** The guard `pencilSketchBoth` puts around the colour allocation. */
-  private def secondPlate(first: Mat)(allocate: => Mat): Mat =
-    Cleanup.releasingOnFailure(first.release())(allocate)
-
-  /** The guard `pencilSketch` puts around dropping the grey plate. */
-  private def colourReleasingGrey(pair: PencilSketchPair): Managed[Mat] =
-    Cleanup.releasingOnFailure(pair.colour.release()):
-      pair.grey.release()
-      pair.colour

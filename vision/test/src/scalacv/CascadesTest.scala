@@ -103,6 +103,15 @@ class CascadesTest extends munit.FunSuite:
             intercept[IllegalArgumentException](img.detect(c, scaleFactor = 1.0))
             intercept[IllegalArgumentException](img.detect(c, minNeighbors = -1))
 
+  test("detect on an empty Mat returns no rectangles rather than throwing"):
+    assume(cascadesShipped, "this platform ships no Haar cascades")
+    Cascades.load(CascadeName.FrontalFaceAlt) match
+      case Left(e) => fail(e.getMessage)
+      case Right(m) =>
+        m.use: c =>
+          Managed.use(Mat()): empty =>
+            assertEquals(empty.detect(c), Seq.empty[Rect])
+
   test("a released classifier throws instead of crashing the JVM"):
     assume(cascadesShipped, "this platform ships no Haar cascades")
     val m = Cascades.load(CascadeName.Eye).fold(e => fail(e.getMessage), identity)
@@ -122,12 +131,13 @@ class CascadesTest extends munit.FunSuite:
     val m = Mat(400, 400, CvType.CV_8UC1, CvScalar(60))
     def ellipse(cx: Int, cy: Int, rx: Int, ry: Int, v: Double): Unit =
       Imgproc.ellipse(m, CvPoint(cx, cy), CvSize(rx, ry), 0, 0, 360, CvScalar(v), -1)
-    ellipse(200, 200, 90, 120, 200) // face
-    ellipse(170, 160, 18, 10, 20) // eyes
-    ellipse(230, 160, 18, 10, 20)
-    ellipse(200, 205, 10, 25, 120) // nose
-    ellipse(200, 260, 40, 12, 30) // mouth
-    m
+    Cleanup.releasingOnFailure(m.release()):
+      ellipse(200, 200, 90, 120, 200) // face
+      ellipse(170, 160, 18, 10, 20) // eyes
+      ellipse(230, 160, 18, 10, 20)
+      ellipse(200, 205, 10, 25, 120) // nose
+      ellipse(200, 260, 40, 12, 30) // mouth
+      m
 
   test("detect finds a synthetic face, and minSize filters it out again"):
     Cascades.load(CascadeName.FrontalFaceAlt) match

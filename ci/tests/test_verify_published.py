@@ -4,14 +4,17 @@ import io
 import json
 import os
 from pathlib import Path
+import sys
 import tempfile
 import unittest
 from unittest.mock import patch
 from urllib.error import HTTPError, URLError
 
 
-spec = importlib.util.spec_from_file_location(
-    "verify_published", Path(__file__).resolve().parents[1] / "verify-published.py")
+CI = Path(__file__).resolve().parents[1]
+# The script imports its sibling release_modules, which python3 ci/verify-published.py finds by itself.
+sys.path.insert(0, str(CI))
+spec = importlib.util.spec_from_file_location("verify_published", CI / "verify-published.py")
 published = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(published)
 

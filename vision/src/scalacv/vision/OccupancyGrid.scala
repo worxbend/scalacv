@@ -30,7 +30,10 @@ final class OccupancyGrid private (val cols: Int, val rows: Int, val resolution:
   private val logOdds = Array.fill(cols * rows)(0.0)
 
   /** The `(column, row)` cell containing world point `(x, y)`, rounded to nearest (ties toward +infinity).
-    * The grid is centred on the origin. Nonfinite or unrepresentable Int coordinates are rejected.
+    * The grid is centred on the origin.
+    *
+    * @throws IllegalArgumentException
+    *   if a coordinate, or its scaled cell index, is nonfinite or outside the `Int` range.
     */
   def cellOf(x: Double, y: Double): (Int, Int) =
     def checked(value: Double, offset: Int): Int =
@@ -192,7 +195,12 @@ object OccupancyGrid:
     */
   private val Clamp = 4.0
 
-  /** A `cols`×`rows` grid, each cell `resolution` world-units square, centred on the origin. */
+  /** A `cols`×`rows` grid, each cell `resolution` world-units square, centred on the origin.
+    *
+    * @throws IllegalArgumentException
+    *   if `cols` or `rows` is not positive, `cols * rows` exceeds `Int.MaxValue`, or `resolution` is not
+    *   finite and positive.
+    */
   def apply(cols: Int, rows: Int, resolution: Double = 0.05): OccupancyGrid =
     require(cols > 0 && rows > 0, s"a grid needs positive dimensions, got ${cols}x$rows")
     // cols*rows sizes the backing arrays; check it fits an Int before it silently overflows to a

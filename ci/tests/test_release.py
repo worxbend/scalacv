@@ -1,10 +1,13 @@
 import importlib.util
 import os
 from pathlib import Path
+import sys
 import unittest
 from unittest.mock import patch
 
 CI = Path(__file__).resolve().parents[1]
+# The scripts import their sibling release_modules, which python3 ci/<script>.py finds by itself.
+sys.path.insert(0, str(CI))
 
 
 def load(name):

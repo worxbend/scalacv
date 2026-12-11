@@ -46,7 +46,7 @@ final case class Segment(x1: Int, y1: Int, x2: Int, y2: Int):
   def end: Point = Point(x2.toDouble, y2.toDouble)
 
   /** Euclidean length, useful for the near-universal "keep the long ones" filter. */
-  def length: Double = math.hypot((x2 - x1).toDouble, (y2 - y1).toDouble)
+  def length: Double = math.hypot(x2.toDouble - x1, y2.toDouble - y1)
 
 /** A [[PolarLine]] plus its accumulator score.
   *

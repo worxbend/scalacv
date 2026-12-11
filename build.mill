@@ -109,16 +109,20 @@ object Deps {
     * unparseable id lands on exactly the JDK the build would have used anyway.
     */
   def jvmMajorOf(jvmId: String): Int =
-    jvmId
-      .split(":")
-      .last
-      .split("[.+-]")
-      .head
-      .toIntOption
-      .getOrElse(defaultJvmId.split(":").last.split("[.+-]").head.toInt)
+    majorField(jvmId)
+      .orElse(majorField(defaultJvmId))
+      .getOrElse(sys.error(s"scalacv: cannot read a JDK major version from defaultJvmId='$defaultJvmId'"))
 
-  /** Scaladoc options shared by the API doc builds (`apidocs`, `zio`). All verified to exist in scaladoc
-    * 3.3.8 via `-help` (see API-REFERENCE.md).
+  /** The leading integer of the version part of a jvm id: `25` out of `zulu:25`, `21` out of `temurin:21.0.4`. */
+  private def majorField(id: String): Option[Int] =
+    id.split(":").last.split("[.+-]").head.toIntOption
+
+  /** scalac flags shared by main and test modules. Consumers only need JDK 17, even though we build on 25. */
+  val baseScalacOptions: Seq[String] =
+    Seq("-deprecation", "-feature", "-unchecked", "-java-output-version", "17")
+
+  /** Scaladoc options shared by every published module's docJar and the aggregate `apidocs`. All verified to
+    * exist in scaladoc 3.3.8 via `-help` (see API-REFERENCE.md).
     *   - `-source-links` puts a "source" link on every member, to its exact line on GitHub master.
     *   - `-social-links` adds the GitHub icon to the Scaladoc header.
     *   - `-project` / `-project-version` label the header.
@@ -163,19 +167,14 @@ trait JvmSelection extends mill.javalib.JavaHomeModule {
   * from the Next line cannot be read by anyone on 3.3.x, and no `-Yscala-release`-style escape hatch has ever
   * existed in Scala 3.
   *
-  * The JVM is pinned in the build header above. Mill 1.1.7 defaults to `zulu:21` and ignores both `JAVA_HOME`
-  * and `MILL_JVM_VERSION` when it runs modules, so the header is the only thing that actually selects a JDK —
-  * `actions/setup-java` cannot.
+  * The JDK modules compile and fork with is chosen by [[JvmSelection]], not by the build header.
   */
 trait ScalacvModule extends ScalaModule with ScalafixModule with JvmSelection {
   def scalaVersion = Deps.scala
 
   def forkArgs = Task(Deps.runtimeJvmArgs(jvmMajor()))
 
-  def scalacOptions = Seq(
-    "-deprecation",
-    "-feature",
-    "-unchecked",
+  def scalacOptions = Deps.baseScalacOptions ++ Seq(
     // scalafix's OrganizeImports.removeUnused hard-errors without this.
     "-Wunused:all",
     // Catch the leak shape of this codebase: a discarded non-Unit value (a stray `Managed[Mat]`, a
@@ -190,10 +189,7 @@ trait ScalacvModule extends ScalaModule with ScalafixModule with JvmSelection {
     // (-Yexplicit-nulls was evaluated and deferred: on the 3.3.8 LTS it forces `.nn` at ~200 OpenCV
     // boundary calls — noise asserting non-null on calls that never return null — for marginal gain.
     // Scala 3.5+ Java flexible-types make it far lighter; revisit when the LTS pin moves to 3.9.)
-    "-Werror",
-    // Consumers only need JDK 17, even though we build on 25.
-    "-java-output-version",
-    "17"
+    "-Werror"
   )
 }
 
@@ -229,9 +225,7 @@ trait ScalacvTestIsolation extends TestModule with JvmSelection {
   * test sources get that one warning (never fatal) and `<module>.test.fix --check` keeps dead imports out.
   */
 trait ScalacvTestModule extends ScalacvTestIsolation with ScalafixModule {
-  def scalacOptions = Task(
-    Seq("-deprecation", "-feature", "-unchecked", "-Wunused:imports", "-java-output-version", "17")
-  )
+  def scalacOptions = Task(Deps.baseScalacOptions :+ "-Wunused:imports")
 
   /* ScalafixModule is a ScalaModule, so this trait sees both JavaModule.defaultTask and
    * TestModule.defaultTask; pick the test one, exactly as Mill's own JavaTests does. */
@@ -287,7 +281,7 @@ trait ScalacvPublishModule extends ScalacvModule with PublishModule {
 
   /* Project name/version, GitHub source-links and social-links on every *published* doc jar --
    * core, vision, graphs and zio -- so none of them ships to Central with an unlabelled,
-   * source-link-less Scaladoc. Previously only zio and the aggregate apidocs set this. */
+   * source-link-less Scaladoc. */
   def scalaDocOptions =
     Task(Deps.scaladocOptions(publishVersion(), mill.api.BuildCtx.workspaceRoot.toString))
 
@@ -408,7 +402,7 @@ object zio extends ScalacvPublishModule {
 }
 
 /** Headless examples. Built in CI, so nothing here may touch a GUI toolkit. */
-object examples extends ScalacvModule with HeadlessApp {
+object examples extends HeadlessApp {
   def moduleDeps = Seq(core, vision, graphs, zio)
   def mvnDeps = Deps.opencvNatives
 
@@ -425,7 +419,7 @@ object examples extends ScalacvModule with HeadlessApp {
   * for exactly that isolation — the shape, and why the bound is a ceiling rather than zero, is written up
   * under "Guard against native leaks with an RSS assertion" in docs/mdoc/testing.md.
   */
-object leaks extends ScalacvModule with HeadlessApp {
+object leaks extends HeadlessApp {
   // zio is here too: its Scope-mapped release paths (Mat.scoped, frameStream) are ownership code like
   // any other, and the RSS canary is the only gate that would see them leak.
   def moduleDeps = Seq(core, vision, graphs, zio)
@@ -435,7 +429,7 @@ object leaks extends ScalacvModule with HeadlessApp {
 }
 
 /** Performance benchmarks. Never published and never a CI gate — a developer-facing harness for measuring the
-  * wins the perf work claims. Depends on all three published modules plus the natives, and reuses the same
+  * wins the perf work claims. Depends on core, vision and graphs plus the natives, and reuses the same
   * JVM flags as `examples`. Run with `./mill benchmarks.runMain scalacv.bench.<Name>`.
   *
   * Deliberately a plain-JVM harness rather than JMH: JMH's compile-time annotation processor is awkward to
@@ -444,7 +438,7 @@ object leaks extends ScalacvModule with HeadlessApp {
   * many measurement iterations, steady-state coefficient-of-variation reporting and blackhole consumption to
   * defeat dead-code elimination — see `Bench.scala`.
   */
-object benchmarks extends ScalacvModule with HeadlessApp with SharedPixelHash {
+object benchmarks extends HeadlessApp with SharedPixelHash {
   def moduleDeps = Seq(core, vision, graphs)
   def mvnDeps = Deps.opencvNatives
   // HeadlessApp keeps toBufferedImage benchmarks from opening a window; the GC/JIT flags used for a run
@@ -466,7 +460,6 @@ object `examples-gui` extends ScalacvModule {
     mvn"org.openjfx:javafx-graphics:27.0.1.1",
     mvn"org.openjfx:javafx-controls:27.0.1.1"
   )
-  def forkArgs = Task(Deps.runtimeJvmArgs(jvmMajor()))
 }
 
 /** A unified API reference across the published non-effect modules (core, vision, graphs — all in package
@@ -489,14 +482,14 @@ object apidocs extends ScalacvModule {
   *
   * No maintained Mill 1.x mdoc plugin exists (atooni/mill-mdoc is archived; quafadas/millSite pins mdoc 2.7.2
   * and generates Laika), so mdoc runs as a plain subprocess — settled long ago. Its own POM pins
-  * `scala3-compiler_3:3.3.8`, and the project pins the project there too, so no explicit compiler co-dep is
+  * `scala3-compiler_3:3.3.8`, and the build pins the same Scala version, so no explicit compiler co-dep is
   * needed as long as the two agree.
   *
   * `mdoc` type-checks every ```scala mdoc``` snippet in `docs/mdoc/` against the *natives* runtime classpath
-  * of core+zio+examples — snippets that call OpenCV must link the JNI, not just the Java API — and writes the
-  * spliced markdown into `<dest>/site`. `scripts/assemble-docs.sh` then copies those pages into the
-  * Docusaurus app at `website/docs/` (Mill forbids a task writing into the source tree, so the copy is a
-  * separate step).
+  * of core, vision, graphs, zio and examples — snippets that call OpenCV must link the JNI, not just the Java
+  * API — and writes the spliced markdown into `<dest>/site`. `scripts/assemble-docs.sh` then copies those pages
+  * into the Docusaurus app at `website/docs/` (Mill forbids a task writing into the source tree, so the copy is
+  * a separate step).
   */
 object docs extends ScalacvModule {
   def moduleDeps = Seq(core, vision, graphs, zio, examples)

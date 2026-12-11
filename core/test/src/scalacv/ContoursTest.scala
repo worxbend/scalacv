@@ -121,6 +121,13 @@ class ContoursTest extends munit.FunSuite:
     assertEquals(c.points, Seq(Point(0, 0), Point(4, 0), Point(4, 3)))
     assertEqualsDouble(c.area, 6.0, 0.001) // the original 3-4-5-right-triangle half, not the mutated buffer
 
+  test("a hand-built contour with fractional points is measured without truncating them"):
+    // Truncated to Int every point here collapses onto the origin, leaving no area and no centroid.
+    val sliver = Contour(Seq(Point(0, 0), Point(0.9, 0), Point(0.9, 0.9)))
+    assert(sliver.area > 0, s"area ${sliver.area}")
+    assert(sliver.centroid.isDefined)
+    assertEquals(sliver.boundingRect, Rect(0, 0, 1, 1))
+
   test("centroid of a rectangle is its geometric centre"):
     Using.resource(Managed(blackCanvas())): canvas =>
       fill(canvas.get, boxA) // corners at pixel centres (10,10)..(49,39)

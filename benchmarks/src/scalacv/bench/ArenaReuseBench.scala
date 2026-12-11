@@ -20,18 +20,30 @@ import scalacv.*
   */
 object ArenaReuseBench:
 
+  /** Gaussian kernel side, in pixels, shared by both paths. */
+  private val KernelSide = 5
+  private val CannyLow = 50.0
+  private val CannyHigh = 150.0
+  private val CvKernel = CvSize(KernelSide, KernelSide) // a plain JVM value: no native handle to free
+
+  /** The pure API: every stage allocates a fresh destination. */
+  private def chainOut(frame: Mat): Managed[Mat] =
+    Mats.chain(frame)(
+      _.cvtColor(ColorConversion.BgrToGray),
+      _.gaussianBlur(Size(KernelSide, KernelSide)),
+      _.canny(CannyLow, CannyHigh)
+    )
+
+  /** The arena shape: the same chain written into the caller's preallocated `g`, `b` and `e`. */
+  private def reuseInto(frame: Mat, g: Mat, b: Mat, e: Mat): Unit =
+    Imgproc.cvtColor(frame, g, Imgproc.COLOR_BGR2GRAY)
+    Imgproc.GaussianBlur(g, b, CvKernel, 0)
+    Imgproc.Canny(b, e, CannyLow, CannyHigh)
+
   def main(args: Array[String]): Unit =
     OpenCv.load()
 
-    val sizes = Seq(640 -> 480, 1920 -> 1080, 3840 -> 2160)
-    val k = CvSize(5, 5)
-
-    def chainOut(frame: Mat): Managed[Mat] =
-      Mats.chain(frame)(
-        _.cvtColor(ColorConversion.BgrToGray),
-        _.gaussianBlur(Size(5, 5)),
-        _.canny(50, 150)
-      )
+    val sizes = BenchImages.StandardSizes
 
     println("=== gray->blur->canny output hashes (chain vs reuse; must match) ===")
     // Every fixture Mat is scope-owned from the moment it exists, so a throwing stage frees all of them.
@@ -40,24 +52,20 @@ object ArenaReuseBench:
         val frame = own(BenchImages.scene(w, h))
         val g = own(Mat()); val b = own(Mat()); val e = own(Mat())
         val chained = own.adopt(chainOut(frame))
-        Imgproc.cvtColor(frame, g, Imgproc.COLOR_BGR2GRAY)
-        Imgproc.GaussianBlur(g, b, k, 0)
-        Imgproc.Canny(b, e, 50, 150)
+        reuseInto(frame, g, b, e)
         println(f"${w}x$h%-9s chain=${PixelHash.of(chained)}  reuse=${PixelHash.of(e)}")
 
     val results =
       for (w, h) <- sizes yield Managed.scope: own =>
         val frame = own(BenchImages.scene(w, h))
-        val iters = if w >= 3840 then 300 else if w >= 1920 then 1200 else 4000
+        val iters = Bench.iterationsFor(w, uhd = 300, fhd = 1200, vga = 4000)
         // Fresh-allocation path (current pure API).
         val alloc = Bench.measure(f"chain(alloc) ${w}x$h", warmup = iters / 3, iterations = iters):
           chainOut(frame).release()
         // Reused-destination path (what an arena would do): allocate the three dsts once, reuse them.
         val g = own(Mat()); val b = own(Mat()); val e = own(Mat())
         val reuse = Bench.measure(f"reuse(arena) ${w}x$h", warmup = iters / 3, iterations = iters):
-          Imgproc.cvtColor(frame, g, Imgproc.COLOR_BGR2GRAY)
-          Imgproc.GaussianBlur(g, b, k, 0)
-          Imgproc.Canny(b, e, 50, 150)
+          reuseInto(frame, g, b, e)
           Bench.blackhole(e.rows)
         (alloc, reuse)
 

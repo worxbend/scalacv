@@ -16,7 +16,7 @@ final case class PictureStyle(
 )
 
 /** Immutable contextual overrides. None inherits; Some(None) explicitly clears an optional property. */
-private[scalacv] final case class StylePatch(
+private[graphs] final case class StylePatch(
     strokeColor: Option[Option[Color]] = None,
     strokeWidth: Option[Int] = None,
     dash: Option[Option[Dash]] = None,
@@ -47,7 +47,7 @@ object Dash:
   val dense: Dash = Dash(4, 4)
 
 /** A 2×3 affine, mapping `(x, y)` → `(a·x + b·y + c, d·x + e·y + f)`. */
-private[scalacv] final case class Affine(a: Double, b: Double, c: Double, d: Double, e: Double, f: Double):
+private[graphs] final case class Affine(a: Double, b: Double, c: Double, d: Double, e: Double, f: Double):
   def apply(p: Point): Point =
     val result = Point(a * p.x + b * p.y + c, d * p.x + e * p.y + f)
     require(result.x.isFinite && result.y.isFinite, "transformed coordinates must be finite")
@@ -70,7 +70,7 @@ private[scalacv] final case class Affine(a: Double, b: Double, c: Double, d: Dou
     require(result.isFinite, "transform scale must be finite")
     result
 
-private[scalacv] object Affine:
+private[graphs] object Affine:
   val identity: Affine = Affine(1, 0, 0, 0, 1, 0)
   def translate(dx: Double, dy: Double): Affine = Affine(1, 0, dx, 0, 1, dy)
   def scale(s: Double, about: Point): Affine =
@@ -196,13 +196,13 @@ sealed trait Picture:
 
 object Picture:
 
-  private[scalacv] case object Empty extends Picture
-  private[scalacv] final case class Leaf(prim: Prim) extends Picture
-  private[scalacv] final case class Over(top: Picture, bottom: Picture) extends Picture
-  private[scalacv] final case class Styled(child: Picture, patch: StylePatch) extends Picture
-  private[scalacv] final case class Transformed(child: Picture, affine: Affine) extends Picture
+  private[graphs] case object Empty extends Picture
+  private[graphs] final case class Leaf(prim: Prim) extends Picture
+  private[graphs] final case class Over(top: Picture, bottom: Picture) extends Picture
+  private[graphs] final case class Styled(child: Picture, patch: StylePatch) extends Picture
+  private[graphs] final case class Transformed(child: Picture, affine: Affine) extends Picture
 
-  private[scalacv] enum Prim:
+  private[graphs] enum Prim:
     case Circle(center: Point, radius: Double)
     case Quad(rect: Rect)
     case Path(points: Seq[Point], closed: Boolean)
@@ -352,18 +352,16 @@ object Picture:
   def arrow(from: Point, to: Point, headLength: Double = 12, headAngle: Double = 28): Picture =
     val angle = math.atan2(to.y - from.y, to.x - from.x)
     def wing(sign: Double): Point =
-      val a = angle + math.Pi + sign * math.toRadians(headAngle)
-      Point(to.x + headLength * math.cos(a), to.y + headLength * math.sin(a))
+      polar(to, headLength, angle + math.Pi + sign * math.toRadians(headAngle))
     line(from, to).on(line(to, wing(1))).on(line(to, wing(-1)))
 
   /** A regular `sides`-gon inscribed in a circle of `radius`, `rotation` degrees turned. */
   def regularPolygon(center: Point, sides: Int, radius: Double, rotation: Double = 0): Picture =
     require(radius.isFinite && radius >= 0 && rotation.isFinite, "invalid polygon geometry")
     require(sides >= 3, s"a polygon needs at least 3 sides, got $sides")
-    polygon((0 until sides).map { i =>
-      val a = math.toRadians(rotation) + 2 * math.Pi * i / sides
-      Point(center.x + radius * math.cos(a), center.y + radius * math.sin(a))
-    })
+    polygon(
+      (0 until sides).map(i => polar(center, radius, math.toRadians(rotation) + 2 * math.Pi * i / sides))
+    )
 
   /** A star with `points` points between `outer` and `inner` radii. */
   def star(center: Point, points: Int, outer: Double, inner: Double, rotation: Double = 0): Picture =
@@ -375,9 +373,12 @@ object Picture:
     require(points >= 2, s"a star needs at least 2 points, got $points")
     polygon((0 until points * 2).map { i =>
       val r = if i % 2 == 0 then outer else inner
-      val a = math.toRadians(rotation) + math.Pi * i / points
-      Point(center.x + r * math.cos(a), center.y + r * math.sin(a))
+      polar(center, r, math.toRadians(rotation) + math.Pi * i / points)
     })
+
+  /** The point `radius` away from `center` at `radians` (clockwise from +x, since y is down). */
+  private[graphs] def polar(center: Point, radius: Double, radians: Double): Point =
+    Point(center.x + radius * math.cos(radians), center.y + radius * math.sin(radians))
 
   /** Overlays a group of pictures, the first at the bottom. */
   def all(pictures: Seq[Picture]): Picture = pictures.foldLeft(empty)((acc, p) => Over(p, acc))

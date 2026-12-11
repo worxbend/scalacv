@@ -6,14 +6,11 @@ import scalacv.vision.*
 
 /** Detects faces with a Haar cascade — the heritage detector.
   *
-  * The cascade is resolved from the bytedeco payload at runtime (no vendored XML), and the classifier is one
-  * of the 185 types with no public `release()`, so it is freed through the `delete(long)` bridge with the
-  * finalizer disarmed.
+  * The cascade is resolved from the bytedeco payload at runtime (no vendored XML). `Cascades.load` returns it
+  * already in a [[Managed]] that frees it through the `delete(long)` bridge with the finalizer disarmed;
+  * callers who build their own `CascadeClassifier` get the same release with `import Cascades.given`.
   */
 object FaceDetectHaar:
-
-  given Releasable[org.opencv.objdetect.CascadeClassifier] =
-    Releasable.nativeHandle
 
   /** Returns the detected face rectangles, or a Left if the cascade is unavailable (Windows). */
   def run(image: Mat): Either[CvError, Seq[Rect]] =

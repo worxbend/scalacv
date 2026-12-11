@@ -24,9 +24,10 @@ class ImageTest extends munit.FunSuite:
   /** A bimodal scene with hard edges, so gray/canny/threshold have something real to work on. */
   private def scene(): Mat =
     val m = Mat(Height, Width, CvType.CV_8UC3, cv.Scalar(30, 30, 30))
-    Imgproc.rectangle(m, cv.Point(20, 20), cv.Point(70, 90), cv.Scalar(220, 220, 220), -1)
-    Imgproc.circle(m, cv.Point(115, 60), 30, cv.Scalar(255, 255, 255), -1)
-    m
+    Cleanup.releasingOnFailure(m.release()):
+      Imgproc.rectangle(m, cv.Point(20, 20), cv.Point(70, 90), cv.Scalar(220, 220, 220), -1)
+      Imgproc.circle(m, cv.Point(115, 60), 30, cv.Scalar(255, 255, 255), -1)
+      m
 
   /** A fresh decodable Image from the scene, round-tripped through PNG bytes so no test shares a Mat. */
   private def sample(): Image =
@@ -243,6 +244,40 @@ class ImageTest extends munit.FunSuite:
     val other = sample() // borrowed by blend, so this test owns and closes it
     try assertEquals(dims(sample().blend(other, 0.5)), (Width, Height, 3))
     finally other.close()
+
+  test("applyMask keeps the pixels under the mask and blacks out the rest"):
+    val leftHalf =
+      Image.blank(4, 2, Scalar.Black, channels = 1).drawRect(Rect(0, 0, 2, 2), Scalar.White, Thickness.Filled)
+    try
+      val kept = Image.blank(4, 2, Scalar(10, 20, 30)).applyMask(leftHalf)
+      try
+        assertEquals(pixel(kept, 1, 1), Seq(10.0, 20.0, 30.0), "under the mask")
+        assertEquals(pixel(kept, 2, 0), Seq(0.0, 0.0, 0.0), "outside the mask")
+      finally kept.close()
+    finally leftHalf.close()
+
+  test("channel(i) carries exactly the i-th channel's values"):
+    for (index, expected) <- Seq((0, 10.0), (1, 20.0), (2, 30.0)) do
+      val plane = Image.blank(3, 2, Scalar(10, 20, 30)).channel(index)
+      try assertEquals(pixel(plane, 2, 1), Seq(expected), s"channel $index")
+      finally plane.close()
+
+  test("extractChannel rejects an index past the last channel and a negative one, naming the index"):
+    Managed.use(Mat(2, 2, CvType.CV_8UC3)): m =>
+      for index <- Seq(3, -1) do
+        val e = intercept[IllegalArgumentException](m.extractChannel(index))
+        assert(e.getMessage.contains(s"channel $index"), e.getMessage)
+
+  test("inRange lights only the pixels whose every channel lies inside the bounds"):
+    val scene = Image
+      .blank(4, 2, Scalar(10, 20, 30))
+      .drawRect(Rect(0, 0, 2, 2), Scalar(200, 150, 100), Thickness.Filled)
+    val mask = scene.inRange(Scalar(100, 100, 100), Scalar(255, 255, 255))
+    try
+      assertEquals(pixel(mask, 1, 0), On, "inside the bounds")
+      assertEquals(pixel(mask, 2, 1), Off, "below the lower bound")
+      assertEquals(lit(mask), 4)
+    finally mask.close()
 
   test("a full expanded pipeline chains and writes without leaking"):
     val out =

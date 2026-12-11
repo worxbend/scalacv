@@ -65,12 +65,20 @@ final class Tracker private (private val handle: Managed[CvTracker]) extends Aut
 
   /** Locates the object in `image`. `None` when the tracker has lost it (CSRT and KCF report this; MIL always
     * returns a box). Must be preceded by [[init]].
+    *
+    * @throws IllegalArgumentException
+    *   if [[init]] has not been called yet.
+    * @throws java.lang.IllegalStateException
+    *   after [[close]].
+    * @throws CvError.NativeCall
+    *   if the native tracker update fails.
     */
   def update(image: Image): Option[Rect] =
     require(started, "call Tracker.init before update")
     val out = CvRect()
     if Cv.orThrow("Tracker.update")(handle.get.update(image.mat, out)) then Some(Rect.from(out)) else None
 
+  /** Releases the native tracker. Idempotent; later [[init]] and [[update]] calls throw. */
   def close(): Unit = handle.release()
 
 object Tracker:
@@ -81,21 +89,25 @@ object Tracker:
     * when done.
     */
   def create(kind: TrackerKind): Either[CvError, Tracker] =
-    val native: CvTracker = kind match
-      case TrackerKind.Csrt => TrackerCSRT.create()
-      case TrackerKind.Kcf => TrackerKCF.create()
-      case TrackerKind.Mil => TrackerMIL.create()
-    // A build without a given algorithm returns null here; wrapping it in Managed would surface later as an
-    // opaque "already released" at the first `init`. That is an environment failure, not a programmer error,
-    // so it travels in the Either like every other native-resource factory (FaceDetect.create,
-    // Cascades.load, Dnn.fromOnnx).
-    if native == null then
-      Left(
-        CvError.NativeCall(
-          s"creating a $kind tracker",
-          IllegalStateException(
-            s"OpenCV returned no $kind tracker — this build may not include that algorithm"
+    val operation = s"creating a $kind tracker"
+    Cv.attempt(operation)(newNative(kind))
+      .flatMap: native =>
+        // The generated factories throw when this build lacks the algorithm, which `Cv.attempt` turns into a
+        // `Left`. The null check is defensive: wrapping a null in Managed would surface later as an opaque
+        // "already released" at the first `init`, so it travels in the Either like every other
+        // native-resource factory (FaceDetect.create, Cascades.load, Dnn.fromOnnx).
+        if native == null then
+          Left(
+            CvError.NativeCall(
+              operation,
+              IllegalStateException(
+                s"OpenCV returned no $kind tracker — this build may not include that algorithm"
+              )
+            )
           )
-        )
-      )
-    else Right(new Tracker(Managed(native)))
+        else Right(new Tracker(Managed(native)))
+
+  private def newNative(kind: TrackerKind): CvTracker = kind match
+    case TrackerKind.Csrt => TrackerCSRT.create()
+    case TrackerKind.Kcf => TrackerKCF.create()
+    case TrackerKind.Mil => TrackerMIL.create()

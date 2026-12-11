@@ -45,6 +45,10 @@ object Navigator:
     * are conservatively treated as blocked. Guidance nearness is relative to `blockedPixels`. Uses a maximum
     * 5x5 local mean to retain narrow supported obstacles while reducing isolated noise. This is a
     * demonstration policy, NOT a safety controller; it has no robot footprint or stopping model.
+    *
+    * @throws IllegalArgumentException
+    *   if the thresholds are not finite, positive and ordered (`dangerPixels <= blockedPixels`), or the map
+    *   is narrower than 3 px.
     */
   def steerMeasured(disparity: DisparityMeasurement, dangerPixels: Double, blockedPixels: Double): Guidance =
     require(
@@ -75,6 +79,8 @@ object Navigator:
     *   how near (`0`…`1`) something in the centre must be before it triggers a turn.
     * @param blockedNearness
     *   the near-ness at which a third counts as impassable; if both sides are blocked, [[Steering.Stop]].
+    * @throws IllegalArgumentException
+    *   if either nearness is outside `[0, 1]`, or the map is empty, not 8-bit, or narrower than 3 px.
     */
   def steer(disparity: Image, dangerNearness: Double = 0.55, blockedNearness: Double = 0.8): Guidance =
     require(

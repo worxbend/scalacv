@@ -16,6 +16,7 @@ final case class TemplateMatch(location: Rect, score: Double)
   *
   * {{{
   * import scalacv.*
+  * import scalacv.vision.*
   * OpenCv.load()
   *
   * for
@@ -37,6 +38,11 @@ object Screen:
 
   /** Finds up to `maxMatches` non-overlapping occurrences of `template`, best first, each at or above
     * `minScore`. After each hit all overlapping top-left positions are excluded.
+    *
+    * @throws IllegalArgumentException
+    *   if `template` is larger than `image`, `maxMatches` is below 1, or `minScore` is outside `[-1, 1]`.
+    * @throws CvError.NativeCall
+    *   if OpenCV's `matchTemplate` rejects the pair (for example, mismatched types).
     */
   def findAll(
       image: Image,
@@ -84,6 +90,8 @@ object Screen:
     *   per-pixel intensity delta that counts as changed.
     * @param minArea
     *   changed blobs smaller than this are ignored.
+    * @throws IllegalArgumentException
+    *   if the two captures differ in size, channel count or depth.
     */
   def diff(before: Image, after: Image, threshold: Int = 25, minArea: Int = 100): Seq[Rect] =
     val a = before.mat

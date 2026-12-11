@@ -1,6 +1,13 @@
 package scalacv
 
-import org.opencv.core.{CvType, Mat}
+import java.awt.GraphicsEnvironment
+
+import org.opencv.core.{Core, CvType, Mat}
+import org.opencv.dnn.Net
+import org.opencv.objdetect.{ArucoDetector, CascadeClassifier, QRCodeDetector}
+
+import scalacv.vision.Cascades.given
+import scalacv.vision.Dnn.given
 
 /** Track A's gate.
   *
@@ -19,10 +26,8 @@ import org.opencv.core.{CvType, Mat}
 @main def smoke(): Unit =
   OpenCv.load()
 
-  given Releasable[org.opencv.objdetect.CascadeClassifier] = Releasable.nativeHandle
-  given Releasable[org.opencv.objdetect.ArucoDetector] = Releasable.nativeHandle
-  given Releasable[org.opencv.objdetect.QRCodeDetector] = Releasable.nativeHandle
-  given Releasable[org.opencv.dnn.Net] = Releasable.nativeHandle
+  given Releasable[ArucoDetector] = Releasable.nativeHandle
+  given Releasable[QRCodeDetector] = Releasable.nativeHandle
 
   Managed.use(Mat(8, 8, CvType.CV_8UC3)): m =>
     require(m.rows == 8 && m.cols == 8, s"expected an 8x8 Mat, got ${m.rows}x${m.cols}")
@@ -32,12 +37,12 @@ import org.opencv.core.{CvType, Mat}
     def reachable[A <: AnyRef](make: => A)(using Releasable[A]): Boolean =
       Managed.use(make)(_ ne null)
 
-    println(s"headless      = ${java.awt.GraphicsEnvironment.isHeadless}")
+    println(s"headless      = ${GraphicsEnvironment.isHeadless}")
     println(s"DISPLAY       = ${Option(System.getenv("DISPLAY")).getOrElse("<unset>")}")
-    println(s"Core.VERSION  = ${org.opencv.core.Core.VERSION}  (a constant — proves nothing on its own)")
+    println(s"Core.VERSION  = ${Core.VERSION}  (a constant — proves nothing on its own)")
     println(s"Mat           = ${m.rows}x${m.cols} type=${m.`type`}  (allocated across JNI)")
-    println(s"objdetect     = ${reachable(org.opencv.objdetect.CascadeClassifier())}")
-    println(s"aruco         = ${reachable(org.opencv.objdetect.ArucoDetector())}")
-    println(s"qrcode        = ${reachable(org.opencv.objdetect.QRCodeDetector())}")
-    println(s"dnn           = ${reachable(org.opencv.dnn.Net())}")
+    println(s"objdetect     = ${reachable(CascadeClassifier())}")
+    println(s"aruco         = ${reachable(ArucoDetector())}")
+    println(s"qrcode        = ${reachable(QRCodeDetector())}")
+    println(s"dnn           = ${reachable(Net())}")
     println("OK")

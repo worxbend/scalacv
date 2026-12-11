@@ -294,6 +294,10 @@ extension (self: Mat)
     * were never in the frame at all, and there a reflected or replicated edge would smear the image's own
     * content into the border. A constant outside colour (black, or white for a scanned page) reads as
     * background instead.
+    *
+    * @throws IllegalArgumentException
+    *   if `degrees` is not finite, if `scale` is not finite and positive, or if the expanded canvas would be
+    *   empty or wider or taller than `Int.MaxValue` pixels.
     */
   def rotated(
       degrees: Double,
@@ -302,6 +306,7 @@ extension (self: Mat)
       border: BorderType = BorderType.Constant,
       color: Scalar = Scalar.Black
   ): Managed[Mat] =
+    require(degrees.isFinite, s"rotated degrees must be finite, got $degrees")
     require(scale.isFinite && scale > 0, s"rotated scale must be finite and positive, got $scale")
     warpAboutCenter(self, degrees, scale, expandCanvas = true, interpolation, border, color, "warpAffine")
 
@@ -507,13 +512,24 @@ private[scalacv] def warpAboutCenter(
   val rotation = Cv.orThrow("getRotationMatrix2D")(
     Imgproc.getRotationMatrix2D(Point(w / 2.0, h / 2.0).toCv, degrees, scale)
   )
+  // Rejects a rotated bounding box that rounds to zero or overflows an Int: warpAffine reads a zero dsize as
+  // "use the source size", so a vanishing scale would silently come back at the source's size, and an
+  // oversized box would wrap negative when narrowed. An empty src is let through so warpAffine keeps
+  // reporting it as the native failure it always was. A local def, not a file-private one, because a
+  // top-level `private def` still compiles to a public bytecode method that the API golden would list.
+  def expandedCanvas(m: Mat): (Int, Int) =
+    val cos = math.abs(m.get(0, 0)(0))
+    val sin = math.abs(m.get(0, 1)(0))
+    val outW = math.round(h * sin + w * cos)
+    val outH = math.round(h * cos + w * sin)
+    def fits(side: Long): Boolean = side >= 1 && side <= Int.MaxValue
+    require(
+      src.empty() || (fits(outW) && fits(outH)),
+      s"$op by degrees=$degrees scale=$scale turns ${w}x$h into ${outW}x$outH, which is empty or too large"
+    )
+    (outW.toInt, outH.toInt)
   Managed.use(rotation): m =>
-    val (newW, newH) =
-      if expandCanvas then
-        val cos = math.abs(m.get(0, 0)(0))
-        val sin = math.abs(m.get(0, 1)(0))
-        (math.round(h * sin + w * cos).toInt, math.round(h * cos + w * sin).toInt)
-      else (w, h)
+    val (newW, newH) = if expandCanvas then expandedCanvas(m) else (w, h)
     m.put(0, 2, m.get(0, 2)(0) + (newW - w) / 2.0)
     m.put(1, 2, m.get(1, 2)(0) + (newH - h) / 2.0)
     Mats.produce(op): dst =>

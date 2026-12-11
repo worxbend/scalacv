@@ -1,5 +1,7 @@
 package scalacv
 
+import scala.util.Using
+
 import org.scalacheck.Gen
 import org.scalacheck.Prop.forAll
 
@@ -71,33 +73,32 @@ class PropertyTest extends munit.ScalaCheckSuite:
   property("double horizontal flip is the identity"):
     forAll(genDims, genChannels, Gen.choose(0, 1_000_000)): (dims, ch, seed) =>
       val (w, h) = dims
-      val src = build(w, h, ch, seed)
-      val once = src.copy.flip(Flip.Horizontal)
-      val twice = once.flip(Flip.Horizontal)
-      try samePixels(src, twice)
-      finally
-        src.close()
-        twice.close()
+      Using
+        .Manager: use =>
+          val src = use(build(w, h, ch, seed))
+          val twice = use(src.copy.flip(Flip.Horizontal).flip(Flip.Horizontal))
+          samePixels(src, twice)
+        .get
 
   property("rotate 90° clockwise then 90° counter-clockwise is the identity"):
     forAll(genDims, genChannels, Gen.choose(0, 1_000_000)): (dims, ch, seed) =>
       val (w, h) = dims
-      val src = build(w, h, ch, seed)
-      val back = src.copy.rotate(Rotation.Clockwise).rotate(Rotation.CounterClockwise)
-      try samePixels(src, back)
-      finally
-        src.close()
-        back.close()
+      Using
+        .Manager: use =>
+          val src = use(build(w, h, ch, seed))
+          val back = use(src.copy.rotate(Rotation.Clockwise).rotate(Rotation.CounterClockwise))
+          samePixels(src, back)
+        .get
 
   property("cvtColor BGR→RGB→BGR is the identity (3-channel)"):
     forAll(genDims, Gen.choose(0, 1_000_000)): (dims, seed) =>
       val (w, h) = dims
-      val src = build(w, h, 3, seed)
-      val back = src.copy.convert(ColorConversion.BgrToRgb).convert(ColorConversion.RgbToBgr)
-      try samePixels(src, back)
-      finally
-        src.close()
-        back.close()
+      Using
+        .Manager: use =>
+          val src = use(build(w, h, 3, seed))
+          val back = use(src.copy.convert(ColorConversion.BgrToRgb).convert(ColorConversion.RgbToBgr))
+          samePixels(src, back)
+        .get
 
   property("resize up doubles the dimensions, and back down restores them"):
     forAll(genDims, genChannels, Gen.choose(0, 1_000_000)): (dims, ch, seed) =>

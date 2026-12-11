@@ -39,8 +39,7 @@ import scalacv.vision.*
   val disparity = Image
     .blank(200, 150, Scalar.Black, channels = 1)
     .drawRect(Rect(60, 50, 44, 40), Scalar(210), Thickness.Filled)
-  try
-    val obstacles = Obstacles.fromDisparity(disparity)
+  Using.resource(disparity): depth =>
+    val obstacles = Obstacles.fromDisparity(depth)
     obstacles.foreach(o => println(f"obstacle at ${o.region}, nearness ${o.nearness}%.2f"))
-  finally disparity.close()
   println("OK")

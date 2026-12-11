@@ -28,18 +28,17 @@ final class PictureLayout(val textMeasurer: TextMeasurer):
 
   /** Places `that` to the right of `first`, with centres aligned vertically. */
   def beside(first: Picture, that: Picture, gap: Double = 8): Picture =
-    (bounds(first), bounds(that)) match
-      case (Some(a), Some(b)) =>
-        val (dx, dy) = offset(a, b, gap, horizontal = true)
-        Picture.all(Seq(first, that.translate(dx, dy)))
-      case (Some(_), None) => first
-      case (None, _) => that
+    place(first, that, gap, horizontal = true)
 
   /** Places `that` below `first`, with centres aligned horizontally. */
   def above(first: Picture, that: Picture, gap: Double = 8): Picture =
+    place(first, that, gap, horizontal = false)
+
+  /** Places `that` after `first` along the packing axis; an empty side contributes nothing. */
+  private def place(first: Picture, that: Picture, gap: Double, horizontal: Boolean): Picture =
     (bounds(first), bounds(that)) match
       case (Some(a), Some(b)) =>
-        val (dx, dy) = offset(a, b, gap, horizontal = false)
+        val (dx, dy) = offset(a, b, gap, horizontal)
         Picture.all(Seq(first, that.translate(dx, dy)))
       case (Some(_), None) => first
       case (None, _) => that
@@ -130,8 +129,7 @@ final class PictureLayout(val textMeasurer: TextMeasurer):
         extentOf(Seq(Point(c.x - r, c.y - r), Point(c.x + r, c.y + r)))
       case Path(points, _) => extentOf(points)
       case Text(txt, p) =>
-        val m = textMeasurer.measure(txt, style.font, style.fontScale)
-        extentOf(Seq(Point(p.x, p.y - m.size.height), Point(p.x + m.size.width, p.y + m.baseline)))
+        extentOf(PictureLayout.textCorners(p, textMeasurer.measure(txt, style.font, style.fontScale)))
 
   private def extentOf(points: Seq[Point]): Option[Bounds] =
     if points.isEmpty then None
@@ -144,3 +142,9 @@ final class PictureLayout(val textMeasurer: TextMeasurer):
 object PictureLayout:
   /** Convenience layout using the existing OpenCV metrics, only for text-bearing scenes. */
   val openCv: PictureLayout = new PictureLayout(TextMeasurer.openCv)
+
+  /** The top-left and bottom-right corners of `m`'s text box. putText anchors on the baseline: glyphs rise
+    * `size.height` above `anchor.y` and descend `baseline` below it.
+    */
+  private[graphs] def textCorners(anchor: Point, m: TextMetrics): Seq[Point] =
+    Seq(Point(anchor.x, anchor.y - m.size.height), Point(anchor.x + m.size.width, anchor.y + m.baseline))

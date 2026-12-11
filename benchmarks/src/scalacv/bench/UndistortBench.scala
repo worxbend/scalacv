@@ -16,11 +16,9 @@ object UndistortBench:
 
   def main(args: Array[String]): Unit =
     OpenCv.load()
-    val threads = Core.getNumThreads()
     // Avoid measuring native worker scheduling instead of the removed calibration/map construction.
     // This setting belongs to the standalone benchmark, never to Undistorter itself.
-    Core.setNumThreads(1)
-    try
+    Bench.withNativeThreads(1):
       println(s"OpenCV ${Core.VERSION}; native threads=${Core.getNumThreads()}; warmup=200; samples=800")
       for (width, height) <- Seq(640 -> 480, 1920 -> 1080) do
         val size = Size(width, height)
@@ -56,4 +54,3 @@ object UndistortBench:
             if saved > 0 then
               println(f"prepare+close amortized after ${math.ceil(preparation.meanNs / saved)}%.0f frames")
             else println("No steady-state win in this run; do not claim an optimization win.")
-    finally Core.setNumThreads(threads)

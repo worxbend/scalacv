@@ -41,20 +41,22 @@ class CalibrationTest extends munit.FunSuite:
     val w = squaresX * squarePx + 2 * marginPx
     val h = squaresY * squarePx + 2 * marginPx
     val m = Mat(h, w, CvType.CV_8UC3, cv.Scalar(255, 255, 255))
-    for
-      r <- 0 until squaresY
-      c <- 0 until squaresX
-      if (r + c) % 2 == 0
-    do
-      val roi = m.submat(
-        marginPx + r * squarePx,
-        marginPx + (r + 1) * squarePx,
-        marginPx + c * squarePx,
-        marginPx + (c + 1) * squarePx
-      )
-      roi.setTo(cv.Scalar(0, 0, 0))
-      roi.release()
-    Image.wrap(Managed(m))
+    Cleanup.releasingOnFailure(m.release()):
+      for
+        r <- 0 until squaresY
+        c <- 0 until squaresX
+        if (r + c) % 2 == 0
+      do
+        val roi = m.submat(
+          marginPx + r * squarePx,
+          marginPx + (r + 1) * squarePx,
+          marginPx + c * squarePx,
+          marginPx + (c + 1) * squarePx
+        )
+        try
+          val _ = roi.setTo(cv.Scalar(0, 0, 0))
+        finally roi.release()
+      Image.wrap(Managed(m))
 
   /** Maps board-square coordinates `(X, Y)` to flat-image pixels: `p = margin + (X+1)·squarePx`. The `+1`
     * accounts for the flat board's first square, so the first inner corner lands at `margin + squarePx`.
@@ -62,25 +64,27 @@ class CalibrationTest extends munit.FunSuite:
   private def flatToWorld: Mat =
     // p_flat = A · [X, Y, 1];  A = [[S, 0, m+S], [0, S, m+S], [0, 0, 1]]
     val a = Mat(3, 3, CvType.CV_64F, cv.Scalar(0))
-    a.put(
-      0,
-      0,
-      squarePx.toDouble,
-      0.0,
-      (marginPx + squarePx).toDouble,
-      0.0,
-      squarePx.toDouble,
-      (marginPx + squarePx).toDouble,
-      0.0,
-      0.0,
-      1.0
-    )
-    a
+    Cleanup.releasingOnFailure(a.release()):
+      a.put(
+        0,
+        0,
+        squarePx.toDouble,
+        0.0,
+        (marginPx + squarePx).toDouble,
+        0.0,
+        squarePx.toDouble,
+        (marginPx + squarePx).toDouble,
+        0.0,
+        0.0,
+        1.0
+      )
+      a
 
   private def kMatrix: Mat =
     val k = Mat(3, 3, CvType.CV_64F, cv.Scalar(0))
-    k.put(0, 0, fx, 0.0, cx, 0.0, fy, cy, 0.0, 0.0, 1.0)
-    k
+    Cleanup.releasingOnFailure(k.release()):
+      k.put(0, 0, fx, 0.0, cx, 0.0, fy, cy, 0.0, 0.0, 1.0)
+      k
 
   /** `a·b` into a Mat the scope owns, along with gemm's unused `src3` operand. */
   private def matMul(own: Managed.Scope)(a: Mat, b: Mat): Mat =
@@ -207,6 +211,10 @@ class CalibrationTest extends munit.FunSuite:
       Calibration.toCalibration(0.3, camera, dist, Size(imgW.toDouble, imgH.toDouble)) match
         case Left(e: CvError.CalibrationFailed) =>
           assert(e.getMessage.contains("unusable camera model"), e.getMessage)
+          assert(
+            e.getSuppressed.exists(_.isInstanceOf[IllegalArgumentException]),
+            "the constructor's refusal must stay attached to the Left"
+          )
         case other => fail(s"expected CalibrationFailed, got $other")
     finally
       camera.release()

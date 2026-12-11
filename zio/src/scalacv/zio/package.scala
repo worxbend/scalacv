@@ -1,3 +1,18 @@
+/* ZIO bindings for scalacv. (A plain comment: scaladoc 3.3.8 does not render docs on a package clause.)
+ *
+ * The core library is deliberately effect-free and hands ownership of native objects to the caller through
+ * [[Managed]]. This module expresses that same ownership as ZIO `Scope`, so a native object is tied to a
+ * scope's lifetime and released when the scope closes — on success, on failure, and on interruption, which
+ * the plain `try`/`finally` form cannot guarantee.
+ *
+ * Nothing here changes the memory model; it changes who is responsible for driving it. A `Mat` acquired
+ * through [[acquireRelease]] is freed exactly once, by the scope, and using it after the scope has closed is
+ * the same use-after-release error [[Managed]] guards against.
+ *
+ * Native and filesystem work here runs on ZIO's blocking pool, never the CPU-sized default executor: loading
+ * the natives extracts ~196 MB and `dlopen`s it, decoding an image blocks on disk, and `VideoCapture.read`
+ * blocks in native code with no timeout of its own. Parking those on the compute executor would starve it.
+ */
 package scalacv.zio
 
 import _root_.zio.*
@@ -6,22 +21,6 @@ import org.opencv.core.Mat
 import org.opencv.videoio.VideoCapture
 
 import scalacv.*
-
-/** ZIO bindings for scalacv.
-  *
-  * The core library is deliberately effect-free and hands ownership of native objects to the caller through
-  * [[Managed]]. This module expresses that same ownership as ZIO `Scope`, so a native object is tied to a
-  * scope's lifetime and released when the scope closes — on success, on failure, and on interruption, which
-  * the plain `try`/`finally` form cannot guarantee.
-  *
-  * Nothing here changes the memory model; it changes who is responsible for driving it. A `Mat` acquired
-  * through [[acquireRelease]] is freed exactly once, by the scope, and using it after the scope has closed is
-  * the same use-after-release error [[Managed]] guards against.
-  *
-  * Native and filesystem work here runs on ZIO's blocking pool, never the CPU-sized default executor: loading
-  * the natives extracts ~196 MB and `dlopen`s it, decoding an image blocks on disk, and `VideoCapture.read`
-  * blocks in native code with no timeout of its own. Parking those on the compute executor would starve it.
-  */
 
 /** Acquires any releasable native object into the current `Scope`.
   *

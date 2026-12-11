@@ -45,7 +45,7 @@ object Fixtures:
       val target = Size((small.cols * scale).toDouble, (small.rows * scale).toDouble)
       val big = own.adopt(small.resize(target, Interpolation.Nearest))
       // The BGR image is what the caller receives, so it is the one Mat the scope must not own — and,
-      // because the scope releases the grayscale rather than this, it no longer has to be a defensive copy.
+      // because the scope releases the grayscale rather than this, it needs no defensive copy.
       big.cvtColor(ColorConversion.GrayToBgr)
 
   /** A single ArUco marker from the 4x4_50 dictionary, on a white margin.

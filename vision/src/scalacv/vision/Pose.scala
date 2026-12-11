@@ -127,7 +127,7 @@ final case class Pose(keypoints: Seq[Keypoint], topology: PoseTopology):
         (keypoints(a).point, keypoints(b).point)
 
 /** The pose overlay on [[Image]] — an extension method so it lives beside the pose data model rather than in
-  * the image class. `import scalacv.*` gives `image.drawSkeleton(pose)`.
+  * the image class. `import scalacv.vision.*` gives `image.drawSkeleton(pose)`.
   */
 extension (img: Image)
 

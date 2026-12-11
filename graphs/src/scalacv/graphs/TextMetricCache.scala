@@ -24,7 +24,7 @@ final class TextMetricCache(
   require(maxEntries >= 0, "maxEntries must be non-negative")
   require(maxChars >= 0, "maxChars must be non-negative")
 
-  private case class Key(text: String, font: Font, scaleBits: Long)
+  private final case class Key(text: String, font: Font, scaleBits: Long)
   private val entries = new java.util.LinkedHashMap[Key, TextMetrics](16, 0.75f, true)
   private var characters = 0L
 
@@ -44,9 +44,7 @@ final class TextMetricCache(
     if maxEntries == 0 || maxChars == 0 || text.length > maxChars then backend.measure(text, font, scale)
     else
       val key = Key(text, font, java.lang.Double.doubleToRawLongBits(scale))
-      val found = entries.get(key)
-      if found != null then found
-      else
+      Option(entries.get(key)).getOrElse {
         val measured = backend.measure(text, font, scale)
         while entries.size() >= maxEntries || characters + text.length > maxChars do
           val oldest = entries.keySet().iterator()
@@ -55,4 +53,5 @@ final class TextMetricCache(
         val _ = entries.put(key, measured)
         characters += text.length
         measured
+      }
   }

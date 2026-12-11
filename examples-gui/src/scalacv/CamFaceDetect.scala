@@ -1,10 +1,13 @@
 package scalacv
 
+import java.io.ByteArrayInputStream
+
 import javafx.animation.AnimationTimer
 import javafx.application.Application
 import javafx.scene.image.{Image, ImageView}
 import javafx.scene.{Group, Scene}
 import javafx.stage.Stage
+import org.opencv.core.Mat
 import org.opencv.objdetect.CascadeClassifier
 import org.opencv.videoio.VideoCapture
 
@@ -44,7 +47,7 @@ class CamFaceDetect extends Application:
       case Right(c) => c
       case Left(e) =>
         capture.release()
-        sys.error(s"cannot load the face cascade: ${e.getMessage}")
+        throw IllegalStateException(s"cannot load the face cascade: ${e.getMessage}", e)
 
     val timer = new AnimationTimer:
       override def handle(now: Long): Unit =
@@ -71,10 +74,10 @@ class CamFaceDetect extends Application:
       finally running.capture.release()
 
   /** Encodes an OpenCV Mat to a JavaFX Image through PNG bytes — no SwingFXUtils, no AWT. */
-  private def toFxImage(mat: org.opencv.core.Mat): Image =
+  private def toFxImage(mat: Mat): Image =
     Images.encode(mat, ".png") match
-      case Right(bytes) => Image(java.io.ByteArrayInputStream(bytes))
-      case Left(err) => sys.error(s"could not encode frame: ${err.getMessage}")
+      case Right(bytes) => Image(ByteArrayInputStream(bytes))
+      case Left(err) => throw IllegalStateException(s"could not encode frame: ${err.getMessage}", err)
 
 object CamFaceDetect:
   private final case class Session(

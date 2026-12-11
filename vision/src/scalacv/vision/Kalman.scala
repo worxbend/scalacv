@@ -5,10 +5,6 @@ import org.opencv.video.KalmanFilter
 
 import scalacv.*
 
-/* The constant-velocity Kalman filter over a 2D point — the motion model that smooths a jittery detection
- * and coasts through dropped frames, used per track by [[ObjectTracker]] and usable on its own.
- */
-
 /** A constant-velocity Kalman filter over a 2D point — the smoother behind [[ObjectTracker]], useful on its
   * own to steady a jittery detection or to coast through a frame where the measurement dropped out.
   *
@@ -29,6 +25,7 @@ final class Kalman private (private val handle: Managed[KalmanFilter]) extends A
       z.put(0, 0, measurement.x, measurement.y)
       Managed.use(handle.get.correct(z))(position)
 
+  /** Releases the native filter. Idempotent; later [[predict]] and [[correct]] calls throw. */
   def close(): Unit = handle.release()
 
   /** The `(x, y)` position held in the first two rows of a state column. */

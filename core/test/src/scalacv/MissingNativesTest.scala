@@ -1,27 +1,19 @@
 package scalacv
 
 import java.io.File
-import java.net.URLClassLoader
-import java.nio.file.{Files, Path}
+import java.nio.file.Files
 import java.util.concurrent.TimeUnit
 
 class MissingNativesTest extends munit.FunSuite:
 
   test("missing natives retain dependency guidance on initial load and retry"):
-    def urls(loader: ClassLoader): List[String] =
-      if loader == null then Nil
-      else
-        val own = loader match
-          case u: URLClassLoader => u.getURLs.toList.map(u => Path.of(u.toURI).toString)
-          case _ => Nil
-        own ::: urls(loader.getParent)
-    val cp = (System.getProperty("java.class.path").split(File.pathSeparator).toList :::
-      urls(getClass.getClassLoader)).distinct
+    val cp = ChildJvm
+      .classpathEntries(getClass.getClassLoader)
       .filterNot(_.matches(".*-(linux|macosx|windows|android|ios)-[^/]+\\.jar"))
       .mkString(File.pathSeparator)
     val output = Files.createTempFile("scalacv-missing-natives", ".log")
     val process = new ProcessBuilder(
-      Path.of(System.getProperty("java.home"), "bin", "java").toString,
+      ChildJvm.javaExecutable,
       "-Dorg.bytedeco.javacpp.platform=missing-natives",
       "-cp",
       cp,

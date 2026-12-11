@@ -9,11 +9,13 @@ import scalacv.{Cleanup, Cv, CvError, Releasable}
   * Every loader in `scalacv.vision` — [[scalacv.vision.Cascades]], [[scalacv.vision.Dnn]],
   * [[scalacv.vision.FaceDetect]], [[scalacv.vision.FaceRecognizer]] — used to hand-roll the same four-step
   * guard, and the copies had drifted: three of the four checked the result for `null`/`empty`, one did not.
-  * That drift is the whole reason this exists. OpenCV's model factories fail in two silently different ways
-  * depending on the class — `CascadeClassifier` constructs an *empty* object for a bad path and never says
-  * so, while the factory methods of the 185 handle types return `null` — and a loader that misses its class's
-  * failure mode hands the caller an object that detects nothing, forever, on every frame, with no error.
-  * Converging here means the guard is written once, and a new loader cannot forget half of it.
+  * That drift is the whole reason this exists. OpenCV's model factories fail in two different ways depending
+  * on the class — `CascadeClassifier` constructs an *empty* object for a bad path and never says so, while
+  * the generated factory methods of the handle types with no public `release()` (see
+  * [[scalacv.Releasable.nativeHandle]]) throw (a `null` result is still checked, defensively) — and a loader
+  * that misses its class's silent failure mode hands the caller an object that detects nothing, forever, on
+  * every frame, with no error. Converging here means the guard is written once, and a new loader cannot
+  * forget half of it.
   */
 private[vision] object ModelLoader:
 
@@ -29,10 +31,10 @@ private[vision] object ModelLoader:
     *   1. **Creation and validation run inside [[Cv.attempt]]**, so a throwing importer or native validator
     *      is a `Left` rather than an unhandled `CvException`. A validation exception still releases the newly
     *      created handle; programmer errors propagate unchanged and cleanup failures are suppressed on them.
-    *   1. **The result is vetted before it is handed out.** A `null` return — the quiet failure mode of the
-    *      generated factory methods — or a handle `validate` rejects (e.g. `classifier.empty()`) is a `Left`,
-    *      with the handle released first: the handle is real even when the model is not, and leaking it on
-    *      the error path is exactly the kind of leak that goes unnoticed.
+    *   1. **The result is vetted before it is handed out.** A `null` return — checked defensively, since the
+    *      generated factory methods throw rather than return null — or a handle `validate` rejects (e.g.
+    *      `classifier.empty()`) is a `Left`, with the handle released first: the handle is real even when the
+    *      model is not, and leaking it on the error path is exactly the kind of leak that goes unnoticed.
     *
     * What comes back is **caller-owned**: wrap it in a [[scalacv.Managed]] (or your own type) immediately.
     *

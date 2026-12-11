@@ -28,8 +28,9 @@ class CameraTest extends SuiteTempDirectories:
   private def frame(i: Int): Image =
     val grey = (20 + i * 20).toDouble
     val m = Mat(Height, Width, CvType.CV_8UC3, cv.Scalar(grey, grey, grey))
-    Imgproc.rectangle(m, cv.Point(4 + i * 8, 4), cv.Point(12 + i * 8, 12), cv.Scalar(255, 255, 255), -1)
-    Image.wrap(Managed(m))
+    Cleanup.releasingOnFailure(m.release()):
+      Imgproc.rectangle(m, cv.Point(4 + i * 8, 4), cv.Point(12 + i * 8, 12), cv.Scalar(255, 255, 255), -1)
+      Image.wrap(Managed(m))
 
   /** Records [[FrameCount]] synthetic frames to a fresh temp `.avi` (MJPG, the built-in codec) and returns
     * the path.
@@ -46,10 +47,6 @@ class CameraTest extends SuiteTempDirectories:
       .fold(e => fail(s"could not open the recorder: ${e.getMessage}"), identity)
     assert(Files.size(file) > 0, "the fixture video is empty")
     file
-
-  test("Codec FOURCC packs the four characters like CV_FOURCC, with no native call"):
-    val expected = 'M'.toInt | ('J'.toInt << 8) | ('P'.toInt << 16) | ('G'.toInt << 24)
-    assertEquals(Codec.Mjpg.fourcc, expected)
 
   test("a recorder writes a video that Camera reads back, frame for frame"):
     val file = recordFixture()
@@ -100,16 +97,14 @@ class CameraTest extends SuiteTempDirectories:
 
   test("recordTo pipes every frame through a transform into a new video"):
     val file = recordFixture()
-    val out = Files.createTempFile("scalacv-camera-out-", ".avi")
-    try
-      val written: Either[CvError, Long] =
-        Camera
-          .usingFile(file.toString): cam =>
-            cam.recordTo(out.toString, codec = Codec.Mjpg)(_.gray.convert(ColorConversion.GrayToBgr))
-          .flatMap(identity)
-      assertEquals(written, Right(FrameCount.toLong))
-      assert(Files.size(out) > 0, "the piped video is empty")
-    finally Files.deleteIfExists(out)
+    val out = suiteTempDirectory("scalacv-camera-out").resolve("out.avi")
+    val written: Either[CvError, Long] =
+      Camera
+        .usingFile(file.toString): cam =>
+          cam.recordTo(out.toString, codec = Codec.Mjpg)(_.gray.convert(ColorConversion.GrayToBgr))
+        .flatMap(identity)
+    assertEquals(written, Right(FrameCount.toLong))
+    assert(Files.size(out) > 0, "the piped video is empty")
 
   test("info reports the geometry the video was written with"):
     val file = recordFixture()
@@ -138,55 +133,58 @@ class CameraTest extends SuiteTempDirectories:
       case Right(rec) => rec.close()
 
   test("writing a frame that is not 8-bit is a rejected precondition"):
-    val out = Files.createTempFile("scalacv-camera-depth-", ".avi")
-    try
-      Recorder.open(out.toString, FrameSize, codec = Codec.Mjpg) match
-        case Left(e) => fail(e.getMessage)
-        case Right(rec) =>
-          try
-            // What a Sobel asked for Float32 output, or a raw disparity map, hands you. The MJPG encoder
-            // takes it, reinterprets the float bytes as pixels and reports success, so the precondition is
-            // the only thing between the caller and a playable file of noise.
-            val float = Mat(Height, Width, CvType.CV_32FC3, cv.Scalar(0.25, 0.5, 0.75))
-            try intercept[IllegalArgumentException](rec.write(float))
-            finally float.release()
-          finally rec.close()
-    finally Files.deleteIfExists(out)
+    val out = suiteTempDirectory("scalacv-camera-depth").resolve("out.avi")
+    Recorder.open(out.toString, FrameSize, codec = Codec.Mjpg) match
+      case Left(e) => fail(e.getMessage)
+      case Right(rec) =>
+        try
+          // What a Sobel asked for Float32 output, or a raw disparity map, hands you. The MJPG encoder
+          // takes it, reinterprets the float bytes as pixels and reports success, so the precondition is
+          // the only thing between the caller and a playable file of noise.
+          val float = Mat(Height, Width, CvType.CV_32FC3, cv.Scalar(0.25, 0.5, 0.75))
+          try intercept[IllegalArgumentException](rec.write(float))
+          finally float.release()
+        finally rec.close()
+
+  test("recordTo opens a greyscale stream for a 1-channel transform"):
+    val file = recordFixture()
+    val out = suiteTempDirectory("scalacv-camera-gray").resolve("out.avi")
+    val written = Camera
+      .usingFile(file.toString)(cam => cam.recordTo(out.toString, codec = Codec.Mjpg)(_.gray))
+      .flatMap(identity)
+    assert(written.exists(_ > 0), s"a greyscale transform recorded nothing: $written")
+    assert(Files.size(out) > 0, "the greyscale video is empty")
 
   test("recordTo sizes the writer from the transformed frame, so a resizing transform records"):
     val file = recordFixture()
-    val out = Files.createTempFile("scalacv-camera-resize-", ".avi")
-    try
-      val written: Either[CvError, Long] =
-        Camera
-          .usingFile(file.toString): cam =>
-            cam.recordTo(out.toString, codec = Codec.Mjpg)(_.resize(Width / 2, Height / 2))
-          .flatMap(identity)
-      assertEquals(written, Right(FrameCount.toLong))
+    val out = suiteTempDirectory("scalacv-camera-resize").resolve("out.avi")
+    val written: Either[CvError, Long] =
       Camera
-        .usingFile(out.toString): cam =>
-          assertEquals((cam.info.width, cam.info.height), (Width / 2, Height / 2))
-        .fold(e => fail(e.getMessage), identity)
-    finally Files.deleteIfExists(out)
+        .usingFile(file.toString): cam =>
+          cam.recordTo(out.toString, codec = Codec.Mjpg)(_.resize(Width / 2, Height / 2))
+        .flatMap(identity)
+    assertEquals(written, Right(FrameCount.toLong))
+    Camera
+      .usingFile(out.toString): cam =>
+        assertEquals((cam.info.width, cam.info.height), (Width / 2, Height / 2))
+      .fold(e => fail(e.getMessage), identity)
 
   test("recordTo reports a mid-stream size change as a Left, not a thrown precondition"):
     val file = recordFixture()
-    val out = Files.createTempFile("scalacv-camera-midstream-", ".avi")
-    try
-      var seen = 0
-      val written: Either[CvError, Long] =
-        Camera
-          .usingFile(file.toString): cam =>
-            cam.recordTo(out.toString, codec = Codec.Mjpg): img =>
-              seen += 1
-              // Stands in for a source that renegotiates its resolution part-way through, which no file
-              // fixture can produce: the second frame no longer matches the geometry the writer opened with.
-              if seen == 1 then img.resize(Width, Height) else img.resize(Width / 2, Height / 2)
-          .flatMap(identity)
-      written match
-        case Left(_: CvError.EncodeFailed) => ()
-        case other => fail(s"expected an EncodeFailed Left, got $other")
-    finally Files.deleteIfExists(out)
+    val out = suiteTempDirectory("scalacv-camera-midstream").resolve("out.avi")
+    var seen = 0
+    val written: Either[CvError, Long] =
+      Camera
+        .usingFile(file.toString): cam =>
+          cam.recordTo(out.toString, codec = Codec.Mjpg): img =>
+            seen += 1
+            // Stands in for a source that renegotiates its resolution part-way through, which no file
+            // fixture can produce: the second frame no longer matches the geometry the writer opened with.
+            if seen == 1 then img.resize(Width, Height) else img.resize(Width / 2, Height / 2)
+        .flatMap(identity)
+    written match
+      case Left(_: CvError.EncodeFailed) => ()
+      case other => fail(s"expected an EncodeFailed Left, got $other")
 
   test("recordTo on an exhausted source writes nothing and creates no file"):
     val file = recordFixture()
@@ -204,17 +202,15 @@ class CameraTest extends SuiteTempDirectories:
     assert(!Files.exists(out), "with no frames there is nothing to size a writer from, so no file")
 
   test("writing a frame of the wrong size is a rejected precondition"):
-    val out = Files.createTempFile("scalacv-camera-mismatch-", ".avi")
-    try
-      Recorder.open(out.toString, FrameSize, codec = Codec.Mjpg) match
-        case Left(e) => fail(e.getMessage)
-        case Right(rec) =>
-          try
-            val wrong = Image.blank(Width * 2, Height)
-            try intercept[IllegalArgumentException](rec.write(wrong))
-            finally wrong.close()
-          finally rec.close()
-    finally Files.deleteIfExists(out)
+    val out = suiteTempDirectory("scalacv-camera-mismatch").resolve("out.avi")
+    Recorder.open(out.toString, FrameSize, codec = Codec.Mjpg) match
+      case Left(e) => fail(e.getMessage)
+      case Right(rec) =>
+        try
+          val wrong = Image.blank(Width * 2, Height)
+          try intercept[IllegalArgumentException](rec.write(wrong))
+          finally wrong.close()
+        finally rec.close()
 
   test("foreach closes every frame it hands out, even when the body throws"):
     val file = recordFixture()
@@ -318,82 +314,73 @@ class CameraTest extends SuiteTempDirectories:
       .fold(e => fail(e.getMessage), identity)
 
   test("a recorder rejects a non-positive fps or frame size as a programmer error, not a Left"):
-    val out = Files.createTempFile("scalacv-rec-params-", ".avi")
-    try
-      intercept[IllegalArgumentException](Recorder.open(out.toString, FrameSize, fps = 0))
-      intercept[IllegalArgumentException](Recorder.open(out.toString, FrameSize, fps = -1))
-      intercept[IllegalArgumentException](Recorder.open(out.toString, Size(0, 10)))
-      intercept[IllegalArgumentException](
-        Recorder.open(out.toString, FrameSize, fps = Double.PositiveInfinity)
-      )
-      // Positive, but truncates to 0x0 natively: the writer opens, then every write fails to match 0x0.
-      intercept[IllegalArgumentException](Recorder.open(out.toString, Size(0.5, 0.5)))
-    finally Files.deleteIfExists(out)
+    val out = suiteTempDirectory("scalacv-rec-params").resolve("out.avi")
+    intercept[IllegalArgumentException](Recorder.open(out.toString, FrameSize, fps = 0))
+    intercept[IllegalArgumentException](Recorder.open(out.toString, FrameSize, fps = -1))
+    intercept[IllegalArgumentException](Recorder.open(out.toString, Size(0, 10)))
+    intercept[IllegalArgumentException](
+      Recorder.open(out.toString, FrameSize, fps = Double.PositiveInfinity)
+    )
+    // Positive, but truncates to 0x0 natively: the writer opens, then every write fails to match 0x0.
+    intercept[IllegalArgumentException](Recorder.open(out.toString, Size(0.5, 0.5)))
 
   test("a recorder borrows the frame it writes"):
-    val out = Files.createTempFile("scalacv-rec-borrow-", ".avi")
-    try
-      Recorder
-        .using(out.toString, FrameSize, codec = Codec.Mjpg): rec =>
-          val img = frame(0)
-          try
-            assert(rec.write(img).isRight, "a matching frame should write")
-            assertEquals((img.width, img.height), (Width, Height), "write must borrow, not consume")
-          finally img.close()
-        .fold(e => fail(e.getMessage), identity)
-    finally Files.deleteIfExists(out)
+    val out = suiteTempDirectory("scalacv-rec-borrow").resolve("out.avi")
+    Recorder
+      .using(out.toString, FrameSize, codec = Codec.Mjpg): rec =>
+        val img = frame(0)
+        try
+          assert(rec.write(img).isRight, "a matching frame should write")
+          assertEquals((img.width, img.height), (Width, Height), "write must borrow, not consume")
+        finally img.close()
+      .fold(e => fail(e.getMessage), identity)
 
   test("a recorder is dead but harmless after close, and close is idempotent"):
-    val out = Files.createTempFile("scalacv-rec-lifecycle-", ".avi")
-    try
-      Recorder.open(out.toString, FrameSize, codec = Codec.Mjpg) match
-        case Left(e) => fail(e.getMessage)
-        case Right(rec) =>
-          try
-            val img = frame(0)
-            try assert(rec.write(img).isRight, "a matching frame should write")
-            finally img.close()
-          finally rec.close()
-          rec.close()
-          // The size and depth preconditions still pass on a closed recorder; it is the spent handle that
-          // refuses, and it does so on the Scala side rather than as a native write into a released writer.
-          val again = frame(1)
-          try intercept[IllegalStateException](rec.write(again))
-          finally again.close()
-          intercept[IllegalStateException](rec.writer)
-          val readBack = Camera
-            .usingFile(out.toString): cam =>
-              var n = 0
-              cam.foreach(attemptsPerFrame = 1)(_ => n += 1)
-              n
-            .fold(e => fail(e.getMessage), identity)
-          assertEquals(readBack, 1, "close must finalise the file with the one frame that was written")
-    finally Files.deleteIfExists(out)
+    val out = suiteTempDirectory("scalacv-rec-lifecycle").resolve("out.avi")
+    Recorder.open(out.toString, FrameSize, codec = Codec.Mjpg) match
+      case Left(e) => fail(e.getMessage)
+      case Right(rec) =>
+        try
+          val img = frame(0)
+          try assert(rec.write(img).isRight, "a matching frame should write")
+          finally img.close()
+        finally rec.close()
+        rec.close()
+        // The size and depth preconditions still pass on a closed recorder; it is the spent handle that
+        // refuses, and it does so on the Scala side rather than as a native write into a released writer.
+        val again = frame(1)
+        try intercept[IllegalStateException](rec.write(again))
+        finally again.close()
+        intercept[IllegalStateException](rec.writer)
+        val readBack = Camera
+          .usingFile(out.toString): cam =>
+            var n = 0
+            cam.foreach(attemptsPerFrame = 1)(_ => n += 1)
+            n
+          .fold(e => fail(e.getMessage), identity)
+        assertEquals(readBack, 1, "close must finalise the file with the one frame that was written")
 
   test("recordTo writes at the source's fps by default and at the explicit fps when one is given"):
     val file = recordFixture()
-    val byDefault = Files.createTempFile("scalacv-camera-fps-default-", ".avi")
-    val explicit = Files.createTempFile("scalacv-camera-fps-explicit-", ".avi")
-    try
-      Camera
-        .usingFile(file.toString)(cam => cam.recordTo(byDefault.toString, attemptsPerFrame = 1)(identity))
-        .flatMap(identity)
-        .fold(e => fail(e.getMessage), identity)
-      Camera
-        .usingFile(byDefault.toString)(cam => assertEqualsDouble(cam.fps, 10.0, 0.5))
-        .fold(e => fail(e.getMessage), identity)
+    val dir = suiteTempDirectory("scalacv-camera-fps")
+    val byDefault = dir.resolve("byDefault.avi")
+    val explicit = dir.resolve("explicit.avi")
+    Camera
+      .usingFile(file.toString)(cam => cam.recordTo(byDefault.toString, attemptsPerFrame = 1)(identity))
+      .flatMap(identity)
+      .fold(e => fail(e.getMessage), identity)
+    Camera
+      .usingFile(byDefault.toString)(cam => assertEqualsDouble(cam.fps, 10.0, 0.5))
+      .fold(e => fail(e.getMessage), identity)
 
-      Camera
-        .usingFile(file.toString): cam =>
-          cam.recordTo(explicit.toString, fps = 25.0, attemptsPerFrame = 1)(identity)
-        .flatMap(identity)
-        .fold(e => fail(e.getMessage), identity)
-      Camera
-        .usingFile(explicit.toString)(cam => assertEqualsDouble(cam.fps, 25.0, 0.5))
-        .fold(e => fail(e.getMessage), identity)
-    finally
-      Files.deleteIfExists(byDefault)
-      Files.deleteIfExists(explicit)
+    Camera
+      .usingFile(file.toString): cam =>
+        cam.recordTo(explicit.toString, fps = 25.0, attemptsPerFrame = 1)(identity)
+      .flatMap(identity)
+      .fold(e => fail(e.getMessage), identity)
+    Camera
+      .usingFile(explicit.toString)(cam => assertEqualsDouble(cam.fps, 25.0, 0.5))
+      .fold(e => fail(e.getMessage), identity)
 
   test(
     "every Codec packs its four characters exactly as VideoWriter.fourcc does, and the codes are distinct"

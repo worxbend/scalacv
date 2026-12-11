@@ -23,8 +23,9 @@ class DetectorsTest extends munit.FunSuite:
     */
   private def withQuietZone(src: Mat, border: Int): Mat =
     val out = Mat()
-    Core.copyMakeBorder(src, out, border, border, border, border, Core.BORDER_CONSTANT, CvScalar(255.0))
-    out
+    Cleanup.releasingOnFailure(out.release()):
+      Core.copyMakeBorder(src, out, border, border, border, border, Core.BORDER_CONSTANT, CvScalar(255.0))
+      out
 
   test("generateMarker produces a square 8-bit image the requested size"):
     Using.resource(Aruco.generateMarker(ArucoDictionary.Dict4x4_50, 7, 120)): m =>

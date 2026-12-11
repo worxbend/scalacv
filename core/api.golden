@@ -1051,6 +1051,10 @@ object scalacv.Cleanup
   extends java.lang.Object
   implements java.io.Serializable
   def preferFailure(java.lang.Throwable, java.lang.Throwable): java.lang.Throwable
+  def releaseAll<A>(scala.collection.IterableOnce<A>, scala.Function1<A, scala.runtime.BoxedUnit>): void
+  def releaseEach$default$2<A>(): scala.Option<java.lang.Throwable>
+  def releaseEach<A>(scala.collection.IterableOnce<A>, scala.Option<java.lang.Throwable>, scala.Function1<A, scala.runtime.BoxedUnit>): scala.Option<java.lang.Throwable>
+  def releasingAfter<A>(scala.Function0<scala.runtime.BoxedUnit>, scala.Function0<A>): A
   def releasingOnFailure<A>(scala.Function0<scala.runtime.BoxedUnit>, scala.Function0<A>): A
   def rethrowAfterRelease(java.lang.Throwable, scala.Function0<scala.runtime.BoxedUnit>): scala.runtime.Nothing$
 object scalacv.Codec

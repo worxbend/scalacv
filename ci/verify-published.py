@@ -13,9 +13,9 @@ import time
 import urllib.error
 import urllib.request
 
+from release_modules import ARTIFACTS
+
 ROOT = Path(__file__).resolve().parents[1]
-ARTIFACTS = {"core": "scalacv_3", "vision": "scalacv-vision_3",
-             "graphs": "scalacv-graphs_3", "zio": "scalacv-zio_3"}
 CENTRAL = "https://repo.maven.apache.org/maven2"
 
 

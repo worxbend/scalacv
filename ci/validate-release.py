@@ -7,8 +7,9 @@ from pathlib import Path
 import re
 import subprocess
 
+from release_modules import MODULES
+
 ROOT = Path(__file__).resolve().parents[1]
-MODULES = ("core", "vision", "graphs", "zio")
 
 
 def validate_versions(tag: str, versions: dict[str, str]) -> str:

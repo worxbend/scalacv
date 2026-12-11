@@ -67,7 +67,8 @@ final class ObjectTracker private (
   /** Advances every track, associates `detections` to them, and returns the tracks confirmed this frame (seen
     * at least `minHits` times and matched to a detection this frame), each with its stable id.
     *
-    * Throws `IllegalStateException` if this tracker has been closed.
+    * @throws java.lang.IllegalStateException
+    *   after [[close]].
     */
   def update(detections: Seq[Rect]): Seq[ObjectTrack] =
     gate.synchronized:
@@ -128,8 +129,8 @@ final class ObjectTracker private (
 
   private def retireStaleTracks(): Unit =
     val dead = tracks.filter(_.timeSinceUpdate > maxAge)
-    dead.foreach(_.kalman.close())
     tracks --= dead
+    Cleanup.releaseAll(dead)(_.kalman.close())
 
   private def confirmedTracks: Seq[ObjectTrack] =
     tracks.iterator
@@ -176,7 +177,7 @@ final class ObjectTracker private (
         case interrupted: InterruptedException =>
           Thread.currentThread().interrupt()
           throw interrupted
-    detached.foreach(_.kalman.close())
+    Cleanup.releaseAll(detached)(_.kalman.close())
 
 object ObjectTracker:
 
@@ -189,6 +190,8 @@ object ObjectTracker:
     *   how many frames a track may go unseen before it is retired.
     * @param minHits
     *   how many times a track must be matched before it is reported as confirmed.
+    * @throws IllegalArgumentException
+    *   if `iouThreshold` is outside `[0, 1]`, `maxAge` is negative, or `minHits` is below 1.
     */
   def create(iouThreshold: Double = 0.3, maxAge: Int = 5, minHits: Int = 1): ObjectTracker =
     require(iouThreshold >= 0 && iouThreshold <= 1, s"iouThreshold must be in [0, 1], got $iouThreshold")
@@ -215,7 +218,7 @@ object ObjectTracker:
     if union <= 0 then 0.0 else inter / union
 
 /** The track overlay on [[Image]] — an extension method so it lives beside the tracker types.
-  * `import scalacv.*` gives `image.drawTracks(tracks)`.
+  * `import scalacv.vision.*` gives `image.drawTracks(tracks)`.
   */
 extension (img: Image)
 
