@@ -1,5 +1,7 @@
 package scalacv
 
+import java.nio.file.Path
+
 import org.opencv.core.{CvType, Mat}
 import org.opencv.videoio.VideoWriter
 
@@ -121,6 +123,17 @@ object Recorder:
               )
             )
 
+  /** The `String` `open` for a `java.nio.file.Path`, with the default fps, codec and colour; OpenCV opens
+    * video by native path string, so the `Path` must be on the default filesystem.
+    */
+  def open(path: Path, size: Size): Either[CvError, Recorder] = open(path.toString, size)
+
+  /** The `String` `open` for a `java.nio.file.Path`; OpenCV opens video by native path string, so the `Path`
+    * must be on the default filesystem.
+    */
+  def open(path: Path, size: Size, fps: Double, codec: Codec, color: Boolean): Either[CvError, Recorder] =
+    open(path.toString, size, fps, codec, color)
+
   /** Opens a recorder, runs `use`, and closes it afterwards — even on an exception. `codec` defaults to
     * `Codec.Mjpg` for the reason given on [[open]]; `path` should end in `.avi` to match it.
     *
@@ -139,3 +152,17 @@ object Recorder:
       color: Boolean = true
   )(use: Recorder => A): Either[CvError, A] =
     Scoped.using(open(path, size, fps, codec, color), "recorder")(use)
+
+  /** The `String` `using` for a `java.nio.file.Path`, with the default fps, codec and colour; OpenCV opens
+    * video by native path string, so the `Path` must be on the default filesystem.
+    */
+  def using[A](path: Path, size: Size)(use: Recorder => A): Either[CvError, A] =
+    using(path.toString, size)(use)
+
+  /** The `String` `using` for a `java.nio.file.Path`; OpenCV opens video by native path string, so the `Path`
+    * must be on the default filesystem.
+    */
+  def using[A](path: Path, size: Size, fps: Double, codec: Codec, color: Boolean)(
+      use: Recorder => A
+  ): Either[CvError, A] =
+    using(path.toString, size, fps, codec, color)(use)

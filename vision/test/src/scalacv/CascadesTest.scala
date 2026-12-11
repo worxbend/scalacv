@@ -1,12 +1,12 @@
 package scalacv
 
-import java.nio.file.Files
+import java.nio.charset.StandardCharsets
 
-import org.bytedeco.javacpp.Loader
 import org.opencv.core.{CvType, Mat, Point as CvPoint, Scalar as CvScalar, Size as CvSize}
 import org.opencv.imgproc.Imgproc
 
 import scalacv.TestEither.{leftOrFail, orFail}
+import scalacv.TestPlatform.cascadesShipped
 import scalacv.vision.*
 
 /** The point of this suite is the *loud* failure.
@@ -18,9 +18,6 @@ import scalacv.vision.*
 class CascadesTest extends munit.FunSuite:
 
   override def beforeAll(): Unit = OpenCv.load()
-
-  /** The windows-x86_64 classifier jar ships an empty `share/`, so no cascade can be resolved there. */
-  private val cascadesShipped: Boolean = !Loader.getPlatform.startsWith("windows")
 
   test("resolve extracts a real, readable file"):
     assume(cascadesShipped, "this platform ships no Haar cascades")
@@ -76,15 +73,13 @@ class CascadesTest extends munit.FunSuite:
         case other => fail(s"${n.fileName}: expected a LoadFailed, got $other")
 
   test("loadFrom a file that is not a cascade is a Left"):
-    val junk = Files.createTempFile("scalacv-not-a-cascade", ".xml")
-    try
-      Files.writeString(junk, "this is not a cascade\n")
+    val notACascade = "this is not a cascade\n".getBytes(StandardCharsets.UTF_8)
+    TempDirs.withTempFile("scalacv-not-a-cascade", ".xml", notACascade): junk =>
       val malformed = Cascades.loadFrom(junk).leftOrFail
       assert(
         malformed.isInstanceOf[CvError.NativeCall],
         s"a malformed cascade XML must not load, got $malformed"
       )
-    finally Files.deleteIfExists(junk)
 
   test("detect on a blank image returns no rectangles and does not throw"):
     assume(cascadesShipped, "this platform ships no Haar cascades")

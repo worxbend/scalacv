@@ -109,8 +109,7 @@ object Navigator:
         (if mat.empty() then " (empty)" else "")
     )
     // `guidance` only reads its input, so a single-channel map is used as-is instead of cloned.
-    if mat.channels == 1 then guidance(mat, dangerNearness, blockedNearness, 255.0)
-    else Mats.grayscale(mat).use(gray => guidance(gray, dangerNearness, blockedNearness, 255.0))
+    Mats.withGrayscale(mat)(gray => guidance(gray, dangerNearness, blockedNearness, 255.0))
 
   /** Reads `mat` (borrowed, never written) into a [[Guidance]]. */
   private def guidance(

@@ -72,11 +72,7 @@ private[vision] object ModelLoader:
             )
           )
         else
-          val validation = Cleanup.releasingOnFailure(releasable.release(a))(validate(a))
-          validation match
-            case Some(reason) =>
-              // The handle is real even though the model is not, so it still has to be freed.
-              releasable.release(a)
-              Left(CvError.LoadFailed(path, reason))
-            case None => Right(a)
+          // A failed validation still frees the handle: it is real even though the model is not.
+          Cleanup.releasingUnlessRight(releasable.release(a)):
+            validate(a).map(reason => CvError.LoadFailed(path, reason)).toLeft(a)
       result.flatMap(identity)

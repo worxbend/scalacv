@@ -18,19 +18,16 @@ class ScopedImageIntegrationTest extends munit.FunSuite:
 
   test("reading releases the successor of the vision background blur extension"):
     withInput: path =>
-      val mask = Image.blank(8, 8, Scalar.White, channels = 1)
-      var observed = Option.empty[Mat]
-      try
-        val result = Image.reading(path): image =>
-          val blurred = image.blurBackground(mask, strength = 1, feather = 0)
-          observed = Some(blurred.mat)
-          blurred.width
-        assertEquals(result, Right(8))
-        assertEquals(observed.get.dataAddr(), 0L)
-        assertEquals(mask.width, 8, "a borrowed mask must stay alive")
-      finally
-        observed.foreach(_.release())
-        mask.close()
+      Using.resource(Image.blank(8, 8, Scalar.White, channels = 1)): mask =>
+        var observed = Option.empty[Mat]
+        Cleanup.releasingAfter(observed.foreach(_.release())):
+          val result = Image.reading(path): image =>
+            val blurred = image.blurBackground(mask, strength = 1, feather = 0)
+            observed = Some(blurred.mat)
+            blurred.width
+          assertEquals(result, Right(8))
+          assertEquals(observed.get.dataAddr(), 0L)
+          assertEquals(mask.width, 8, "a borrowed mask must stay alive")
 
   test("reading releases replacement output but not borrowed background and mask"):
     withInput: path =>

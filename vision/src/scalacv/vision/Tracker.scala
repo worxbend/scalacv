@@ -28,7 +28,8 @@ enum TrackerKind:
   * the box you give it, so it works on anything, not just a class a detector knows.
   *
   * Owns a native tracker, so it is **caller-owned** — [[close]] it (or use `Using`). A tracker is stateful
-  * and single-object; for many objects that come and go, use [[ObjectTracker]] instead.
+  * and single-object; for many objects that come and go, use [[ObjectTracker]] instead. Stateful and **not
+  * safe to share across threads**; give each thread its own, and do not close it while a call is in flight.
   *
   * {{{
   * Tracker.create(TrackerKind.Csrt) match

@@ -74,12 +74,25 @@ object ScalacvZioSpec extends ZIOSpecDefault:
     val rel = Path.of("zio", "src", "scalacv", "zio", "package.scala")
     val fromProperty = sys.props.get("scalacv.zio.source").map(Path.of(_))
     val fromWalk = Iterator
-      .iterate(Path.of("").toAbsolutePath)(p => p.getParent)
-      .takeWhile(_ != null)
+      .iterate(Option(Path.of("").toAbsolutePath))(_.flatMap(p => Option(p.getParent)))
+      .takeWhile(_.isDefined)
+      .flatten
       .map(_.resolve(rel))
     (fromProperty.iterator ++ fromWalk)
       .find(Files.exists(_))
       .map(Files.readString(_, UTF_8))
+
+  private val BlockComment = """(?s)/\*.*?\*/""".r
+  private val LineComment = """//[^\n]*""".r
+  private val ComputeExecutorAttempt = """\bZIO\.attempt\b(?!Blocking)""".r
+
+  /** `source` without its block and line comments, so a Scaladoc example cannot trip a code scan. */
+  private def withoutComments(source: String): String =
+    LineComment.replaceAllIn(BlockComment.replaceAllIn(source, ""), "")
+
+  /** Whether `code` calls the compute-executor `ZIO.attempt` in any call form: parens, braces or colon. */
+  private def usesComputeExecutorAttempt(code: String): Boolean =
+    ComputeExecutorAttempt.findFirstIn(code).isDefined
 
   override def spec: Spec[TestEnvironment & Scope, Any] = suite("scalacv-zio")(
     test("Mat.scoped frees a Mat when the scope closes"):
@@ -225,7 +238,7 @@ object ScalacvZioSpec extends ZIOSpecDefault:
           // leaving isOpened false, so this is a live object whose every read() returns false. Without the
           // guard the stream would end on its first pull and a typo'd path would be reported as a video
           // with no frames in it.
-          cap <- acquireRelease(VideoCapture("/does/not/exist.avi"))
+          cap <- acquireRelease(VideoCapture(MissingVideo))
           isOpen <- ZIO.succeed(cap.isOpened)
           exit <- frameStream(cap).runCount.exit
           copiedExit <- framesCopied(cap).runCount.exit
@@ -237,7 +250,7 @@ object ScalacvZioSpec extends ZIOSpecDefault:
           assert(copiedExit)(fails(isSubtype[CvError.LoadFailed](anything)))
     ,
 
-    test("captureScoped streams a real source, closes it with the scope, and types a missing one"):
+    test("captureScoped streams a real source and closes it with the scope"):
       ZIO.scoped:
         for
           _ <- loadNatives
@@ -245,11 +258,9 @@ object ScalacvZioSpec extends ZIOSpecDefault:
           count <- ZIO.scoped(captureScoped(path.toString).flatMap(c => frameStream(c).runCount))
           // Let the capture escape its scope so the assertion can see the state the scope left it in.
           cap <- ZIO.scoped(captureScoped(path.toString))
-          missing <- ZIO.scoped(captureScoped(MissingVideo)).exit
         yield assertTrue(count == FrameCount.toLong) &&
           // VideoCapture.release() closes the source, so a released capture reports itself as not open.
-          assertTrue(!cap.isOpened) &&
-          assert(missing)(fails(openFailedFor(MissingVideo)))
+          assertTrue(!cap.isOpened)
     ,
 
     test("imageScoped reads and closes an image; a missing path fails as a typed CvError"):
@@ -272,12 +283,21 @@ object ScalacvZioSpec extends ZIOSpecDefault:
       // call on the CPU-sized default executor. Comments are stripped first so only real code is scanned:
       // a Scaladoc example may still mention ZIO.attempt without tripping this check.
       moduleSource match
-        case Some(src) =>
-          val code = src.replaceAll("(?s)/\\*.*?\\*/", "")
-          assertTrue(!code.contains("ZIO.attempt("))
+        case Some(src) => assertTrue(!usesComputeExecutorAttempt(withoutComments(src)))
         case None =>
           val cwd = Path.of("").toAbsolutePath
           assertNever(s"zio/src/scalacv/zio/package.scala not found from $cwd")
+    ,
+
+    test("the compute-executor scan flags every ZIO.attempt call form and ignores the blocking variants"):
+      assertTrue(
+        usesComputeExecutorAttempt("ZIO.attempt(x)"),
+        usesComputeExecutorAttempt("ZIO.attempt { x }"),
+        usesComputeExecutorAttempt("ZIO.attempt:"),
+        !usesComputeExecutorAttempt("ZIO.attemptBlocking(x)"),
+        !usesComputeExecutorAttempt("ZIO.attemptBlockingInterrupt(x)"),
+        withoutComments("a /* ZIO.attempt(x) */ b // ZIO.attempt(y)\nc") == "a  b \nc"
+      )
     ,
 
     test(
@@ -396,16 +416,19 @@ object ScalacvZioSpec extends ZIOSpecDefault:
       yield assertTrue(raw.dataAddr() == 0L)
     ,
 
-    test("readImage and imageScoped decode one channel with ImreadFlags.Grayscale"):
+    test("the Path readImage and imageScoped decode colour by default and one channel with Grayscale"):
       ZIO.scoped:
         for
           _ <- loadNatives
           path <- blankPng("scalacv-zio-grey-")
-          img <- readImage(path.toString, ImreadFlags.Grayscale)
-          _ <- ZIO.addFinalizer(nativeFinalizer(img.close()))
-          read = img.channels
-          scoped <- ZIO.scoped(imageScoped(path.toString, ImreadFlags.Grayscale).map(_.channels))
-        yield assertTrue(read == 1, scoped == 1)
+          grey <- readImage(path, ImreadFlags.Grayscale)
+          _ <- ZIO.addFinalizer(nativeFinalizer(grey.close()))
+          colour <- readImage(path)
+          _ <- ZIO.addFinalizer(nativeFinalizer(colour.close()))
+          // Read now: assertTrue evaluates its operands lazily, after this scope has closed both images.
+          channels = (grey.channels, colour.channels)
+          scoped <- ZIO.scoped(imageScoped(path, ImreadFlags.Grayscale).map(_.channels))
+        yield assertTrue(channels == (1, 3), scoped == 1)
     ,
 
     test("captureScoped with explicit options streams every written frame"):

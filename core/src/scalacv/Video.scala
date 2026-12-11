@@ -95,14 +95,15 @@ final case class CaptureOptions(
     readTimeout: Option[FiniteDuration] = None,
     warmupFrames: Option[Int] = None
 ):
-  require(
-    openTimeout.forall(d => d.toMillis > 0 && d.toMillis <= Int.MaxValue),
-    s"openTimeout must be between 1ms and ${Int.MaxValue}ms, got $openTimeout"
-  )
-  require(
-    readTimeout.forall(d => d.toMillis > 0 && d.toMillis <= Int.MaxValue),
-    s"readTimeout must be between 1ms and ${Int.MaxValue}ms, got $readTimeout"
-  )
+  locally:
+    // Local, not a member: the bound is construction-time validation, not API.
+    def requireTimeout(name: String, timeout: Option[FiniteDuration]): Unit =
+      require(
+        timeout.forall(d => d.toMillis > 0 && d.toMillis <= Int.MaxValue),
+        s"$name must be between 1ms and ${Int.MaxValue}ms, got $timeout"
+      )
+    requireTimeout("openTimeout", openTimeout)
+    requireTimeout("readTimeout", readTimeout)
   require(
     warmupFrames.forall(_ >= 0),
     s"warmupFrames cannot be negative, got $warmupFrames"
@@ -379,9 +380,11 @@ object Video:
     * set. Caller-owned: it is a `Mat`, and it has to outlive the `open` call and no longer.
     */
   private def timeoutParams(options: CaptureOptions): Option[Managed[MatOfInt]] =
+    def pair(key: Int, timeout: Option[FiniteDuration]): Seq[Int] =
+      timeout.toSeq.flatMap(d => Seq(key, d.toMillis.toInt))
     val pairs =
-      options.openTimeout.toSeq.flatMap(d => Seq(Videoio.CAP_PROP_OPEN_TIMEOUT_MSEC, d.toMillis.toInt)) ++
-        options.readTimeout.toSeq.flatMap(d => Seq(Videoio.CAP_PROP_READ_TIMEOUT_MSEC, d.toMillis.toInt))
+      pair(Videoio.CAP_PROP_OPEN_TIMEOUT_MSEC, options.openTimeout) ++
+        pair(Videoio.CAP_PROP_READ_TIMEOUT_MSEC, options.readTimeout)
     if pairs.isEmpty then None else Some(Managed(Mats.fillNative(MatOfInt())(_.fromArray(pairs*))))
 
   /** Runs a speculative open. Exception mode is on at this point, so a backend that rejects the timeout
@@ -422,16 +425,15 @@ object Video:
     /** The view handed out by the most recent successful read. Invalidated by the next read attempt —
       * successful or not, since even a failed `read` may have clobbered the buffer — and by [[close]].
       */
-    private var current: BorrowedMat | Null = null
+    private var current: Option[BorrowedMat] = None
     private var closed = false
 
     /** Spends the outstanding view, if any. Also called by `FrameIterator.retire`, so a view smuggled out of
       * a `frames` block dies with the block and not only with the (immediately following) close.
       */
     private[scalacv] def invalidateCurrent(): Unit =
-      if current != null then
-        current.nn.invalidate()
-        current = null
+      current.foreach(_.invalidate())
+      current = None
 
     /** Decodes the next frame into the shared buffer and hands out a live view of it, or `None` at
       * end-of-stream.
@@ -457,8 +459,8 @@ object Video:
         )
       if decoded then
         val view = new BorrowedMat(buffer)
-        current = view
-        Some(view)
+        current = Some(view)
+        current
       else None
 
     /** Ends the borrow: spends the outstanding view, releases the buffer, and hands the capture back with the
@@ -509,34 +511,32 @@ object Video:
     */
   private final class FrameIterator(source: FrameSource) extends Iterator[BorrowedMat]:
 
-    private var pending: BorrowedMat | Null = null
+    private var pending: Option[BorrowedMat] = None
     private var finished = false
     private var retired = false
 
-    def hasNext: Boolean =
-      if pending != null then true
-      else if finished then false
-      else
-        source.nextFrame() match
-          case Some(view) =>
-            pending = view
-            true
-          case None =>
-            finished = true
-            false
+    def hasNext: Boolean = decodeAhead().isDefined
 
     def next(): BorrowedMat =
-      if !hasNext then
-        throw NoSuchElementException(
-          if finished && !retired then
-            "the capture has no more frames; the stream ended or the backend stopped delivering"
-          else
-            "this frame iterator belongs to a Video.frames block that has already returned; its buffer " +
-              "was released with the block. Use Video.framesCopied if you need frames that outlive the scope."
-        )
-      val view = pending.nn
-      pending = null
-      view
+      decodeAhead() match
+        case Some(view) =>
+          pending = None
+          view
+        case None =>
+          throw NoSuchElementException(
+            if finished && !retired then
+              "the capture has no more frames; the stream ended or the backend stopped delivering"
+            else
+              "this frame iterator belongs to a Video.frames block that has already returned; its buffer " +
+                "was released with the block. Use Video.framesCopied if you need frames that outlive the scope."
+          )
+
+    /** The frame waiting to be handed out, decoding the next one only when none is waiting. */
+    private def decodeAhead(): Option[BorrowedMat] =
+      if pending.isEmpty && !finished then
+        pending = source.nextFrame()
+        finished = pending.isEmpty
+      pending
 
     /** Ends the traversal for good. Called when the owning `frames` scope exits, so that an iterator someone
       * kept hold of reports "no more frames" instead of decoding into a released buffer — and so the view it
@@ -544,6 +544,6 @@ object Video:
       */
     def retire(): Unit =
       retired = true
-      pending = null
+      pending = None
       finished = true
       source.invalidateCurrent()

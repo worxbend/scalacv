@@ -2,6 +2,8 @@ package scalacv
 
 import java.util.concurrent.TimeUnit
 
+import scala.util.Using
+
 import org.opencv.core.Core
 
 import scalacv.graphs.*
@@ -81,12 +83,11 @@ class GraphicsReviewRasterTest extends munit.FunSuite:
     val dense = sparse.zip(sparse.tail :+ sparse.head).flatMap { (a, b) =>
       (0 until 10).map(i => Point(a.x + (b.x - a.x) * i / 10, a.y + (b.y - a.y) * i / 10))
     }
-    val a = Picture.polygon(sparse).strokeDash(Dash(7, 9)).smooth(false).render(100, 60)
-    val b = Picture.polygon(dense).strokeDash(Dash(7, 9)).smooth(false).render(100, 60)
-    try assertEquals(Core.norm(a.mat, b.mat, Core.NORM_INF), 0.0)
-    finally
-      a.close()
-      b.close()
+    Using.Manager { use =>
+      val a = use(Picture.polygon(sparse).strokeDash(Dash(7, 9)).smooth(false).render(100, 60))
+      val b = use(Picture.polygon(dense).strokeDash(Dash(7, 9)).smooth(false).render(100, 60))
+      assertEquals(Core.norm(a.mat, b.mat, Core.NORM_INF), 0.0)
+    }.get
 
   test("clipping skips invisible work without resetting path phase"):
     val img = Picture
@@ -120,14 +121,12 @@ class GraphicsReviewRasterTest extends munit.FunSuite:
           .strokeDash(Dash(6, 6))
           .smooth(false)
           .render(32, 24)
-      val img = render(ends)
-      val expected = render(reference)
-      try
+      Using.Manager { use =>
+        val img = use(render(ends))
+        val expected = use(render(reference))
         assert(Core.sumElems(img.mat).`val`(0) > 0)
         assertEquals(Core.norm(img.mat, expected.mat, Core.NORM_INF), 0.0)
-      finally
-        img.close()
-        expected.close()
+      }.get
 
   test("entirely offscreen distant dashed edges remain harmless"):
     for distance <- Seq(1e18, 1e100); reverse <- Seq(false, true) do
@@ -143,15 +142,13 @@ class GraphicsReviewRasterTest extends munit.FunSuite:
 
   test("tessellated curves have real dash gaps"):
     val p = Picture.ellipse(Point(60, 60), 40, 30, segments = 256).smooth(false)
-    val solid = p.render(120, 120)
-    val dashed = p.strokeDash(Dash(8, 12)).render(120, 120)
-    try
+    Using.Manager { use =>
+      val solid = use(p.render(120, 120))
+      val dashed = use(p.strokeDash(Dash(8, 12)).render(120, 120))
       val s = Core.sumElems(solid.mat).`val`(0)
       val d = Core.sumElems(dashed.mat).`val`(0)
       assert(d > 0 && d < s * 0.8)
-    finally
-      solid.close()
-      dashed.close()
+    }.get
 
   test("overflowing dash periods and distant off-canvas edges finish in a bounded subprocess"):
     val cp = ChildJvm.classpathEntries(getClass.getClassLoader).mkString(java.io.File.pathSeparator)

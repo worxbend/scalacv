@@ -5,6 +5,7 @@ import java.nio.file.{Files, Path}
 import org.opencv.core.Core
 import org.opencv.imgcodecs.{Animation as CvAnimation, Imgcodecs}
 
+import scalacv.BoundsAssertions.assertBoundsNear
 import scalacv.Pixels.px
 import scalacv.TestEither.{leftOrFail, orFail}
 import scalacv.graphs.*
@@ -32,14 +33,6 @@ class GraphicsDeepTest extends munit.FunSuite:
             anim.get_loop_count
           )
       finally frames.forEach(_.release())
-
-  private def assertBounds(actual: Bounds, minX: Double, minY: Double, maxX: Double, maxY: Double)(using
-      munit.Location
-  ): Unit =
-    assertEqualsDouble(actual.minX, minX, 1e-9, "minX")
-    assertEqualsDouble(actual.minY, minY, 1e-9, "minY")
-    assertEqualsDouble(actual.maxX, maxX, 1e-9, "maxX")
-    assertEqualsDouble(actual.maxY, maxY, 1e-9, "maxY")
 
   test("an ellipse fills its interior and leaves the far corners"):
     val img =
@@ -173,7 +166,7 @@ class GraphicsDeepTest extends munit.FunSuite:
     // land at (-10, 10) and (-20, 30) before the shift. Composed the other way round the box would sit at
     // (-20, 110)..(-10, 130).
     val b = Picture.rectangle(Rect(10, 10, 20, 10)).rotate(90).translate(100, 0).bounds.get
-    assertBounds(b, 80, 10, 90, 30)
+    assertBoundsNear(b, Bounds(80, 10, 90, 30))
 
   test("scale doubles the extent about its anchor; rotating a square about its centre keeps its bounds"):
     assertEquals(
@@ -181,14 +174,14 @@ class GraphicsDeepTest extends munit.FunSuite:
       Some(Bounds(0, 0, 40, 20))
     )
     val turned = Picture.rectangle(Rect(0, 0, 20, 20)).rotate(90, about = Point(10, 10)).bounds.get
-    assertBounds(turned, 0, 0, 20, 20)
+    assertBoundsNear(turned, Bounds(0, 0, 20, 20))
 
   test("a rotated circle's bounds keep both axes — the corners must not collapse onto the rotation line"):
     // A circle is rotation-invariant: rotating about its own centre changes nothing, so the bounds are the
     // centre ± the radius. The previous implementation transformed the two bbox *corners*, which at 45° map
     // onto a single line — the width collapsed to zero while the full circle was still drawn.
     val b = Picture.circle(Point(50, 50), 20).rotate(45, about = Point(50, 50)).bounds.get
-    assertBounds(b, 30, 30, 70, 70)
+    assertBoundsNear(b, Bounds(30, 30, 70, 70))
 
   test("a rotated circle's bounds still cover every painted pixel"):
     // Rotated about a point that is not the centre, so the centre genuinely moves. The geometry bounds
@@ -212,7 +205,7 @@ class GraphicsDeepTest extends munit.FunSuite:
     // that box — not a rotated glyph quad. 90° about the origin maps (x, y) to (-y, x) (y is down).
     val m = Draw.textSize("hi", Font.Simplex, 1.0)
     val b = Picture.text("hi", Point(100, 60)).fontScale(1.0).rotate(90, about = Point(0, 0)).bounds.get
-    assertBounds(b, -60.0, 100.0 - m.size.height, -60.0 + m.size.width, 100.0 + m.baseline)
+    assertBoundsNear(b, Bounds(-60.0, 100.0 - m.size.height, -60.0 + m.size.width, 100.0 + m.baseline))
 
   test("above centres the lower picture under the upper one, a gap below it"):
     val wide = Picture.rectangle(Rect(0, 0, 40, 10))
@@ -406,8 +399,9 @@ class GraphicsDeepTest extends munit.FunSuite:
   ):
     TempDirs.withTempDirectory("scalacv-record-"): dir =>
       val missing = dir.resolve("missing").resolve("x.avi")
-      val unopenable = Animation.record(missing.toString, 3, 64, 48)(_ => Picture.empty).leftOrFail
-      assert(unopenable.isInstanceOf[CvError.LoadFailed], s"expected LoadFailed, got $unopenable")
+      Animation.record(missing.toString, 3, 64, 48)(_ => Picture.empty).leftOrFail match
+        case _: CvError.LoadFailed => ()
+        case other => fail(s"expected LoadFailed, got $other", other)
       assert(!Files.exists(missing))
       val empty = dir.resolve("empty.avi")
       assertEquals(Animation.record(empty.toString, frames = 0, 64, 48)(_ => Picture.empty), Right(0L))
@@ -475,8 +469,9 @@ class GraphicsDeepTest extends munit.FunSuite:
   ):
     TempDirs.withTempDirectory("scalacv-gif-edge-"): dir =>
       val missing = dir.resolve("missing").resolve("x.gif")
-      val unwritable = Animation.gif(missing.toString, 3, 8, 8)(_ => Picture.empty).leftOrFail
-      assert(unwritable.isInstanceOf[CvError.EncodeFailed], s"expected EncodeFailed, got $unwritable")
+      Animation.gif(missing.toString, 3, 8, 8)(_ => Picture.empty).leftOrFail match
+        case _: CvError.EncodeFailed => ()
+        case other => fail(s"expected EncodeFailed, got $other", other)
       assert(!Files.exists(missing))
       val none = dir.resolve("zero.gif")
       assertEquals(Animation.gif(none.toString, 0, 8, 8)(_ => Picture.empty), Right(0L))

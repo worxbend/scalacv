@@ -134,8 +134,9 @@ class ImageOwnershipTest extends SuiteTempDirectories:
 
     // Encoding completes before the destination is touched, so a failed encode leaves no file behind.
     val target = suiteTempDirectory("scalacv-image-own").resolve("empty.png")
-    val emptyWrite = Managed.use(Mat())(m => Images.write(target.toString, m)).leftOrFail
-    assert(emptyWrite.isInstanceOf[CvError.EncodeFailed], s"expected EncodeFailed, got $emptyWrite")
+    Managed.use(Mat())(m => Images.write(target.toString, m)).leftOrFail match
+      case _: CvError.EncodeFailed => ()
+      case other => fail(s"expected EncodeFailed, got $other", other)
     assert(!Files.exists(target), s"a failed encode must not create $target")
 
     val blank = Image.blank(16, 16)

@@ -19,6 +19,21 @@ import scalacv.*
 final case class FaceEmbedding(values: Vector[Float]):
   require(values.nonEmpty, "a face embedding cannot be empty")
 
+  // Unboxed once: `identify` compares one query against every enrolled face, and indexing a Vector[Float]
+  // boxes each element on every pass.
+  private lazy val raw: Array[Float] = values.toArray
+
+  // The same left-to-right sum of squares the comparison loops used to accumulate, so results stay
+  // bit-identical; cached so a query's norm is computed once, not once per gallery entry.
+  private lazy val squaredNorm: Double =
+    var sum = 0.0
+    var i = 0
+    while i < raw.length do
+      val a = raw(i).toDouble
+      sum += a * a
+      i += 1
+    sum
+
   private def requireSameLength(other: FaceEmbedding): Unit =
     require(
       values.size == other.values.size,
@@ -38,16 +53,15 @@ final case class FaceEmbedding(values: Vector[Float]):
     // comparison is against a fixed threshold (0.363), so it is the one place a systematic rounding bias
     // could nudge a borderline face across the line; and the mismatch made the three accumulators here
     // disagree about their own arithmetic, which is how a reader loses trust in the whole expression.
-    val n = values.size
-    var dot, normA, normB = 0.0
+    val a = raw
+    val b = other.raw
+    var dot = 0.0
     var i = 0
-    while i < n do
-      val a = values(i).toDouble
-      val b = other.values(i).toDouble
-      dot += a * b
-      normA += a * a
-      normB += b * b
+    while i < a.length do
+      dot += a(i).toDouble * b(i).toDouble
       i += 1
+    val normA = squaredNorm
+    val normB = other.squaredNorm
     if normA == 0 || normB == 0 then 0.0 else dot / (math.sqrt(normA) * math.sqrt(normB))
 
   /** Euclidean (L2) distance between the embeddings — SFace's alternative metric, ~1.13 and below is the same
@@ -62,11 +76,12 @@ final case class FaceEmbedding(values: Vector[Float]):
     // is not always representable as a Float, but is always exact as a Double. No intermediate collection
     // either — `identify` runs this (or its sibling) once per enrolled face, so a 128-element Vector
     // allocated per comparison is a per-lookup cost with nothing to show for it.
-    val n = values.size
+    val a = raw
+    val b = other.raw
     var sum = 0.0
     var i = 0
-    while i < n do
-      val d = values(i).toDouble - other.values(i).toDouble
+    while i < a.length do
+      val d = a(i).toDouble - b(i).toDouble
       sum += d * d
       i += 1
     math.sqrt(sum)
@@ -130,7 +145,8 @@ object Gallery:
   *       case None                     => println("stranger")
   * }}}
   *
-  * Owns a native recognizer — **caller-owned**, [[close]] it (or use `Using`).
+  * Owns a native recognizer — **caller-owned**, [[close]] it (or use `Using`). Stateful and **not safe to
+  * share across threads**; give each thread its own, and do not close it while a call is in flight.
   */
 final class FaceRecognizer private (private val handle: Managed[FaceRecognizerSF]) extends AutoCloseable:
 

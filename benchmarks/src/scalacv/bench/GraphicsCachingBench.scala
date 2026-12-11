@@ -124,7 +124,8 @@ object GraphicsCachingBench:
     cache.clear()
     texts.foreach { text =>
       val memoized = cache.measure(text, MetricFont, MetricScale)
-      require(memoized == TextMeasurer.openCv.measure(text, MetricFont, MetricScale))
+      val direct = TextMeasurer.openCv.measure(text, MetricFont, MetricScale)
+      require(memoized == direct, s"cached metrics for '$text' differ: $memoized != $direct")
     }
     val uncached =
       Bench.measure("256 uncached text metrics", warmup = MetricWarmup, iterations = MetricIterations):

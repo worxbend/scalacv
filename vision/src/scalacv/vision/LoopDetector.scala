@@ -72,10 +72,13 @@ final class LoopDetector private (
     if current.isEmpty then None
     else
       // maxByOption keeps the earliest keyframe on a tie; minMatches > 0, so a zero-match best never passes.
-      keyframes.iterator
-        .takeWhile(_.id < nextId - recentExclusion)
-        .map(kf => (kf.id, Features.countMatches(current, kf.descriptors)))
-        .maxByOption(_._2)
+      // One matcher serves every keyframe of this call; maxByOption is strict, so it runs before the release.
+      val best = Features.withMatchCounter(Features.DefaultMaxMatchDistance): count =>
+        keyframes.iterator
+          .takeWhile(_.id < nextId - recentExclusion)
+          .map(kf => (kf.id, count(current, kf.descriptors)))
+          .maxByOption(_._2)
+      best
         .filter(_._2 >= minMatches)
         .map((id, matches) => LoopClosure(id, matches, matches.toDouble / math.max(1, current.size)))
 

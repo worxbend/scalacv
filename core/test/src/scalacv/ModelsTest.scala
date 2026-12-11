@@ -29,8 +29,7 @@ class ModelsTest extends munit.FunSuite:
   private def withModelSource[A](content: String = "a pretend model")(body: (Path, String, Path) => A): A =
     val bytes = content.getBytes
     val sha = MessageDigest.getInstance("SHA-256").digest(bytes).map(b => f"$b%02x").mkString
-    TempDirs.withTempFile("scalacv-model-src", ".bin"): src =>
-      Files.write(src, bytes)
+    TempDirs.withTempFile("scalacv-model-src", ".bin", bytes): src =>
       TempDirs.withTempDirectory("scalacv-models")(into => body(src, sha, into))
 
   test("Models.fetch downloads from a file:// URL, verifies the checksum, and is idempotent"):
@@ -50,11 +49,10 @@ class ModelsTest extends munit.FunSuite:
       // A unique name, because `Path.of("")` is the test JVM's working directory, which is shared.
       val fileName = s"scalacv-relative-${java.util.UUID.randomUUID()}.bin"
       val into = Path.of("")
-      try
+      Cleanup.releasingAfter(Files.deleteIfExists(into.resolve(fileName)): Unit):
         val fetched = Models.fetch(ModelSpec(fileName, Seq(src.toUri.toString), sha), into).orFail
         assertEquals(fetched, into.resolve(fileName))
         assert(Files.isRegularFile(fetched))
-      finally Files.deleteIfExists(into.resolve(fileName)): Unit
     }
 
   test("Models.fetch reports a pinned-size mismatch as a size, not as a checksum failure"):
@@ -157,8 +155,7 @@ class ModelsTest extends munit.FunSuite:
     withModelSource() { (src, sha, into) =>
       // A regular file standing where the directory should be: createDirectories refuses it on every JDK/OS,
       // unlike a permission-based failure, which root would sail through.
-      val notADir = Files.createTempFile("scalacv-not-a-dir", "")
-      try
+      TempDirs.withTempFile("scalacv-not-a-dir", ""): notADir =>
         Models.fetch(ModelSpec("m.bin", Seq(src.toUri.toString), sha), notADir) match
           case Left(e: CvError.LoadFailed) =>
             assert(
@@ -166,7 +163,6 @@ class ModelsTest extends munit.FunSuite:
               s"the failing stage must be named, got: ${e.getMessage}"
             )
           case other => fail(other.toString)
-      finally Files.deleteIfExists(notADir)
 
       val rejected = ModelSpec("m.bin", Seq(src.toUri.toString), "00" * 32)
       val mismatch = Models.fetch(rejected, into).leftOrFail

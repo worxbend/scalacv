@@ -89,16 +89,15 @@ class DrawTest extends munit.FunSuite:
       m.drawPolyline(Seq(Point(70, 60), Point(90, 60), Point(80, 75)), lineType = LineType.AntiAliased)
 
       // Mats are BGR, so Scalar.Green is (0, 255, 0) and Scalar.Red is (0, 0, 255).
-      def px(x: Int, y: Int): Seq[Double] = m.get(y, x).toSeq
-      assertEquals(px(50, 50), Seq(255.0, 0.0, 0.0), "the filled circle's centre should be blue")
-      assertEquals(px(5, 15), Seq(0.0, 255.0, 0.0), "the rectangle's left edge should be green")
+      assertEquals(pixel(m, 50, 50), Seq(255.0, 0.0, 0.0), "the filled circle's centre should be blue")
+      assertEquals(pixel(m, 5, 15), Seq(0.0, 255.0, 0.0), "the rectangle's left edge should be green")
       // The shaft is anti-aliased, so it lands near 255 rather than on it (measured: 232).
       // Assert the channel is dominant instead of pinning a blend value the renderer may tune.
-      val shaft = px(50, 90)
+      val shaft = pixel(m, 50, 90)
       assert(shaft(2) > 200, s"the arrow shaft should be strongly red, got $shaft")
       assertEquals(shaft(0), 0.0, s"the arrow shaft should have no blue, got $shaft")
       assertEquals(shaft(1), 0.0, s"the arrow shaft should have no green, got $shaft")
-      assert(px(80, 40).forall(_ == 0.0), "a point in no shape should still be background")
+      assert(pixel(m, 80, 40).forall(_ == 0.0), "a point in no shape should still be background")
 
   test("a filled circle whitens its centre and not its corner"):
     canvas(): m =>
@@ -163,3 +162,24 @@ class DrawTest extends munit.FunSuite:
   test("Thickness carries OpenCV's own sentinel for filled"):
     assertEquals(Thickness.Filled.cvValue, org.opencv.imgproc.Imgproc.FILLED)
     assertEquals(Thickness.Default.cvValue, 1)
+
+  test("a NaN or out-of-Int-range coordinate is rejected before the JNI int cast"):
+    canvas(): m =>
+      val nan = intercept[IllegalArgumentException](m.drawLine(Point(Double.NaN, 0), Point(10, 10)))
+      assert(nan.getMessage.contains("drawLine: from"), nan.getMessage)
+      intercept[IllegalArgumentException](m.drawCircle(Point(1e12, 5), 3)): Unit
+      intercept[IllegalArgumentException](m.drawArrow(Point(0, 0), Point(0, Double.PositiveInfinity))): Unit
+      intercept[IllegalArgumentException](m.drawText("x", Point(0, -1e12))): Unit
+      intercept[IllegalArgumentException](m.drawPolyline(Seq(Point(0, 0), Point(Double.NaN, 1)))): Unit
+      intercept[IllegalArgumentException](m.fillPolygon(Seq(Point(1e12, 0), Point(5, 5), Point(0, 5)))): Unit
+      assertEquals(Core.countNonZero(m), 0, "a rejected draw must not touch the canvas")
+
+  test("a non-finite text scale is rejected, for drawing and for measuring"):
+    canvas(): m =>
+      intercept[IllegalArgumentException](m.drawText("x", Point(10, 50), scale = Double.NaN)): Unit
+    intercept[IllegalArgumentException](Draw.textSize("x", scale = Double.PositiveInfinity)): Unit
+
+  test("a valid line still draws after the raster-range check"):
+    canvas(): m =>
+      m.drawLine(Point(10, 10), Point(90, 10))
+      assert(Core.countNonZero(m) > 0, "the line must have drawn")

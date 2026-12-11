@@ -11,14 +11,23 @@ import org.opencv.core.Mat
   */
 object CannyEdges:
 
-  /** Runs the pipeline and returns the PNG-encoded edge image. Pure — writes nothing. */
+  /** Runs the pipeline and returns the PNG-encoded edge image, or a Left if a native step fails (an empty or
+    * non-BGR source). Pure — writes nothing.
+    */
   def run(source: Mat): Either[CvError, Array[Byte]] =
-    source
-      .cvtColor(ColorConversion.BgrToGray)
-      .pipe(_.gaussianBlur(Size(5, 5)))
-      .pipe(_.canny(60, 160))
-      .use(Images.encode(_, ".png"))
+    Cv.attempt("CannyEdges.run"):
+      source
+        .cvtColor(ColorConversion.BgrToGray)
+        .pipe(_.gaussianBlur(Size(5, 5)))
+        .pipe(_.canny(60, 160))
+        .use(Images.encode(_, ".png"))
+    .flatten
 
+  /** Loads the natives, runs the pipeline on the synthetic scene and writes the PNG to `out`.
+    *
+    * @throws CvError
+    *   if the pipeline fails.
+    */
   def writeTo(out: Path): Path =
     OpenCv.load()
     val png = Fixtures.shapes().use(run).getOrThrow

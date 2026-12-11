@@ -189,8 +189,9 @@ class CalibrationTest extends munit.FunSuite:
         case Left(_: CvError.CalibrationFailed) => ()
         case other => fail(s"expected CalibrationFailed, got $other")
       // Empty input is also a clean Left, not a throw.
-      val noViews = Calibration.fromChessboard(Seq.empty, board).leftOrFail
-      assert(noViews.isInstanceOf[CvError.CalibrationFailed], s"expected CalibrationFailed, got $noViews")
+      Calibration.fromChessboard(Seq.empty, board).leftOrFail match
+        case _: CvError.CalibrationFailed => ()
+        case other => fail(s"expected CalibrationFailed, got $other", other)
     }.get
 
   test("fromChessboard rejects views of mixed sizes before detecting anything"):

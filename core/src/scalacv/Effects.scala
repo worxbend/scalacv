@@ -132,9 +132,10 @@ extension (self: Mat)
 
   /** Emboss, via a directional convolution. */
   def emboss: Managed[Mat] =
-    Managed(Cv.orThrow("emboss")(Mat(3, 3, CvType.CV_32F))).replacing: k =>
-      k.put(0, 0, -2.0, -1.0, 0.0, -1.0, 1.0, 1.0, 0.0, 1.0, 2.0)
-      Mats.produce("emboss")(Imgproc.filter2D(self, _, OutputDepth.SameAsSource.cvValue, k))
+    withConstant("emboss", 3, 3, CvType.CV_32F)(
+      _.put(0, 0, -2.0, -1.0, 0.0, -1.0, 1.0, 1.0, 0.0, 1.0, 2.0): Unit
+    ): (k, dst) =>
+      Imgproc.filter2D(self, dst, OutputDepth.SameAsSource.cvValue, k)
 
   /** Adjusts saturation: `factor` > 1 is more vivid, `< 1` toward grey, `0` fully grey (still 3-channel).
     * Needs 8-bit 3-channel input.
@@ -163,12 +164,22 @@ extension (self: Mat)
 
   /** Applies a 3x3 colour matrix, given row-major as `coefficients`, through `Core.transform`. */
   private def colorTransform(op: String, coefficients: Double*): Managed[Mat] =
-    Managed(Cv.orThrow(op)(Mat(3, 3, CvType.CV_32F))).replacing: m =>
-      m.put(0, 0, coefficients*)
-      Mats.produce(op)(Core.transform(self, _, m))
+    withConstant(op, 3, 3, CvType.CV_32F)(_.put(0, 0, coefficients*): Unit)((m, dst) =>
+      Core.transform(self, dst, m)
+    )
 
   /** A 256-entry lookup table applied to every channel — the engine behind [[gamma]] and [[posterize]]. */
   private def lut(table: Array[Int]): Managed[Mat] =
-    Managed(Cv.orThrow("LUT")(Mat(1, 256, CvType.CV_8UC1))).replacing: lookup =>
-      lookup.put(0, 0, table.map(_.toByte))
-      Mats.produce("LUT")(Core.LUT(self, lookup, _))
+    withConstant("LUT", 1, 256, CvType.CV_8UC1)(_.put(0, 0, table.map(_.toByte)): Unit): (lookup, dst) =>
+      Core.LUT(self, lookup, dst)
+
+/** Stages a small constant `rows`×`cols` Mat (a kernel, a colour matrix, a lookup table), writes it with
+  * `fill`, then runs `run(constant, dst)` into a fresh owned destination. The constant is released whether
+  * `fill` or `run` succeeds or throws, and `operation` names both the allocation and the native call.
+  */
+private def withConstant(operation: String, rows: Int, cols: Int, cvType: Int)(fill: Mat => Unit)(
+    run: (Mat, Mat) => Unit
+): Managed[Mat] =
+  Managed(Cv.orThrow(operation)(Mat(rows, cols, cvType))).replacing: constant =>
+    fill(constant)
+    Mats.produce(operation)(dst => run(constant, dst))

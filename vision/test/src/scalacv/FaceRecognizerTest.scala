@@ -1,6 +1,7 @@
 package scalacv
 
-import java.nio.file.{Files, Path}
+import java.nio.charset.StandardCharsets
+import java.nio.file.Path
 
 import scala.util.Using
 
@@ -85,42 +86,36 @@ class FaceRecognizerTest extends munit.FunSuite:
       assertEquals(flat.last, 0.5f)
 
   test("load rejects a missing path with a Left, not an exception"):
-    val missing = FaceRecognizer.load("/no/such/sface.onnx").leftOrFail
-    assert(missing.isInstanceOf[CvError.LoadFailed], s"expected LoadFailed, got $missing")
+    FaceRecognizer.load("/no/such/sface.onnx").leftOrFail match
+      case _: CvError.LoadFailed => ()
+      case other => fail(s"expected LoadFailed, got $other", other)
 
   test("load from a Path reports a missing model exactly as the String form does"):
     val missing = "/no/such/sface.onnx"
     assertEquals(FaceRecognizer.load(Path.of(missing)).leftOrFail, FaceRecognizer.load(missing).leftOrFail)
 
   test("load rejects a file that is not an SFace network"):
-    val junk = Files.createTempFile("scalacv-not-sface", ".onnx")
-    Files.write(junk, "not a model".getBytes)
-    try
+    TempDirs.withTempFile("scalacv-not-sface", ".onnx", "not a model".getBytes): junk =>
       val notSface = FaceRecognizer.load(junk.toString).leftOrFail
       assert(
         notSface.isInstanceOf[CvError.NativeCall],
         s"the ONNX importer's failure is a NativeCall, got $notSface"
       )
-    finally Files.deleteIfExists(junk)
 
   test("load on an empty file, or a text file masquerading as .onnx, is a Left naming the path"):
     // Pins the null/empty guard the shared ModelLoader added: before it, a factory that returned null for
     // these files would have been wrapped into a Right(null-backed recognizer). Whatever the failure mode —
     // thrown CvException or null return — the caller must get a Left that names the file it blamed.
-    val empty = Files.createTempFile("scalacv-empty", ".onnx")
-    val text = Files.createTempFile("scalacv-text", ".onnx")
-    try
-      Files.writeString(text, "this is plain text, not an ONNX model")
-      Seq(empty, text).foreach: f =>
-        FaceRecognizer.load(f.toString) match
-          case Left(e) =>
-            assert(e.getMessage.contains(f.toString), s"the error must name the path: ${e.getMessage}")
-          case Right(r) =>
-            r.close()
-            fail(s"load accepted $f")
-    finally
-      Files.deleteIfExists(empty)
-      Files.deleteIfExists(text)
+    val plainText = "this is plain text, not an ONNX model".getBytes(StandardCharsets.UTF_8)
+    TempDirs.withTempFile("scalacv-empty", ".onnx"): empty =>
+      TempDirs.withTempFile("scalacv-text", ".onnx", plainText): text =>
+        Seq(empty, text).foreach: f =>
+          FaceRecognizer.load(f.toString) match
+            case Left(e) =>
+              assert(e.getMessage.contains(f.toString), s"the error must name the path: ${e.getMessage}")
+            case Right(r) =>
+              r.close()
+              fail(s"load accepted $f")
 
   test("end to end: repeatable embeddings respond to image content (needs SCALACV_SFACE_MODEL)"):
     val model = sys.env.get("SCALACV_SFACE_MODEL")

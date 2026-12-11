@@ -70,38 +70,18 @@ object Images:
     *   no way to silence it.
     */
   def read(path: String, flags: ImreadFlags = ImreadFlags.Color): Either[CvError, Managed[Mat]] =
-    val fileBytes: Either[String, Array[Byte]] =
-      for
-        file <- resolve(path)
-        _ <- Either.cond(Files.exists(file), (), "there is no file at this path")
-        _ <- Either.cond(!Files.isDirectory(file), (), "this path is a directory, not a file")
-        size <- sizeOf(file)
-        // `Files.readAllBytes` refuses an array this long with an `OutOfMemoryError` — an `Error`, which must
-        // not escape a method whose contract is an `Either`. Its own limit is `Int.MaxValue - 8`.
-        _ <- Either.cond(
-          size <= Int.MaxValue - 8,
-          (),
-          s"the file is $size bytes; an image above 2 GB cannot be read into a JVM array"
-        )
-        bytes <- readAllBytes(file)
-        // decode rejects an empty array too, but as "<bytes>" with no filename and no hint that the emptiness
-        // is the file's rather than the caller's.
-        _ <- Either.cond(bytes.nonEmpty, (), "the file is empty")
-      yield bytes
-    fileBytes.left
-      .map[CvError](CvError.DecodeFailed(path, _))
-      .flatMap: bytes =>
-        decode(bytes, flags).left.map:
-          // decode never saw a filename, so it names its source "<N bytes>". Put the path back — an error
-          // that does not say which file failed is half an error.
-          case CvError.DecodeFailed(_, details) => CvError.DecodeFailed(path, details)
-          case other => other
+    resolve(path).left.map(CvError.DecodeFailed(path, _)).flatMap(readFile(_, path, flags))
 
-  /** The `String` `read` for a `java.nio.file.Path`, decoding as colour. */
-  def read(path: Path): Either[CvError, Managed[Mat]] = read(path.toString)
+  /** The `String` `read` for a `java.nio.file.Path`, decoding as colour. The `Path` is opened through its own
+    * filesystem, so a zip or in-memory filesystem path works too.
+    */
+  def read(path: Path): Either[CvError, Managed[Mat]] = read(path, ImreadFlags.Color)
 
-  /** The `String` `read` for a `java.nio.file.Path`. */
-  def read(path: Path, flags: ImreadFlags): Either[CvError, Managed[Mat]] = read(path.toString, flags)
+  /** The `String` `read` for a `java.nio.file.Path`. The `Path` is opened through its own filesystem, so a
+    * zip or in-memory filesystem path works too.
+    */
+  def read(path: Path, flags: ImreadFlags): Either[CvError, Managed[Mat]] =
+    readFile(path, path.toString, flags)
 
   /** Writes `mat` to `path`, choosing the encoder from the path's extension.
     *
@@ -124,24 +104,16 @@ object Images:
     * The receiver is not modified and not released.
     */
   def write(path: String, mat: Mat): Either[CvError, Unit] =
-    def failed(details: String): Either[CvError, Unit] = Left(CvError.EncodeFailed(path, details))
-    if !Imgcodecs.haveImageWriter(path) then failed("no encoder is registered for this extension")
-    else
-      resolve(path) match
-        case Left(why) => failed(why)
-        case Right(file) =>
-          // haveImageWriter has already established there is a usable extension, so a '.' is present.
-          // Splitting on the *last* one is what OpenCV's own findEncoder does (strrchr), so the format
-          // chosen here cannot drift from the format the check above approved.
-          val ext = path.substring(path.lastIndexOf('.'))
-          val encoded = encode(mat, ext).left.map:
-            // encode reports the extension as its source; the caller asked about a file.
-            case CvError.EncodeFailed(_, details) => CvError.EncodeFailed(path, details)
-            case other => other
-          encoded.flatMap(bytes => writeAllBytes(file, bytes).left.map(CvError.EncodeFailed(path, _)))
+    for
+      _ <- requireWriter(path)
+      file <- resolve(path).left.map(CvError.EncodeFailed(path, _))
+      _ <- writeEncoded(file, path, mat)
+    yield ()
 
-  /** The `String` `write` for a `java.nio.file.Path`. */
-  def write(path: Path, mat: Mat): Either[CvError, Unit] = write(path.toString, mat)
+  /** The `String` `write` for a `java.nio.file.Path`. The `Path` is written through its own filesystem, so a
+    * zip or in-memory filesystem path works too.
+    */
+  def write(path: Path, mat: Mat): Either[CvError, Unit] = writeFile(path, path.toString, mat)
 
   /** Encodes `mat` into an in-memory image file, without touching the filesystem.
     *
@@ -196,6 +168,63 @@ object Images:
               own(_, s"<${bytes.length} bytes>", "the bytes are not an image in a format OpenCV can decode")
             )
             .map(keep)
+
+  /** Reads and decodes `file`, naming it `label` in every [[CvError.DecodeFailed]]. */
+  private def readFile(file: Path, label: String, flags: ImreadFlags): Either[CvError, Managed[Mat]] =
+    readFileBytes(file).left
+      .map[CvError](CvError.DecodeFailed(label, _))
+      .flatMap: bytes =>
+        decode(bytes, flags).left.map:
+          // decode never saw a filename, so it names its source "<N bytes>". Put the path back — an error
+          // that does not say which file failed is half an error.
+          case CvError.DecodeFailed(_, details) => CvError.DecodeFailed(label, details)
+          case other => other
+
+  /** The whole content of `file`, or the reason it cannot be an image file worth decoding. */
+  private def readFileBytes(file: Path): Either[String, Array[Byte]] =
+    for
+      _ <- Either.cond(Files.exists(file), (), "there is no file at this path")
+      _ <- Either.cond(!Files.isDirectory(file), (), "this path is a directory, not a file")
+      size <- sizeOf(file)
+      // `Files.readAllBytes` refuses an array this long with an `OutOfMemoryError` — an `Error`, which must
+      // not escape a method whose contract is an `Either`. Its own limit is `Int.MaxValue - 8`.
+      _ <- Either.cond(
+        size <= Int.MaxValue - 8,
+        (),
+        s"the file is $size bytes; an image above 2 GB cannot be read into a JVM array"
+      )
+      bytes <- readAllBytes(file)
+      // decode rejects an empty array too, but as "<bytes>" with no filename and no hint that the emptiness
+      // is the file's rather than the caller's.
+      _ <- Either.cond(bytes.nonEmpty, (), "the file is empty")
+    yield bytes
+
+  /** Checks the encoder, then encodes `mat` by `label`'s extension and writes it over `file`. */
+  private def writeFile(file: Path, label: String, mat: Mat): Either[CvError, Unit] =
+    requireWriter(label).flatMap(_ => writeEncoded(file, label, mat))
+
+  /** Encodes `mat` by `label`'s extension and writes it over `file`, naming `label` in every failure.
+    *
+    * Call only after [[requireWriter]] approved `label`: that establishes a '.' is present. Splitting on the
+    * *last* one is what OpenCV's own findEncoder does (strrchr), so the format chosen here cannot drift from
+    * the format the check approved.
+    */
+  private def writeEncoded(file: Path, label: String, mat: Mat): Either[CvError, Unit] =
+    for
+      bytes <- encode(mat, label.substring(label.lastIndexOf('.'))).left.map:
+        // encode reports the extension as its source; the caller asked about a file.
+        case CvError.EncodeFailed(_, details) => CvError.EncodeFailed(label, details)
+        case other => other
+      _ <- writeAllBytes(file, bytes).left.map(CvError.EncodeFailed(label, _))
+    yield ()
+
+  /** `Right` when OpenCV has an encoder for `label`'s extension, asked before `imencode` can throw. */
+  private def requireWriter(label: String): Either[CvError, Unit] =
+    Either.cond(
+      Imgcodecs.haveImageWriter(label),
+      (),
+      CvError.EncodeFailed(label, "no encoder is registered for this extension")
+    )
 
   /** Turns the Mat a decoder handed back into either an owned [[Managed]] or a `DecodeFailed`.
     *

@@ -3,6 +3,7 @@ package scalacv
 import java.nio.file.{Files, Path}
 
 import scala.concurrent.duration.*
+import scala.util.Using
 
 import org.opencv.core as cv
 import org.opencv.core.{CvType, Mat}
@@ -18,8 +19,8 @@ class CameraTest extends SuiteTempDirectories:
 
   override def beforeAll(): Unit = OpenCv.load()
 
-  private val Width = 96
-  private val Height = 64
+  private val Width = CoreScenes.IdentifiableWidth
+  private val Height = CoreScenes.IdentifiableHeight
   private val FrameCount = 8
   private val FrameSize = Size(Width.toDouble, Height.toDouble)
   private val GreyStep = 20
@@ -57,6 +58,22 @@ class CameraTest extends SuiteTempDirectories:
         n
       .orFail
     assertEquals(count, FrameCount)
+
+  test("the java.nio.file.Path overloads of Recorder and Camera open the same file as the String forms"):
+    val file = suiteTempDirectory("scalacv-camera-path").resolve("path.avi")
+    Recorder
+      .using(file, FrameSize, 10.0, Codec.Mjpg, true): rec =>
+        Using.resource(frame(0))(rec.write(_).orFail)
+      .orFail
+    Recorder.open(file.resolveSibling("default.avi"), FrameSize).orFail.close()
+    Camera.openFile(file).orFail.close()
+    val count = Camera
+      .usingFile(file, CaptureOptions.Default): cam =>
+        var n = 0
+        cam.foreach(_ => n += 1)
+        n
+      .orFail
+    assertEquals(count, 1)
 
   test("foreach accepts a bare frame callback and the for-comprehension form"):
     val file = recordFixture()

@@ -413,11 +413,11 @@ class ImageTest extends munit.FunSuite:
     assertEquals(dims(wide().rotate(0.0, scale = 2.0)), (80, 40, 3))
 
   test("rotate by 0° leaves every pixel where it was"):
-    val src = wide()
-    val same = src.copy.rotate(0.0)
-    try assert(Core.norm(src.mat, same.mat, Core.NORM_INF) <= 1.0)
-    finally
-      src.close(); same.close()
+    Using.Manager { use =>
+      val src = use(wide())
+      val same = use(src.copy.rotate(0.0))
+      assert(Core.norm(src.mat, same.mat, Core.NORM_INF) <= 1.0)
+    }.get
 
   test("an arbitrary rotation centres the source on the canvas and fills the exposed corners"):
     val src = wide()

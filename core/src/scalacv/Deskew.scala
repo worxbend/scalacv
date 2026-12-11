@@ -34,27 +34,31 @@ extension (self: Mat)
       )
       val coords = own(Mat())
       Cv.orThrow("deskew.findNonZero")(Core.findNonZero(bin, coords))
-      if coords.rows == 0 then Mats.cloneOwned("deskew", self) // a blank page — nothing to straighten
-      else
-        val pts = own(MatOfPoint2f())
-        Cv.orThrow("deskew.convertTo")(coords.convertTo(pts, CvType.CV_32F))
-        val skew = normalizeSkew(Cv.orThrow("deskew.minAreaRect")(Imgproc.minAreaRect(pts)).angle)
-        if math.abs(skew) < 0.1 || math.abs(skew) > maxAngle then Mats.cloneOwned("deskew", self)
-        else
-          // A deskew corrects a degree or two and must not change the frame — white outside, where `rotated`
-          // grows the canvas to keep every corner.
-          warpAboutCenter(
-            self,
-            skew,
-            scale = 1.0,
-            Canvas.KeepFrame,
-            interpolation = Interpolation.Linear,
-            border = BorderType.Constant,
-            color = Scalar.White,
-            op = "deskew"
-          )
+      // A blank page has nothing to straighten; a skew outside the band is noise or a misread.
+      val correctable = Option
+        .when(coords.rows > 0):
+          val pts = own(MatOfPoint2f())
+          Cv.orThrow("deskew.convertTo")(coords.convertTo(pts, CvType.CV_32F))
+          normalizeSkew(Cv.orThrow("deskew.minAreaRect")(Imgproc.minAreaRect(pts)).angle)
+        .filterNot(skew => math.abs(skew) < MinSkewDegrees || math.abs(skew) > maxAngle)
+      correctable.fold(Mats.cloneOwned("deskew", self)): skew =>
+        // A deskew corrects a degree or two and must not change the frame — white outside, where `rotated`
+        // grows the canvas to keep every corner.
+        warpAboutCenter(
+          self,
+          skew,
+          scale = 1.0,
+          Canvas.KeepFrame,
+          interpolation = Interpolation.Linear,
+          border = BorderType.Constant,
+          color = Scalar.White,
+          op = "deskew"
+        )
 
   /** Folds a `minAreaRect` angle into the equivalent tilt in `(-45, 45]`. */
   private def normalizeSkew(angle: Double): Double =
     val a = angle % 90.0
     if a > 45.0 then a - 90.0 else if a <= -45.0 then a + 90.0 else a
+
+/** The smallest tilt, in degrees, worth a resampling warp; anything flatter is returned as a plain copy. */
+private val MinSkewDegrees = 0.1

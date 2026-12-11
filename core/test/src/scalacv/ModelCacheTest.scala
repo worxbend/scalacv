@@ -511,8 +511,9 @@ class ModelCacheTest extends munit.FunSuite:
           .map(name => ModelSpec(name, good.urls, good.sha256.get))
       invalid.zipWithIndex.foreach: (spec, i) =>
         val root = dir.resolve(s"invalid-$i")
-        val rejected = Models.fetchCached(spec, root).leftOrFail
-        assert(rejected.isInstanceOf[CvError.LoadFailed], s"$spec must fail as LoadFailed, got $rejected")
+        Models.fetchCached(spec, root).leftOrFail match
+          case _: CvError.LoadFailed => ()
+          case other => fail(s"$spec must fail as LoadFailed, got $other", other)
         assert(!Files.exists(root))
       val lower = Models.fetchCached(good, dir.resolve("valid"))
       assertEquals(

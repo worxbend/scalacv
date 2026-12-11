@@ -14,6 +14,10 @@ object Deps {
   val opencv = "4.14.0-1.5.14"
   val openblas = "0.3.34-1.5.14"
   val zio = "2.1.26"
+  val javafx = "27.0.1.1"
+  val munit = "1.3.6"
+  val munitScalacheck = "1.3.1"
+  val mdoc = "2.9.2"
 
   /** The Scala version every module compiles with. Read by `ScalacvModule.scalaVersion` and baked into the
     * generated `scalacv.BuildValues` so `Build.scalaVersion` cannot drift from it.
@@ -238,13 +242,15 @@ trait ScalacvTestModule extends ScalacvTestIsolation with ScalafixModule {
 
 /** munit test settings. Every munit suite in this build touches OpenCV, so the natives come with the trait. */
 trait ScalacvTests extends TestModule.Munit with ScalacvTestModule {
-  def mvnDeps = Seq(mvn"org.scalameta::munit:1.3.6") ++ Deps.opencvNatives
+  def mvnDeps = Seq(mvn"org.scalameta::munit:${Deps.munit}") ++ Deps.opencvNatives
 }
 
-/** JVM flags for a module that forks an app which must never open a window: the CI-built examples, the
-  * leak harness and the benchmarks. See [[Deps.headlessJvmArgs]].
+/** JVM flags and natives for a module that forks an app which must never open a window: the CI-built
+  * examples, the leak harness and the benchmarks. See [[Deps.headlessJvmArgs]]. Every such app runs OpenCV,
+  * so the trait also supplies [[Deps.opencvNatives]].
   */
 trait HeadlessApp extends ScalacvModule {
+  def mvnDeps = Deps.opencvNatives
   def forkArgs = Task(Deps.headlessJvmArgs(jvmMajor()))
 }
 
@@ -257,16 +263,17 @@ trait SharedPixelHash extends JavaModule {
   def sources = Task(super.sources() :+ sharedPixelHash())
 }
 
-/** Compiles core.test's `TempDirs.scala`, `ChildJvm.scala` and `TestEither.scala` into a test module that
-  * does not depend on core.test, so every suite deletes temp trees, starts probe JVMs and unwraps results
-  * one way. Same source-only sharing as [[SharedPixelHash]]; `TempDirs.scala` holds a munit trait, so the
+/** Compiles core.test's `TempDirs.scala`, `ChildJvm.scala`, `TestEither.scala` and `TestPlatform.scala` into
+  * a test module that does not depend on core.test, so every suite deletes temp trees, starts probe JVMs,
+  * unwraps results and reads platform facts one way. Same source-only sharing as [[SharedPixelHash]]; `TempDirs.scala` holds a munit trait, so the
   * module must be a munit test module.
   */
 trait SharedTestSupport extends JavaModule {
   def sharedTestSupport = Task.Sources(
     core.test.moduleDir / "src" / "scalacv" / "TempDirs.scala",
     core.test.moduleDir / "src" / "scalacv" / "ChildJvm.scala",
-    core.test.moduleDir / "src" / "scalacv" / "TestEither.scala"
+    core.test.moduleDir / "src" / "scalacv" / "TestEither.scala",
+    core.test.moduleDir / "src" / "scalacv" / "TestPlatform.scala"
   )
   def sources = Task(super.sources() ++ sharedTestSupport())
 }
@@ -360,7 +367,7 @@ object core extends ScalacvPublishModule {
     def moduleDeps = super.moduleDeps ++ Seq(vision, graphs, zio)
     // munit-scalacheck (pinned to the munit version) powers the property/invariant suite — roundtrip
     // and identity laws over generated Mat type/size/channel combinations.
-    def mvnDeps = super.mvnDeps() ++ Seq(mvn"org.scalameta::munit-scalacheck:1.3.1")
+    def mvnDeps = super.mvnDeps() ++ Seq(mvn"org.scalameta::munit-scalacheck:${Deps.munitScalacheck}")
 
     /* PublishedPomTest asserts on the real generated POMs rather than on a fixture, so that a
      * regression in the build cannot be hidden by an out-of-date expectation. Every module in
@@ -427,11 +434,10 @@ object zio extends ScalacvPublishModule {
 /** Headless examples. Built in CI, so nothing here may touch a GUI toolkit. */
 object examples extends HeadlessApp {
   def moduleDeps = Seq(core, vision, graphs)
-  def mvnDeps = Deps.opencvNatives
 
-  /* CannyEdges and QrDecode must produce asserted file output in CI. That means
-   * the examples need real assertions, not just successful compilation, so each example is a
-   * pure function returning its result and this suite drives them. */
+  /* Asserts the examples' outputs, not merely that they compile: the pure example functions
+   * (CannyEdges, QrDecode, ArucoMarkers, the face detectors), the Fixtures contracts, the README
+   * snippets and the headless demos' printed results. */
   object test extends ScalaTests with ScalacvTests with SharedTestSupport
 }
 
@@ -446,7 +452,6 @@ object leaks extends HeadlessApp {
   // zio is here too: its Scope-mapped release paths (Mat.scoped, frameStream) are ownership code like
   // any other, and the RSS canary is the only gate that would see them leak.
   def moduleDeps = Seq(core, vision, graphs, zio)
-  def mvnDeps = Deps.opencvNatives
 
   object test extends ScalaTests with ScalacvTests with SharedTestSupport
 }
@@ -463,7 +468,6 @@ object leaks extends HeadlessApp {
   */
 object benchmarks extends HeadlessApp with SharedPixelHash {
   def moduleDeps = Seq(core, vision, graphs)
-  def mvnDeps = Deps.opencvNatives
 
   /* Unit tests for the harness itself: statistics, iteration tiers, thread restore, fixture determinism. */
   object test extends ScalaTests with ScalacvTests
@@ -479,8 +483,8 @@ object benchmarks extends HeadlessApp with SharedPixelHash {
 object `examples-gui` extends ScalacvModule {
   def moduleDeps = Seq(core, vision)
   def mvnDeps = Deps.opencvNatives ++ Seq(
-    mvn"org.openjfx:javafx-base:27.0.1.1",
-    mvn"org.openjfx:javafx-graphics:27.0.1.1"
+    mvn"org.openjfx:javafx-base:${Deps.javafx}",
+    mvn"org.openjfx:javafx-graphics:${Deps.javafx}"
   )
 }
 
@@ -513,7 +517,7 @@ object apidocs extends ScalacvModule {
   */
 object docs extends ScalacvModule {
   def moduleDeps = Seq(core, vision, graphs, zio, examples)
-  def mvnDeps = Seq(mvn"org.scalameta::mdoc:2.9.2") ++ Deps.opencvNatives
+  def mvnDeps = Seq(mvn"org.scalameta::mdoc:${Deps.mdoc}") ++ Deps.opencvNatives
 
   /** The markdown sources with mdoc snippets. */
   def mdocSources = Task.Source("mdoc")

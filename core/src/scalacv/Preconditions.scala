@@ -103,3 +103,21 @@ private[scalacv] object Preconditions:
         rect.x.toLong + rect.width <= mat.cols && rect.y.toLong + rect.height <= mat.rows,
       s"$op $rect does not fit inside ${mat.cols}x${mat.rows}"
     )
+
+  /** Whether native code can take `p` without its `int` cast wrapping a coordinate. NaN and the infinities
+    * are out of range too, so a `false` covers every coordinate the JNI cast would mangle.
+    */
+  def inRasterRange(p: Point): Boolean =
+    p.isFinite && p.x >= Int.MinValue && p.x <= Int.MaxValue && p.y >= Int.MinValue && p.y <= Int.MaxValue
+
+  /** `op` needs its point `name` to survive the JNI `int` cast: finite, and within `Int` range. */
+  def requireRasterPoint(op: String, name: String, p: Point): Unit =
+    require(inRasterRange(p), s"$op: $name must be finite and within Int range, got $p")
+
+  /** `op` needs every point of `points` to survive the JNI `int` cast; see [[requireRasterPoint]]. */
+  def requireRasterPoints(op: String, points: Seq[Point]): Unit =
+    points.iterator.zipWithIndex.foreach((p, i) => requireRasterPoint(op, s"points($i)", p))
+
+  /** `op` needs a finite text `scale`; native code would otherwise render garbage or nothing. */
+  def requireFiniteScale(op: String, scale: Double): Unit =
+    require(scale.isFinite, s"$op: scale must be finite, got $scale")

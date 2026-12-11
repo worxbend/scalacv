@@ -1,5 +1,7 @@
 package scalacv
 
+import java.nio.file.Path
+
 import scala.util.Using
 
 import org.opencv.videoio.VideoCapture
@@ -215,6 +217,17 @@ object Camera:
   def openFile(source: String, options: CaptureOptions = CaptureOptions.Default): Either[CvError, Camera] =
     Video.open(source, options).map(new Camera(_, source))
 
+  /** The `String` `openFile` for a `java.nio.file.Path`, with the default options; OpenCV opens video by
+    * native path string, so the `Path` must be on the default filesystem.
+    */
+  def openFile(path: Path): Either[CvError, Camera] = openFile(path.toString)
+
+  /** The `String` `openFile` for a `java.nio.file.Path`; OpenCV opens video by native path string, so the
+    * `Path` must be on the default filesystem.
+    */
+  def openFile(path: Path, options: CaptureOptions): Either[CvError, Camera] =
+    openFile(path.toString, options)
+
   /** Opens camera `index`, runs `use`, and closes the camera afterwards — even on an exception.
     *
     * The whole `use` body runs inside [[Cv.attempt]], as in [[Image.reading]]: a [[CvError.NativeCall]]
@@ -231,3 +244,14 @@ object Camera:
   def usingFile[A](source: String, options: CaptureOptions = CaptureOptions.Default)(
       use: Camera => A
   ): Either[CvError, A] = Scoped.using(openFile(source, options), "camera")(use)
+
+  /** The `String` `usingFile` for a `java.nio.file.Path`, with the default options; OpenCV opens video by
+    * native path string, so the `Path` must be on the default filesystem.
+    */
+  def usingFile[A](path: Path)(use: Camera => A): Either[CvError, A] = usingFile(path.toString)(use)
+
+  /** The `String` `usingFile` for a `java.nio.file.Path`; OpenCV opens video by native path string, so the
+    * `Path` must be on the default filesystem.
+    */
+  def usingFile[A](path: Path, options: CaptureOptions)(use: Camera => A): Either[CvError, A] =
+    usingFile(path.toString, options)(use)

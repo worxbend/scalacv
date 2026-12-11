@@ -24,3 +24,8 @@ object TestEither:
             case _ => ()
           throw new munit.FailException(s"expected a Left, got Right($value)", loc)
       )
+
+  extension [A](value: Option[A])
+    /** The `Some` value; `None` fails the test at the caller's location, naming the missing `what`. */
+    def orFail(what: => String)(using loc: munit.Location): A =
+      value.getOrElse(throw new munit.FailException(s"expected $what, got None", loc))

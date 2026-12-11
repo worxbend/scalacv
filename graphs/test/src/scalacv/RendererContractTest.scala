@@ -1,6 +1,9 @@
 package scalacv
 
+import scalacv.BoundsAssertions.assertBoundsNear
+import scalacv.Pixels.assertIdentical
 import scalacv.RecordingRenderer.Recorded
+import scalacv.TestEither.orFail
 import scalacv.graphs.*
 
 /** These contracts deliberately never load OpenCV or allocate an Image. */
@@ -67,11 +70,8 @@ class RendererContractTest extends munit.FunSuite:
       .scale(2)
       .rotate(90)
       .translate(100, 0)
-    val bounds = renderer.layout.bounds(picture).get
-    assertEqualsDouble(bounds.minX, 60, 1e-9)
-    assertEqualsDouble(bounds.minY, -4, 1e-9)
-    assertEqualsDouble(bounds.maxX, 120, 1e-9)
-    assertEqualsDouble(bounds.maxY, 22, 1e-9)
+    val bounds = renderer.layout.bounds(picture).orFail("picture bounds")
+    assertBoundsNear(bounds, Bounds(60, -4, 120, 22))
     picture.renderWith(renderer)
     val Recorded(RenderPrimitive.Text(text, at), style) = renderer.commands.head: @unchecked
     assertEquals(text, "ab")
@@ -98,11 +98,11 @@ class RendererContractTest extends munit.FunSuite:
     val picture = Picture.rectangle(Rect(0, 0, 20, 10)).rotate(45)
     picture.renderWith(renderer)
     val Recorded(RenderPrimitive.Path(corners, true), _) = renderer.commands.head: @unchecked
-    val bounds = renderer.layout.bounds(picture).get
-    assertEqualsDouble(bounds.minX, corners.map(_.x).min, 1e-9)
-    assertEqualsDouble(bounds.minY, corners.map(_.y).min, 1e-9)
-    assertEqualsDouble(bounds.maxX, corners.map(_.x).max, 1e-9)
-    assertEqualsDouble(bounds.maxY, corners.map(_.y).max, 1e-9)
+    val bounds = renderer.layout.bounds(picture).orFail("picture bounds")
+    assertBoundsNear(
+      bounds,
+      Bounds(corners.map(_.x).min, corners.map(_.y).min, corners.map(_.x).max, corners.map(_.y).max)
+    )
 
   test("rectangle geometry does not wrap at Int.MaxValue"):
     val rect = Rect(Int.MaxValue - 2, Int.MaxValue - 2, 10, 20)
@@ -110,11 +110,12 @@ class RendererContractTest extends munit.FunSuite:
       val renderer = RecordingRenderer(10, 8)
       picture.renderWith(renderer)
       val Recorded(RenderPrimitive.Path(corners, true), _) = renderer.commands.head: @unchecked
-      val bounds = renderer.layout.bounds(picture).get
-      assertEqualsDouble(bounds.minX, rect.x.toDouble, 1e-6)
-      assertEqualsDouble(bounds.minY, rect.y.toDouble, 1e-6)
-      assertEqualsDouble(bounds.maxX, rect.bottomRight.x, 1e-6)
-      assertEqualsDouble(bounds.maxY, rect.bottomRight.y, 1e-6)
+      val bounds = renderer.layout.bounds(picture).orFail("picture bounds")
+      assertBoundsNear(
+        bounds,
+        Bounds(rect.x.toDouble, rect.y.toDouble, rect.bottomRight.x, rect.bottomRight.y),
+        tolerance = 1e-6
+      )
       assertEqualsDouble(corners.map(_.x).max, rect.bottomRight.x, 1e-6)
       assertEqualsDouble(corners.map(_.y).max, rect.bottomRight.y, 1e-6)
 
@@ -124,11 +125,8 @@ class RendererContractTest extends munit.FunSuite:
         fail("a shape asked for text metrics")
     val layout = new PictureLayout(failOnText)
     val circle = Picture.circle(Point(10, 20), 4).rotate(45, Point(10, 20)).scale(2).strokeWidth(50)
-    val bounds = circle.bounds.get
-    assertEqualsDouble(bounds.minX, 12, 1e-9)
-    assertEqualsDouble(bounds.minY, 32, 1e-9)
-    assertEqualsDouble(bounds.maxX, 28, 1e-9)
-    assertEqualsDouble(bounds.maxY, 48, 1e-9)
+    val bounds = circle.bounds.orFail("circle bounds")
+    assertBoundsNear(bounds, Bounds(12, 32, 28, 48))
     assertEquals(layout.bounds(circle), circle.bounds)
     assertEquals(layout.bounds(Picture.empty), None)
     assertEquals(layout.bounds(Picture.polyline(Seq.empty)), None)
@@ -151,6 +149,43 @@ class RendererContractTest extends munit.FunSuite:
     val _ = layout.label("ab", Point(0, 0), fontScale = 0)
     assertEquals(measuredScales, Vector(0.0))
 
+  test("an arrow is its shaft over two wings swept back from the tip by the head angle"):
+    val renderer = RecordingRenderer(10, 8)
+    Picture.arrow(Point(0, 0), Point(10, 0), headLength = 4, headAngle = 60).renderWith(renderer)
+    val paths = renderer.primitives.toList.collect { case RenderPrimitive.Path(points, false) => points }
+    assertEquals(renderer.primitives.size, 3)
+    assertEquals(paths.size, 3)
+    val tip = Point(10, 0)
+    val leftWing = Point(8, -2 * math.sqrt(3))
+    val rightWing = Point(8, 2 * math.sqrt(3))
+    val expected = List(Seq(tip, rightWing), Seq(tip, leftWing), Seq(Point(0, 0), tip))
+    for (actualPath, expectedPath) <- paths.zip(expected); (actual, wanted) <- actualPath.zip(expectedPath) do
+      assertEqualsDouble(actual.x, wanted.x, 1e-9)
+      assertEqualsDouble(actual.y, wanted.y, 1e-9)
+
+  test("a cross is two diagonals spanning size either side of its centre"):
+    val renderer = RecordingRenderer(10, 8)
+    val cross = Picture.cross(Point(10, 20), size = 3)
+    cross.renderWith(renderer)
+    assertEquals(renderer.primitives.size, 2)
+    assertEquals(cross.bounds, Some(Bounds(7, 17, 13, 23)))
+
+  test("dotted sets the dotted dash and an inner solidStroke overrides an outer dotted"):
+    val renderer = RecordingRenderer(10, 8)
+    val segment = Picture.line(Point(0, 0), Point(4, 0))
+    segment.dotted.on(segment.solidStroke.dotted).renderWith(renderer)
+    assertEquals(renderer.commands.map(_.style.dash).toList, List(None, Some(Dash.dotted)))
+
+  test("bounds union encloses both boxes and the centre is the midpoint of each axis"):
+    val box = Bounds(0, 2, 4, 6)
+    assertEquals(box.union(Bounds(-1, 3, 2, 10)), Bounds(-1, 2, 4, 10))
+    assertEquals(box.union(box), box)
+    assertEqualsDouble(box.centerX, 2, 0)
+    assertEqualsDouble(box.centerY, 4, 0)
+
+  test("rgb is an opaque colour"):
+    assertEquals(Color.rgb(1, 2, 3), Color(1, 2, 3, 255))
+
 /** Native contracts run separately so the pure renderer suite cannot inherit a loaded OpenCV library. */
 class OpenCvRendererContractTest extends munit.FunSuite:
   override def beforeAll(): Unit = OpenCv.load()
@@ -162,19 +197,12 @@ class OpenCvRendererContractTest extends munit.FunSuite:
       .noStroke
       .on(Picture.rectangle(Rect(4, 4, 40, 30)).stroke(Color.Green, 4).dashed)
       .on(Picture.text("Ag", Point(10, 38)).fontScale(0.7).strokeColor(Color.White))
-    val reference = picture.render(64, 48)
-    val base = Image.blank(64, 48, Scalar.Black)
-    val explicit = OpenCvRenderer.renderOn(picture, base)
-    try
-      intercept[IllegalStateException](base.width)
-      assertEquals(org.opencv.core.Core.norm(reference.mat, explicit.mat, org.opencv.core.Core.NORM_INF), 0.0)
-      val fresh = OpenCvRenderer.render(picture, 64, 48)
-      try
-        assertEquals(org.opencv.core.Core.norm(reference.mat, fresh.mat, org.opencv.core.Core.NORM_INF), 0.0)
-      finally fresh.close()
-    finally
-      reference.close()
-      explicit.close()
+    Image.scoped(picture.render(64, 48)): reference =>
+      val base = Image.blank(64, 48, Scalar.Black)
+      Image.scoped(OpenCvRenderer.renderOn(picture, base)): explicit =>
+        intercept[IllegalStateException](base.width)
+        assertIdentical(explicit, reference)
+      Image.scoped(OpenCvRenderer.render(picture, 64, 48))(fresh => assertIdentical(fresh, reference))
 
   test("the OpenCV backend exposes the same one-pixel Hershey text metrics as Draw"):
     assertEquals(

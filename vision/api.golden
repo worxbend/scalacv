@@ -789,6 +789,7 @@ final class scalacv.vision.internal.InFlightGate
   extends java.lang.Object
   def <init>(): void
   def drain<A>(scala.Function0<A>): A
+  def drainUninterruptibly<A>(scala.Function0<A>): A
   def enter<A>(scala.Function0<A>): A
   def exit(): void
   def locked<A>(scala.Function0<A>): A
@@ -970,6 +971,7 @@ object scalacv.vision.Detectors.package
 object scalacv.vision.DisparityMeasurement
   extends java.lang.Object
   implements java.io.Serializable
+  def adoptPixels(scalacv.Managed<org.opencv.core.Mat>): scalacv.vision.DisparityMeasurement
   def fromPixels(org.opencv.core.Mat): scalacv.vision.DisparityMeasurement
 object scalacv.vision.Dnn
   extends java.lang.Object
@@ -1054,12 +1056,14 @@ object scalacv.vision.FeatureMatch
 object scalacv.vision.Features
   extends java.lang.Object
   implements java.io.Serializable
+  def DefaultMaxMatchDistance(): float
   def countMatches$default$3(): float
   def countMatches(scalacv.vision.Descriptors, scalacv.vision.Descriptors, float): int
   def detect$default$2(): int
   def detect(scalacv.Image, int): scalacv.vision.Descriptors
   def matches$default$3(): float
   def matches(scalacv.vision.Descriptors, scalacv.vision.Descriptors, float): scala.collection.immutable.Seq<scalacv.vision.FeatureMatch>
+  def withMatchCounter<A>(float, scala.Function1<scala.Function2<scalacv.vision.Descriptors, scalacv.vision.Descriptors, java.lang.Object>, A>): A
 object scalacv.vision.Gallery
   extends java.lang.Object
   implements java.io.Serializable

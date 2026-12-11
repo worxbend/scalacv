@@ -2,6 +2,8 @@ package scalacv
 
 import java.util.concurrent.{Callable, CountDownLatch, Executors, TimeUnit}
 
+import scalacv.Pixels.assertIdentical
+import scalacv.TestEither.orFail
 import scalacv.graphs.*
 
 class GraphicsCachingTest extends munit.FunSuite:
@@ -265,10 +267,10 @@ class GraphicsCachingTest extends munit.FunSuite:
     val backend = new CountingMeasurer
     val layout = new PictureLayout(backend)
     val picture = Picture.text("ab", Point(0, 10)).fontScale(1)
-    assertEquals(layout.bounds(picture).get.width, 20.0)
+    assertEquals(layout.bounds(picture).orFail("text bounds").width, 20.0)
     backend.width = 30
-    assertEquals(layout.bounds(picture).get.width, 60.0)
-    assertEquals(layout.bounds(picture.scale(2)).get.width, 120.0)
+    assertEquals(layout.bounds(picture).orFail("text bounds").width, 60.0)
+    assertEquals(layout.bounds(picture.scale(2)).orFail("scaled text bounds").width, 120.0)
     assertEquals(backend.calls, 3)
 
 class GraphicsCachingNativeTest extends munit.FunSuite:
@@ -292,7 +294,7 @@ class GraphicsCachingNativeTest extends munit.FunSuite:
       try
         val b = expected.render(20, 20)
         try
-          assertEquals(org.opencv.core.Core.norm(a.mat, b.mat, org.opencv.core.Core.NORM_INF), 0.0)
+          assertIdentical(a, b)
           assertEquals(PixelHash.of(a), PixelHash.of(b))
           assertEquals(layout.bounds(actual), layout.bounds(expected))
         finally b.close()
@@ -320,6 +322,6 @@ class GraphicsCachingNativeTest extends munit.FunSuite:
         val b = expected.translate(40, 40).render(600, 600)
         try
           assertEquals(PixelHash.of(a), PixelHash.of(b))
-          assertEquals(org.opencv.core.Core.norm(a.mat, b.mat, org.opencv.core.Core.NORM_INF), 0.0)
+          assertIdentical(a, b)
         finally b.close()
       finally a.close()

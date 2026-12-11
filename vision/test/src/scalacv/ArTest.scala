@@ -1,5 +1,6 @@
 package scalacv
 
+import scalacv.TestEither.orFail
 import scalacv.vision.*
 
 /** Marker AR: pose recovery from a synthetic marker view, projection round-trip, and the overlays. */
@@ -64,7 +65,7 @@ class ArTest extends munit.FunSuite:
     try
       val intr = Intrinsics.approx(scene.size)
       val marker = scene.arucoMarkers().head
-      val pose = Ar.estimatePose(marker, markerLength = 0.1, intr).get
+      val pose = Ar.estimatePose(marker, markerLength = 0.1, intr).orFail("a pose for the marker")
       val h = 0.1 / 2
       val model = Seq(Point3(-h, h, 0), Point3(h, h, 0), Point3(h, -h, 0), Point3(-h, -h, 0))
       val reprojected = Ar.project(model, pose, intr)
@@ -153,7 +154,7 @@ class ArTest extends munit.FunSuite:
         intercept[RuntimeException](Ar.estimatePose(marker, 0.1, broken)) eq Boom,
         "estimatePose must let the original failure through, not one raised while unwinding"
       )
-      val pose = Ar.estimatePose(marker, 0.1, intr).get
+      val pose = Ar.estimatePose(marker, 0.1, intr).orFail("a pose for the marker")
       assert(
         intercept[RuntimeException](Ar.project(Ar.cubeCorners(0.1), pose, broken)) eq Boom,
         "project must let the original failure through, not one raised while unwinding"

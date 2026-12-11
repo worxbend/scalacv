@@ -5,10 +5,13 @@ import scala.util.Using
 import scalacv.*
 import scalacv.graphs.*
 
-/** Sizes the `Graphics.alpha` overhead: a translucent shape clones the whole Mat and `addWeighted`s the whole
-  * Mat, regardless of how small the shape is; an opaque shape draws straight in. The delta between drawing
-  * the same small rectangle translucent vs opaque, onto a blank of each size, is the alpha tax — and if it
-  * scales with image size (not shape size) it is the waste an ROI blend would remove.
+/** Sizes the `Graphics.alpha` overhead: the delta between drawing the same small rectangle translucent vs
+  * opaque, onto a blank of each size.
+  *
+  * This bench measured the translucent-vs-opaque overhead that motivated the ROI blend: translucent shapes
+  * used to clone and `addWeighted` the whole Mat, so the tax scaled with the canvas. They now save and blend
+  * only the shape's bounding box. See "Translucent shapes now cost what opaque ones cost" in
+  * docs/mdoc/benchmark-results.md for the before and after numbers.
   *
   * Run: `./mill benchmarks.runMain scalacv.bench.GraphicsAlphaBench`
   */

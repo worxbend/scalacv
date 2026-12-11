@@ -1,7 +1,5 @@
 package scalacv
 
-import java.nio.file.Files
-
 import scala.util.Using
 
 import org.opencv.core as cv
@@ -51,7 +49,7 @@ class PoseTest extends munit.FunSuite:
       for i <- 0 until k do tensor.put(i, 0, row)
       val pose = PoseEstimator.decode(tensor, Size(200, 100), KeypointLayout.Regression)
       assertEquals(pose.keypoints.size, k)
-      val nose = pose("nose").get
+      val nose = pose("nose").orFail("a nose keypoint")
       assertEqualsDouble(nose.point.x, 0.2 * 200, 1e-4) // x from column 1
       assertEqualsDouble(nose.point.y, 0.1 * 100, 1e-4) // y from column 0
       assertEqualsDouble(nose.score.toDouble, 0.7, 1e-6)
@@ -66,9 +64,7 @@ class PoseTest extends munit.FunSuite:
   test("estimatePose runs blob, forward and decode, and leaves the image readable"):
     val k = PoseTopology.CocoBody17.size
     // A Relu over a [1,1,K,3] input: a grey image resized to 3x K becomes exactly K (y, x, score) rows.
-    val model = Files.createTempFile("scalacv-pose-", "relu.onnx")
-    try
-      Files.write(model, TinyOnnx.relu(Seq(1, 1, k, 3))): Unit
+    TempDirs.withTempFile("scalacv-pose-", "relu.onnx", TinyOnnx.relu(Seq(1, 1, k, 3))): model =>
       Dnn
         .fromOnnx(model.toString)
         .orFail
@@ -76,12 +72,11 @@ class PoseTest extends munit.FunSuite:
           Using.resource(Image.blank(40, 30, Scalar(128), channels = 1)): img =>
             val pose = img.estimatePose(net, Size(3, k.toDouble), KeypointLayout.Regression, swapRB = false)
             assertEquals(pose.keypoints.size, k)
-            val nose = pose("nose").get
+            val nose = pose("nose").orFail("a nose keypoint")
             assertEqualsDouble(nose.score.toDouble, 128.0 / 255, 1e-3)
             assertEqualsDouble(nose.point.x, 128.0 / 255 * 40, 1e-2)
             assertEqualsDouble(nose.point.y, 128.0 / 255 * 30, 1e-2)
             assertEquals((img.width, img.height, img.channels), (40, 30, 1), "the image must stay readable")
-    finally Files.deleteIfExists(model): Unit
 
   test("heatmap decode picks the arg-max of each keypoint plane"):
     val k = PoseTopology.CocoBody17.size

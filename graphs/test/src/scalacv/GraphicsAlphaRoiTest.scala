@@ -1,6 +1,7 @@
 package scalacv
 
-import org.opencv.core.{Core, CvType, Mat, Scalar as CvScalar}
+import org.opencv.core.{Core, CvType, Mat, Point as CvPoint, Scalar as CvScalar}
+import org.opencv.imgproc.Imgproc
 
 import scalacv.graphs.*
 
@@ -30,20 +31,8 @@ class GraphicsAlphaRoiTest extends munit.FunSuite:
   private def background(): Mat =
     val m = Mat(H, W, CvType.CV_8UC3, CvScalar(40, 60, 90))
     Cleanup.releasingOnFailure(m.release()):
-      org.opencv.imgproc.Imgproc.rectangle(
-        m,
-        org.opencv.core.Point(0, 0),
-        org.opencv.core.Point(W, H / 2),
-        CvScalar(90, 40, 60),
-        -1
-      )
-      org.opencv.imgproc.Imgproc.circle(
-        m,
-        org.opencv.core.Point(W / 2, H / 2),
-        50,
-        CvScalar(20, 120, 200),
-        -1
-      )
+      Imgproc.rectangle(m, CvPoint(0, 0), CvPoint(W, H / 2), CvScalar(90, 40, 60), -1)
+      Imgproc.circle(m, CvPoint(W / 2, H / 2), 50, CvScalar(20, 120, 200), -1)
       m
 
   /** The independent reference: draw the shape opaque, then blend the whole image — the old algorithm. */

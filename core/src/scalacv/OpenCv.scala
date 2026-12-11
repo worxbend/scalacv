@@ -79,9 +79,7 @@ object OpenCv:
             s"${Causes.describe(e)}. Check that ~/.javacpp (or -Dorg.bytedeco.javacpp.cachedir) is writable.",
           e
         )
-      case e: UnsatisfiedLinkError =>
-        throw CvError.NativesMissing(nativesMissingHelp(e.getMessage), e)
-      case e: NoClassDefFoundError =>
+      case e: (UnsatisfiedLinkError | NoClassDefFoundError) =>
         throw CvError.NativesMissing(nativesMissingHelp(e.getMessage), e)
 
   /** Loads `target`, resolving its dependencies **on demand** from the extracted payload.
@@ -259,8 +257,8 @@ object OpenCv:
       case r =>
         try f.getCanonicalPath.startsWith(r.getCanonicalPath + File.separator)
         catch
-          case interrupted: InterruptedIOException => Interrupts.rethrow(interrupted)
-          case interrupted: ClosedByInterruptException => Interrupts.rethrow(interrupted)
+          case interrupted: (InterruptedIOException | ClosedByInterruptException) =>
+            Interrupts.rethrow(interrupted)
           case _: IOException => false
 
   /** The library-name prefix comes from javacpp rather than being hardcoded, because Windows has none: module

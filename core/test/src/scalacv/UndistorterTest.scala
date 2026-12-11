@@ -175,7 +175,9 @@ class UndistorterTest extends FunSuite:
               throw primary)(_ => ())
         assertEquals(acquired.size, 10)
         if nativeFailure then
-          assert(thrown.isInstanceOf[CvError.NativeCall])
+          thrown match
+            case _: CvError.NativeCall => ()
+            case other => fail(s"expected NativeCall, got $other", other)
           assert(thrown.getCause eq primary)
           assert(thrown.getMessage.contains("prepare undistort"))
         else assert(thrown eq primary)

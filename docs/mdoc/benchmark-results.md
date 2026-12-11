@@ -300,7 +300,7 @@ The independent timing intervals overlap: do not advertise a throughput gain und
 Every benchmark is a `main` you can run directly. Nothing here needs an image file: `BenchImages` draws its fixtures from a fixed seed, so a run on any machine sees the same pixels.
 
 ```sh
-./mill benchmarks.runMain scalacv.bench.GrayBlurCloneBench   # a wasted clone in Motion.prepare
+./mill benchmarks.runMain scalacv.bench.GrayBlurCloneBench   # a wasted clone in the MotionDetector.frameDifference front end (FrameDiff.prepare)
 ./mill benchmarks.runMain scalacv.bench.ArenaReuseBench      # per-frame destination allocation
 ./mill benchmarks.runMain scalacv.bench.ToMatBench           # BufferedImage -> Mat fast path
 ./mill benchmarks.runMain scalacv.bench.ToBufferedImageBench # Mat -> BufferedImage fast path

@@ -1,7 +1,7 @@
 package scalacv
 
 import java.io.RandomAccessFile
-import java.nio.file.{Files, Path}
+import java.nio.file.{FileSystems, Files, Path}
 
 import scala.util.Using
 
@@ -9,6 +9,7 @@ import org.opencv.core.{Core, CvType, Mat, Point as CvPoint, Scalar as CvScalar}
 import org.opencv.imgproc.Imgproc
 
 import scalacv.TestEither.{leftOrFail, orFail}
+import scalacv.TestPlatform.PngSignature
 
 /** The fixtures here are drawn, not loaded. The repository ships no test image and must not acquire one by
   * design, and a drawn Mat is a better fixture anyway: the assertions can name the exact pixel values a
@@ -40,7 +41,7 @@ class ImagesTest extends SuiteTempDirectories:
       val bytes = Images.encode(src, ".png").orFail
       assert(bytes.length > 8, "a PNG of a 48x32 image cannot be 8 bytes")
       // PNG's 8-byte magic. Asserted so a format mix-up cannot hide behind a successful decode.
-      assertEquals(bytes.take(4).toSeq, Seq(0x89.toByte, 'P'.toByte, 'N'.toByte, 'G'.toByte))
+      assertEquals(bytes.take(4).toSeq, PngSignature)
 
       Images.decode(bytes, ImreadFlags.Unchanged).orFail.use(assertSamePixels(src, _))
 
@@ -50,6 +51,24 @@ class ImagesTest extends SuiteTempDirectories:
       assertEquals(Images.write(file.toString, src), Right(()))
       assert(Files.exists(file))
       Images.read(file.toString, ImreadFlags.Unchanged).orFail.use(assertSamePixels(src, _))
+
+  test("the Path overloads read and write through the Path's own filesystem, not its string form"):
+    val zip = suiteTempDirectory("scalacv-images-zip").resolve("archive.zip")
+    Using.resource(FileSystems.newFileSystem(zip, java.util.Map.of("create", "true"))): zipFs =>
+      val file = zipFs.getPath("/inside", "drawn.png")
+      Files.createDirectories(file.getParent)
+      assert(
+        !Files.exists(Path.of(file.toString)),
+        "the zip entry must not resolve on the default filesystem"
+      )
+      Managed.use(fixture()): src =>
+        assertEquals(Images.write(file, src), Right(()))
+        assert(Files.exists(file))
+        Images.read(file, ImreadFlags.Unchanged).orFail.use(assertSamePixels(src, _))
+
+  test("a Path overload names the Path in its error, as the String form does"):
+    val missing = suiteTempDirectory("scalacv-images").resolve("missing.png")
+    assertEquals(Images.read(missing).leftOrFail, Images.read(missing.toString).leftOrFail)
 
   test("read honours the flags — Grayscale collapses three channels to one"):
     val file = suiteTempDirectory("scalacv-images").resolve("grey.png")
@@ -200,24 +219,25 @@ class ImagesTest extends SuiteTempDirectories:
 
   test("a file above 2 GB is a Left, not an OutOfMemoryError"):
     val huge = suiteTempDirectory("scalacv-images").resolve("huge.png")
-    try
+    Cleanup.releasingAfter(Files.deleteIfExists(huge): Unit):
       Using.resource(RandomAccessFile(huge.toFile, "rw"))(_.setLength(3L << 30))
       assume(Files.size(huge) == (3L << 30), "this filesystem did not produce a 3 GB sparse file")
       Images.read(huge.toString) match
         case Left(e: CvError.DecodeFailed) => assert(e.getMessage.contains("2 GB"), e.getMessage)
         case Left(other) => fail(s"expected DecodeFailed, got $other", other)
         case Right(m) => m.release(); fail("a 3 GB file must not decode to a usable Mat")
-    finally Files.deleteIfExists(huge): Unit
 
   test("decode of garbage is a Left"):
     val garbage = Array.tabulate(64)(i => (i * 7).toByte)
     Images.decode(garbage) match
       case Right(m) => m.release(); fail("garbage must not decode to a usable Mat")
-      case Left(e) => assert(e.isInstanceOf[CvError.DecodeFailed], s"expected DecodeFailed, got $e")
+      case Left(_: CvError.DecodeFailed) => ()
+      case Left(other) => fail(s"expected DecodeFailed, got $other", other)
 
   test("decode of an empty array is a Left"):
-    val empty = Images.decode(Array.empty[Byte]).leftOrFail
-    assert(empty.isInstanceOf[CvError.DecodeFailed], s"expected DecodeFailed, got $empty")
+    Images.decode(Array.empty[Byte]).leftOrFail match
+      case _: CvError.DecodeFailed => ()
+      case other => fail(s"expected DecodeFailed, got $other", other)
 
   test("a decoded Mat is caller-owned and releasable"):
     Managed.use(fixture()): src =>

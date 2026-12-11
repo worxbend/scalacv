@@ -19,7 +19,12 @@ object ToBufferedImageBench:
 
   /** The backing bytes of an 8-bit `img`; every image `toBufferedImage` returns here is byte-backed. */
   private def pixels(img: BufferedImage): Array[Byte] =
-    img.getRaster.getDataBuffer.asInstanceOf[DataBufferByte].getData
+    img.getRaster.getDataBuffer match
+      case bytes: DataBufferByte => bytes.getData
+      case other =>
+        throw IllegalStateException(
+          s"expected a byte-backed raster for BufferedImage type ${img.getType}, got ${other.getClass.getName}"
+        )
 
   private def hashOf(img: BufferedImage): Long = Arrays.hashCode(pixels(img)).toLong
 

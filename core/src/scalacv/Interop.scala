@@ -35,18 +35,17 @@ private[scalacv] object Interop:
     // submat is cloned to continue it. A 4-channel image is converted to BGR, which continues it too.
     if mat.channels == 4 then mat.cvtColor(ColorConversion.BgraToBgr).use(_.get(0, 0, target)): Unit
     else if mat.isContinuous then mat.get(0, 0, target): Unit
-    else Managed.use(mat.clone())(_.get(0, 0, target)): Unit
+    else Mats.cloneOwned("toBufferedImage", mat).use(_.get(0, 0, target)): Unit
     image
 
   /** Copies any `BufferedImage` into a fresh 3-channel BGR `Mat` (caller-owned). */
   def toMat(image: BufferedImage): Mat =
     val w = image.getWidth
     val h = image.getHeight
-    val mat = Cv.orThrow("Interop.toMat")(Mat(h, w, CvType.CV_8UC3))
     // Guard the fill: this is the one raw native allocation in the read path with no Managed wrapping it, so a
     // broken raster, an oversized `put`, or a failing `drawImage` between allocating the Mat and returning it
-    // would otherwise strand a native buffer with no owner. Free it on any throw before it escapes.
-    Cleanup.releasingOnFailure(mat.release()):
+    // would otherwise strand a native buffer with no owner. fillNative frees it on any throw before it escapes.
+    Mats.fillNative(Cv.orThrow("Interop.toMat")(Mat(h, w, CvType.CV_8UC3))): mat =>
       // A TYPE_3BYTE_BGR source already stores bytes in exactly the B,G,R interleaving CV_8UC3 wants —
       // that is the very layout the general path below draws *into* — so its backing array copies straight
       // in, skipping a second BufferedImage and a full Graphics2D redraw. This is the round-trip out of
@@ -58,15 +57,14 @@ private[scalacv] object Interop:
         .when(image.getType == BufferedImage.TYPE_3BYTE_BGR)(bytesOf(image))
         .filter(_.length.toLong == w.toLong * h * 3)
       fastData match
-        case Some(bytes) => mat.put(0, 0, bytes)
+        case Some(bytes) => mat.put(0, 0, bytes): Unit
         case None =>
           // Any other type (ARGB, indexed, custom, or an unusual raster) → normalise through a known BGR
           // layout so every source is handled uniformly.
           val bgr = BufferedImage(w, h, BufferedImage.TYPE_3BYTE_BGR)
           val g = bgr.getGraphics
           Cleanup.releasingAfter(g.dispose())(g.drawImage(image, 0, 0, null)): Unit
-          mat.put(0, 0, bytesOf(bgr))
-      mat
+          mat.put(0, 0, bytesOf(bgr)): Unit
 
   /** The backing byte array of a byte-backed raster, shared rather than copied. Only for images whose type
     * guarantees a `DataBufferByte`.

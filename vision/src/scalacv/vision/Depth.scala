@@ -47,9 +47,11 @@ object StereoDepth:
   def measure(left: Image, right: Image, numDisparities: Int = 64, blockSize: Int = 9): DisparityMeasurement =
     Producing[DisparityMeasurement]: keep =>
       withRaw(left, right, numDisparities, blockSize): raw =>
-        Managed.use(Mat()): pixels =>
-          Cv.orThrow("StereoDepth.measure")(raw.convertTo(pixels, CvType.CV_32F, 1.0 / 16))
-          keep(DisparityMeasurement.fromPixels(pixels))
+        // Converted straight into the measurement's own storage: no defensive copy, since no one else holds it.
+        val pixels = Managed(Mat())
+        Cleanup.releasingOnFailure(pixels.release()):
+          Cv.orThrow("StereoDepth.measure")(raw.convertTo(pixels.get, CvType.CV_32F, 1.0 / 16))
+        keep(DisparityMeasurement.adoptPixels(pixels))
 
   private def withRaw[A](left: Image, right: Image, numDisparities: Int, blockSize: Int)(
       decode: Mat => A
@@ -63,23 +65,19 @@ object StereoDepth:
       left.width == right.width && left.height == right.height,
       s"the stereo pair must match in size, got ${left.width}x${left.height} and ${right.width}x${right.height}"
     )
-    Mats
-      .grayscale(left.mat)
-      .use: l =>
-        Mats
-          .grayscale(right.mat)
-          .use: r =>
-            // Thrown, not returned: this method's contract is Image-or-throw, like the `compute` below.
-            val created = internal.NativeFactory
-              .create(
-                "StereoSGBM.create",
-                "OpenCV returned no stereo matcher — this build may not include the stereo module"
-              )(StereoSGBM.create(0, numDisparities, blockSize))
-              .getOrThrow
-            Managed(created).use: sgbm =>
-              Managed.use(Mat()): raw => // CV_16S disparity, fixed-point
-                Cv.orThrow("StereoSGBM.compute")(sgbm.compute(l, r, raw))
-                decode(raw)
+    Mats.withGrayscale(left.mat): l =>
+      Mats.withGrayscale(right.mat): r =>
+        // Thrown, not returned: this method's contract is Image-or-throw, like the `compute` below.
+        val created = internal.NativeFactory
+          .create(
+            "StereoSGBM.create",
+            "OpenCV returned no stereo matcher — this build may not include the stereo module"
+          )(StereoSGBM.create(0, numDisparities, blockSize))
+          .getOrThrow
+        Managed(created).use: sgbm =>
+          Managed.use(Mat()): raw => // CV_16S disparity, fixed-point
+            Cv.orThrow("StereoSGBM.compute")(sgbm.compute(l, r, raw))
+            decode(raw)
 
 /** Obstacle detection from a depth/disparity map. */
 object Obstacles:

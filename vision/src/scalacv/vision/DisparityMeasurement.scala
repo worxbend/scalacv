@@ -76,13 +76,19 @@ object DisparityMeasurement:
     *   if `pixels` is not a nonempty 2-D CV_32FC1 matrix.
     */
   def fromPixels(pixels: Mat): DisparityMeasurement =
-    require(
-      pixels.dims() == 2 && !pixels.empty() && pixels.`type`() == CvType.CV_32FC1,
-      s"disparity must be nonempty 2-D CV_32FC1 in pixels, got ${pixels.dims()}-D " +
-        s"${CvType.typeToString(pixels.`type`())}${if pixels.empty() then " (empty)" else ""}"
-    )
-    val values = Managed(Cv.orThrow("DisparityMeasurement.fromPixels")(pixels.clone()))
+    requirePixels(pixels)
+    adoptPixels(Managed(Cv.orThrow("DisparityMeasurement.fromPixels")(pixels.clone())))
+
+  /** [[fromPixels]] without the copy: takes ownership of `values` (a CV_32FC1 pixel-disparity matrix nobody
+    * else holds), zeroes its unknown pixels in place and derives the mask. On failure `values` is released.
+    *
+    * @throws IllegalArgumentException
+    *   if `values` is not a nonempty 2-D CV_32FC1 matrix.
+    */
+  private[vision] def adoptPixels(values: Managed[Mat]): DisparityMeasurement =
     Cleanup.releasingOnFailure(values.release()):
+      val pixels = values.get
+      requirePixels(pixels)
       val mask =
         Managed(
           Cv.orThrow("DisparityMeasurement.fromPixels")(Mat.zeros(pixels.rows, pixels.cols, CvType.CV_8UC1))
@@ -91,10 +97,17 @@ object DisparityMeasurement:
         val row = new Array[Float](pixels.cols)
         val valid = new Array[Byte](pixels.cols)
         for y <- 0 until pixels.rows do
-          values.get.get(y, 0, row)
+          pixels.get(y, 0, row)
           for x <- row.indices do
             valid(x) = (if row(x).isFinite && row(x) > 0 then 255 else 0).toByte
             if valid(x) == 0 then row(x) = 0
-          values.get.put(y, 0, row)
+          pixels.put(y, 0, row)
           mask.get.put(y, 0, valid)
         new DisparityMeasurement(values, mask)
+
+  private def requirePixels(pixels: Mat): Unit =
+    require(
+      pixels.dims() == 2 && !pixels.empty() && pixels.`type`() == CvType.CV_32FC1,
+      s"disparity must be nonempty 2-D CV_32FC1 in pixels, got ${pixels.dims()}-D " +
+        s"${CvType.typeToString(pixels.`type`())}${if pixels.empty() then " (empty)" else ""}"
+    )

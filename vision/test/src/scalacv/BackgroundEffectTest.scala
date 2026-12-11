@@ -1,6 +1,5 @@
 package scalacv
 
-import java.nio.file.Files
 import java.security.MessageDigest
 
 import scala.util.Using
@@ -113,9 +112,7 @@ class BackgroundEffectTest extends munit.FunSuite:
     // Relu is the identity on a [0, 1] blob, so the mask is predictable from what was drawn: with the
     // default swapRB the blob's planes are (R, G, B), decodeMask takes the LAST of c = 3, and B/255 is 1.0
     // on the painted left half and 0.0 on the right — straddling the 0.5 threshold.
-    val f = Files.createTempFile("scalacv-seg-", ".onnx")
-    try
-      Files.write(f, TinyOnnx.relu(Seq(1, 3, 4, 6)))
+    TempDirs.withTempFile("scalacv-seg-", ".onnx", TinyOnnx.relu(Seq(1, 3, 4, 6))): f =>
       val net = Dnn.fromOnnx(f.toString).fold(e => fail(s"load failed: $e"), identity)
       try
         val img =
@@ -130,7 +127,6 @@ class BackgroundEffectTest extends munit.FunSuite:
           finally mask.close()
         finally img.close()
       finally net.release()
-    finally Files.deleteIfExists(f): Unit
 
   test("decodeMask on a background/foreground 2-plane tensor thresholds the last plane, not the first"):
     val h = 8
@@ -250,18 +246,17 @@ class BackgroundEffectTest extends munit.FunSuite:
 
   test("blurBackground and replaceBackground output is pinned bit for bit, hard and feathered"):
     // Characterization: pins alphaBlend's float arithmetic, so a reorganised blend cannot drift by a bit.
-    val mask = rampMask()
-    val bg = texturedScene(seed = 5)
-    try
+    Using.Manager { use =>
+      val mask = use(rampMask())
+      val bg = use(texturedScene(seed = 5))
       val hashes =
         for feather <- Seq(0, 3)
-        yield
-          val blurred = texturedScene(seed = 1).blurBackground(mask, strength = 4, feather = feather)
-          val replaced = texturedScene(seed = 2).replaceBackground(mask, bg, feather = feather)
-          try (pixelSha256(blurred), pixelSha256(replaced))
-          finally
-            blurred.close()
-            replaced.close()
+        yield Using.Manager { useOutput =>
+          val blurred =
+            useOutput(texturedScene(seed = 1).blurBackground(mask, strength = 4, feather = feather))
+          val replaced = useOutput(texturedScene(seed = 2).replaceBackground(mask, bg, feather = feather))
+          (pixelSha256(blurred), pixelSha256(replaced))
+        }.get
       assertEquals(
         hashes,
         Seq(
@@ -275,6 +270,4 @@ class BackgroundEffectTest extends munit.FunSuite:
           )
         )
       )
-    finally
-      mask.close()
-      bg.close()
+    }.get

@@ -26,20 +26,17 @@ class CoreOwnershipRegressionTest extends munit.FunSuite:
   override def beforeAll(): Unit = OpenCv.load()
 
   test("framesCopied rolls back clones acquired before a later decoder failure"):
-    val capture = new FailingBatchCapture
-    var first: Option[Managed[Mat]] = None
-    var pixels: Option[Mat] = None
-    try
-      intercept[CvError.NativeCall]:
-        Video.framesCopied(capture): frames =>
-          first = Some(frames.next())
-          pixels = first.map(_.get)
-          frames.next()
-      assertEquals(pixels.get.dataAddr(), 0L)
-      assert(first.get.isReleased)
-    finally
-      first.foreach(_.release())
-      capture.release()
+    Managed.use(new FailingBatchCapture): capture =>
+      var first: Option[Managed[Mat]] = None
+      var pixels: Option[Mat] = None
+      Cleanup.releasingAfter(first.foreach(_.release())):
+        intercept[CvError.NativeCall]:
+          Video.framesCopied(capture): frames =>
+            first = Some(frames.next())
+            pixels = first.map(_.get)
+            frames.next()
+        assertEquals(pixels.get.dataAddr(), 0L)
+        assert(first.get.isReleased)
 
   private def camera(capture: VideoCapture): Camera =
     val handle = Managed(capture)
@@ -194,29 +191,23 @@ class CoreOwnershipRegressionTest extends munit.FunSuite:
     assertEquals(observed.getSuppressed.toSeq, Seq(cleanup))
 
   test("camera foreach closes a transformed frame when the next read fails"):
-    val source = camera(new FailingBatchCapture)
-    var pixels: Option[Mat] = None
-    try
-      intercept[CvError.NativeCall]:
-        source.foreach()(image => pixels = Some(image.gray.mat))
-      assertEquals(pixels.get.dataAddr(), 0L)
-    finally
-      pixels.foreach(_.release())
-      source.close()
+    Using.resource(camera(new FailingBatchCapture)): source =>
+      var pixels: Option[Mat] = None
+      Cleanup.releasingAfter(pixels.foreach(_.release())):
+        intercept[CvError.NativeCall]:
+          source.foreach()(image => pixels = Some(image.gray.mat))
+        assertEquals(pixels.get.dataAddr(), 0L)
 
   test("camera taking owns transformed descendants after its callback returns"):
-    val source = camera(new FailingBatchCapture)
-    var pixels: Option[Mat] = None
-    try
-      val width = source.taking(1): images =>
-        val next = images.head.gray
-        pixels = Some(next.mat)
-        next.width
-      assertEquals(width, 8)
-      assertEquals(pixels.get.dataAddr(), 0L)
-    finally
-      pixels.foreach(_.release())
-      source.close()
+    Using.resource(camera(new FailingBatchCapture)): source =>
+      var pixels: Option[Mat] = None
+      Cleanup.releasingAfter(pixels.foreach(_.release())):
+        val width = source.taking(1): images =>
+          val next = images.head.gray
+          pixels = Some(next.mat)
+          next.width
+        assertEquals(width, 8)
+        assertEquals(pixels.get.dataAddr(), 0L)
 
   test("successful copied batches transfer their buffers to the caller"):
     val capture = new FailingBatchCapture

@@ -303,21 +303,20 @@ object MotionDetector:
         .absdiff(frame)
         .use(diff => ChangeMask.use(diff, threshold)(merged => measure(merged, minArea, motionRatio)))
 
-    def reset(): Unit = releaseBaseline()
+    // Both free the installed baseline only after an in-flight detect has left absdiff.
+    def reset(): Unit = gate.drain(detachBaseline()).foreach(_.release())
 
+    // An interrupt must not strand the baseline, so close keeps waiting through it.
     override def close(): Unit =
       gate.locked:
         closed = true
-      releaseBaseline()
+      gate.drainUninterruptibly(detachBaseline()).foreach(_.release())
 
-    // Free the installed baseline only after an in-flight detect has left absdiff.
-    private def releaseBaseline(): Unit =
-      val dropped =
-        gate.drain:
-          val pending = previous
-          previous = None
-          pending
-      dropped.foreach(_.release())
+    // Caller holds `gate`, drained.
+    private def detachBaseline(): Option[Managed[Mat]] =
+      val pending = previous
+      previous = None
+      pending
 
   private final class BgSubtract(
       initial: Managed[BackgroundSubtractorMOG2],
@@ -373,8 +372,7 @@ object MotionDetector:
     override def close(): Unit =
       gate.locked:
         closed = true
-      val native =
-        gate.drain:
-          if subtractor.isReleased then None
-          else Some(subtractor.take())
-      native.foreach(model => Releasable.nativeHandle[BackgroundSubtractorMOG2].release(model))
+      // Managed.release is idempotent, so a second close is a no-op. The wait outlasts an interrupt, so it
+      // cannot strand the model.
+      val model = gate.drainUninterruptibly(subtractor)
+      model.release()

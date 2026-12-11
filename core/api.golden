@@ -1015,10 +1015,14 @@ object scalacv.Camera
   def open(int, scalacv.CaptureOptions): scala.util.Either<scalacv.CvError, scalacv.Camera>
   def openFile$default$2(): scalacv.CaptureOptions
   def openFile(java.lang.String, scalacv.CaptureOptions): scala.util.Either<scalacv.CvError, scalacv.Camera>
+  def openFile(java.nio.file.Path): scala.util.Either<scalacv.CvError, scalacv.Camera>
+  def openFile(java.nio.file.Path, scalacv.CaptureOptions): scala.util.Either<scalacv.CvError, scalacv.Camera>
   def using$default$2<A>(): scalacv.CaptureOptions
   def using<A>(int, scalacv.CaptureOptions, scala.Function1<scalacv.Camera, A>): scala.util.Either<scalacv.CvError, A>
   def usingFile$default$2<A>(): scalacv.CaptureOptions
   def usingFile<A>(java.lang.String, scalacv.CaptureOptions, scala.Function1<scalacv.Camera, A>): scala.util.Either<scalacv.CvError, A>
+  def usingFile<A>(java.nio.file.Path, scala.Function1<scalacv.Camera, A>): scala.util.Either<scalacv.CvError, A>
+  def usingFile<A>(java.nio.file.Path, scalacv.CaptureOptions, scala.Function1<scalacv.Camera, A>): scala.util.Either<scalacv.CvError, A>
 object scalacv.Canvas
   extends java.lang.Object
   implements java.io.Serializable, scala.deriving.Mirror$Sum
@@ -1242,6 +1246,7 @@ object scalacv.CvError.NativesMissing
 object scalacv.Deskew.package
   extends java.lang.Object
   implements java.io.Serializable
+  def MinSkewDegrees(): double
   def deskew$default$2(org.opencv.core.Mat): double
   def deskew(org.opencv.core.Mat, double): scalacv.Managed<org.opencv.core.Mat>
   def normalizeSkew(org.opencv.core.Mat, double): double
@@ -1327,6 +1332,7 @@ object scalacv.Effects.package
   def stylize$default$3(org.opencv.core.Mat): float
   def stylize(org.opencv.core.Mat, float, float): scalacv.Managed<org.opencv.core.Mat>
   def temperature(org.opencv.core.Mat, double): scalacv.Managed<org.opencv.core.Mat>
+  def withConstant(java.lang.String, int, int, int, scala.Function1<org.opencv.core.Mat, scala.runtime.BoxedUnit>, scala.Function2<org.opencv.core.Mat, org.opencv.core.Mat, scala.runtime.BoxedUnit>): scalacv.Managed<org.opencv.core.Mat>
 object scalacv.Filter
   extends java.lang.Object
   implements java.io.Serializable
@@ -1530,6 +1536,7 @@ object scalacv.Mats
   def produce(java.lang.String, scala.Function1<org.opencv.core.Mat, scala.runtime.BoxedUnit>): scalacv.Managed<org.opencv.core.Mat>
   def readColumn(org.opencv.core.Mat, int): scala.collection.immutable.Seq<java.lang.Object>
   def readMatrix(org.opencv.core.Mat, int, int): scala.collection.immutable.Seq<scala.collection.immutable.Seq<java.lang.Object>>
+  def withGrayscale<A>(org.opencv.core.Mat, scala.Function1<org.opencv.core.Mat, A>): A
 object scalacv.ModelCache
   extends java.lang.Object
   implements java.io.Serializable
@@ -1754,16 +1761,20 @@ object scalacv.Preconditions
   extends java.lang.Object
   implements java.io.Serializable
   def MaxKernelRadius(): int
+  def inRasterRange(scalacv.Point): boolean
   def kernelSide$default$3(): java.lang.String
   def kernelSide(java.lang.String, int, java.lang.String): int
   def require8Bit3Channel(java.lang.String, org.opencv.core.Mat): void
   def requireAdaptiveBlockSize(int): void
+  def requireFiniteScale(java.lang.String, double): void
   def requireGray8(java.lang.String, org.opencv.core.Mat): void
   def requireInside(java.lang.String, scalacv.Rect, org.opencv.core.Mat): void
   def requireKernel(java.lang.String, scalacv.Size, boolean): void
   def requireKernelRadius$default$3(): java.lang.String
   def requireKernelRadius(java.lang.String, int, java.lang.String): void
   def requireNonEmpty(java.lang.String, org.opencv.core.Mat): void
+  def requireRasterPoint(java.lang.String, java.lang.String, scalacv.Point): void
+  def requireRasterPoints(java.lang.String, scala.collection.immutable.Seq<scalacv.Point>): void
 object scalacv.Recorder
   extends java.lang.Object
   implements java.io.Serializable
@@ -1771,10 +1782,14 @@ object scalacv.Recorder
   def open$default$4(): scalacv.Codec
   def open$default$5(): boolean
   def open(java.lang.String, scalacv.Size, double, scalacv.Codec, boolean): scala.util.Either<scalacv.CvError, scalacv.Recorder>
+  def open(java.nio.file.Path, scalacv.Size): scala.util.Either<scalacv.CvError, scalacv.Recorder>
+  def open(java.nio.file.Path, scalacv.Size, double, scalacv.Codec, boolean): scala.util.Either<scalacv.CvError, scalacv.Recorder>
   def using$default$3(): double
   def using$default$4<A>(): scalacv.Codec
   def using$default$5(): boolean
   def using<A>(java.lang.String, scalacv.Size, double, scalacv.Codec, boolean, scala.Function1<scalacv.Recorder, A>): scala.util.Either<scalacv.CvError, A>
+  def using<A>(java.nio.file.Path, scalacv.Size, double, scalacv.Codec, boolean, scala.Function1<scalacv.Recorder, A>): scala.util.Either<scalacv.CvError, A>
+  def using<A>(java.nio.file.Path, scalacv.Size, scala.Function1<scalacv.Recorder, A>): scala.util.Either<scalacv.CvError, A>
 object scalacv.Rect
   extends java.lang.Object
   implements java.io.Serializable, scala.deriving.Mirror$Product

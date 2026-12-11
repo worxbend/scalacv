@@ -10,6 +10,7 @@ object QrDecode:
   /** Decodes every QR code in the image. Pure. */
   def run(image: Mat): Seq[String] = Qr.detectAndDecode(image).map(_.text)
 
+  /** Loads the natives, encodes `payload` into a QR code and returns every payload decoded back from it. */
   def roundTrip(payload: String): Seq[String] =
     OpenCv.load()
     Fixtures.qrCode(payload).use(run)

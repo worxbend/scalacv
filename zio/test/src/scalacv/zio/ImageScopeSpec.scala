@@ -58,13 +58,14 @@ object ImageScopeSpec extends ZIOSpecDefault:
           width <- ZIO.scoped {
             for
               image <- imageScoped(path)
-              result <- ZIO.attemptBlocking {
+              descendants <- ZIO.attemptBlocking {
                 val copy = image.copy.gray
                 val moved = image.gray
                 (copy.mat, moved.mat, moved.width)
               }
-              _ <- observed.set(Vector(result._1, result._2))
-            yield result._3
+              (copyMat, movedMat, width) = descendants
+              _ <- observed.set(Vector(copyMat, movedMat))
+            yield width
           }
           mats <- observed.get
         yield assertTrue(width == 8, mats.size == 2, mats.forall(_.dataAddr() == 0L))

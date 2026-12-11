@@ -19,11 +19,18 @@ class FiltersTest extends munit.FunSuite:
       Imgproc.circle(m, cv.Point(70, 40), 18, cv.Scalar(220, 80, 60), -1)
       Image.wrap(Managed(m))
 
+  /** How far apart a pixel's channels may be and it still counts as grey. */
+  private val GreyTolerance = 6.0
+
+  /** Whether the channels of a BGR pixel `p` agree to within [[GreyTolerance]]. */
+  private def isGrey(p: Array[Double]): Boolean =
+    math.abs(p(0) - p(1)) < GreyTolerance && math.abs(p(1) - p(2)) < GreyTolerance
+
   test("saturate(0) produces a grey (channels equal)"):
     val grey = Image.blank(40, 40, Scalar(0, 0, 255)).saturate(0) // pure red → grey
     try
       val p = grey.mat.get(20, 20)
-      assert(math.abs(p(0) - p(1)) < 6 && math.abs(p(1) - p(2)) < 6, s"expected grey, got ${p.toList}")
+      assert(isGrey(p), s"expected grey, got ${p.toList}")
     finally grey.close()
 
   test("temperature warms toward red and cools toward blue"):
@@ -39,10 +46,7 @@ class FiltersTest extends munit.FunSuite:
     try
       assertEquals(heat.channels, 3)
       val p = heat.mat.get(20, 20)
-      assert(
-        !(math.abs(p(0) - p(1)) < 6 && math.abs(p(1) - p(2)) < 6),
-        s"colormap should be colourful, got ${p.toList}"
-      )
+      assert(!isGrey(p), s"colormap should be colourful, got ${p.toList}")
     finally heat.close()
 
   test("posterize collapses to the requested levels"):
@@ -171,15 +175,12 @@ class FiltersTest extends munit.FunSuite:
         cv.Core.add(m, noise, m)
       Image.wrap(Managed(m))
     def spread(img: Image): Double =
-      Managed.use(img.mat.submat(5, 55, 5, 25)): region =>
-        val mean = cv.MatOfDouble()
-        val stddev = cv.MatOfDouble()
-        try
-          cv.Core.meanStdDev(region, mean, stddev)
-          stddev.get(0, 0)(0)
-        finally
-          mean.release()
-          stddev.release()
+      Managed.scope: own =>
+        val region = own(img.mat.submat(5, 55, 5, 25))
+        val mean = own(cv.MatOfDouble())
+        val stddev = own(cv.MatOfDouble())
+        cv.Core.meanStdDev(region, mean, stddev)
+        stddev.get(0, 0)(0)
     val before = spread(noisy)
     val smoothed = noisy.edgePreserving()
     try

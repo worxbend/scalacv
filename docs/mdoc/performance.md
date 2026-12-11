@@ -124,7 +124,7 @@ Per-process caches warm independently. That is correct for pure setup data when 
 Perf claims in this repo are gated by a rule: **no optimization without a measured delta and a bit-identical output hash.** The `benchmarks` module is a JNI-aware harness — deliberately not JMH, whose annotation processor is awkward under Mill 1.1.x + natives — that warms the JIT to steady state, measures many iterations, reports mean ± a 95% confidence half-width so a delta can be judged against noise, and folds every result through a `blackhole` so the JIT cannot dead-code-eliminate the work.
 
 ```sh
-./mill benchmarks.runMain scalacv.bench.GrayBlurCloneBench   # a wasted clone in Motion.prepare
+./mill benchmarks.runMain scalacv.bench.GrayBlurCloneBench   # a wasted clone in the MotionDetector.frameDifference front end (FrameDiff.prepare)
 ./mill benchmarks.runMain scalacv.bench.ArenaReuseBench      # per-frame destination allocation
 ./mill benchmarks.runMain scalacv.bench.ToMatBench           # BufferedImage -> Mat fast path
 ./mill benchmarks.runMain scalacv.bench.ToBufferedImageBench # Mat -> BufferedImage fast path

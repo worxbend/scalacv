@@ -1,5 +1,7 @@
 package scalacv
 
+import org.opencv.core.{CvType, Mat}
+
 import scalacv.Pixels.px
 import scalacv.graphs.*
 
@@ -187,7 +189,7 @@ class GraphicsTest extends munit.FunSuite:
 
   test("a native draw failure surfaces as CvError.NativeCall, not a raw CvException"):
     // OpenCV's drawing functions accept at most 4 channels, so a filled circle on 5 fails natively.
-    val fiveChannel = Image.wrap(Managed(org.opencv.core.Mat(8, 8, org.opencv.core.CvType.CV_8UC(5))))
+    val fiveChannel = Image.wrap(Managed(Mat(8, 8, CvType.CV_8UC(5))))
     val error = intercept[CvError.NativeCall]:
       fiveChannel.draw(Picture.circle(Point(4, 4), 2).fillColor(Color.Red).noStroke)
     assertEquals(error.operation, "draw picture")

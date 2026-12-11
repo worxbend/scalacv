@@ -119,14 +119,15 @@ class PropertyTest extends munit.ScalaCheckSuite:
     // each 2×2 block — four identical bytes average to themselves, on every SIMD path.
     forAll(genDims, genChannels, Gen.choose(0, 1_000_000)): (dims, ch, seed) =>
       val (w, h) = dims
-      val src = build(w, h, ch, seed)
-      val back = src.copy
-        .resizeTo(Size(2.0 * w, 2.0 * h), Interpolation.Nearest)
-        .resizeTo(Size(w.toDouble, h.toDouble), Interpolation.Area)
-      try samePixels(src, back)
-      finally
-        src.close()
-        back.close()
+      Using.Manager { use =>
+        val src = use(build(w, h, ch, seed))
+        val back = use(
+          src.copy
+            .resizeTo(Size(2.0 * w, 2.0 * h), Interpolation.Nearest)
+            .resizeTo(Size(w.toDouble, h.toDouble), Interpolation.Area)
+        )
+        samePixels(src, back)
+      }.get
 
   property("Rect.bottomRight and topLeft never wrap: bottomRight.x == x.toDouble + width"):
     assertEquals(

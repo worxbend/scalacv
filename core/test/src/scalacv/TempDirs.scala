@@ -28,6 +28,12 @@ object TempDirs:
     val file = Files.createTempFile(prefix, suffix)
     Cleanup.releasingAfter(Files.deleteIfExists(file): Unit)(body(file))
 
+  /** Runs `body` against a fresh temp file holding `bytes` and deletes the file when `body` ends. The bytes
+    * are written inside the managed scope, so a failed write still deletes the file.
+    */
+  def withTempFile[A](prefix: String, suffix: String, bytes: Array[Byte])(body: Path => A): A =
+    withTempFile(prefix, suffix)(file => body(Files.write(file, bytes)))
+
   /** Creates `link` pointing at `target`, or skips the calling test where the filesystem or the account
     * cannot make symbolic links (FAT, Windows without the privilege). Any other failure is a real error and
     * propagates.

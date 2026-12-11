@@ -44,3 +44,19 @@ private[vision] final class InFlightGate:
         while inFlight > 0 do lock.wait()
         body
     catch case interrupted: InterruptedException => Interrupts.rethrow(interrupted)
+
+  /** Like [[drain]], but an interrupt does not abandon the wait: teardown that gives up early strands the
+    * native handles it exists to free. The interrupt is remembered, the wait goes on until no call is in
+    * flight, `body` runs holding the lock, and the thread's interrupt flag is set again afterwards.
+    *
+    * For close paths only. Interruptible teardown (say, a reset) keeps [[drain]].
+    */
+  def drainUninterruptibly[A](body: => A): A =
+    var interrupted = false
+    try
+      lock.synchronized:
+        while inFlight > 0 do
+          try lock.wait()
+          catch case _: InterruptedException => interrupted = true
+        body
+    finally if interrupted then Thread.currentThread().interrupt()

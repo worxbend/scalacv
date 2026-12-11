@@ -57,7 +57,7 @@ private[graphs] object Graphics:
     prim match
       case Circle(c, radius) =>
         require(radius <= Int.MaxValue, s"circle radius exceeds raster range, got $radius")
-        require(inRasterRange(c), s"circle centre exceeds raster range, got $c")
+        require(Preconditions.inRasterRange(c), s"circle centre exceeds raster range, got $c")
         val r = radius.round.toInt
         lazy val roi = roiOf(PictureLayout.circleCorners(c, r.toDouble), style.strokeWidth, mat)
         style.fill.foreach(col =>
@@ -138,7 +138,7 @@ private[graphs] object Graphics:
     Rect(x0, y0, x1 - x0, y1 - y0)
 
   private def fillPoly(mat: Mat, points: Seq[Point], col: Color, style: PictureStyle): Unit =
-    Rejected.requireAll(points, "polygon vertex exceeds raster range")(inRasterRange)
+    Rejected.requireAll(points, "polygon vertex exceeds raster range")(Preconditions.inRasterRange)
     if points.sizeIs >= 3 then
       alpha(mat, col, roiOf(points, style.strokeWidth, mat)): m =>
         DrawOps.withPolygons(Seq(points))(polys => Imgproc.fillPoly(m, polys, cvColor(col), lineType(style)))
@@ -166,15 +166,11 @@ private[graphs] object Graphics:
             val stroke = Stroke(color, style.strokeWidth, lt, dash)
             val _ = segments.foldLeft(0.0) { case (phase, (s, e)) => dashSegment(m, s, e, stroke, phase) }
 
-  /** Whether native code can take `p` without its `int` cast wrapping a coordinate. */
-  private def inRasterRange(p: Point): Boolean =
-    p.x >= Int.MinValue && p.x <= Int.MaxValue && p.y >= Int.MinValue && p.y <= Int.MaxValue
-
   /** The part of a solid segment native code may draw: unchanged when both ends are in raster range, else
     * clipped to the canvas plus ink margin, or `None` when nothing of it can be visible.
     */
   private def solidSegment(mat: Mat, from: Point, to: Point, strokeWidth: Int): Option[(Point, Point)] =
-    if inRasterRange(from) && inRasterRange(to) then Some((from, to))
+    if Preconditions.inRasterRange(from) && Preconditions.inRasterRange(to) then Some((from, to))
     else
       val (delta, length) = displacement(from, to)
       require(length.isFinite, s"segment length exceeds raster range, got $length")

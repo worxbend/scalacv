@@ -46,7 +46,7 @@ object OpticalFlow:
       minDistance.isFinite && minDistance >= 0,
       s"minDistance must be finite and non-negative, got $minDistance"
     )
-    Mats.grayscale(image.mat).use(gray => goodFeaturesGray(gray, maxPoints, quality, minDistance))
+    Mats.withGrayscale(image.mat)(gray => goodFeaturesGray(gray, maxPoints, quality, minDistance))
 
   /** [[goodFeatures]] on an already-grey `gray` (borrowed, `CV_8UC1`), with arguments already validated. */
   private[vision] def goodFeaturesGray(
@@ -71,11 +71,11 @@ object OpticalFlow:
     */
   def track(previous: Image, current: Image, points: Seq[Point]): Seq[Track] =
     if points.isEmpty then Seq.empty
-    else
-      Managed.scope: own =>
-        val prevGray = own.adopt(Mats.grayscale(previous.mat))
-        val currentGray = own.adopt(Mats.grayscale(current.mat))
-        trackGray(prevGray, currentGray, points)
+    else Mats.withGrayscale(previous.mat)(prevGray => trackFromGray(prevGray, current, points))
+
+  /** [[track]] from an already-grey `prevGray` (borrowed) into `current`, which is greyed here. */
+  private def trackFromGray(prevGray: Mat, current: Image, points: Seq[Point]): Seq[Track] =
+    Mats.withGrayscale(current.mat)(currentGray => trackGray(prevGray, currentGray, points))
 
   /** [[track]] between two already-grey frames (both borrowed, `CV_8UC1`). */
   private[vision] def trackGray(prevGray: Mat, currentGray: Mat, points: Seq[Point]): Seq[Track] =
@@ -106,4 +106,7 @@ object OpticalFlow:
     *   if corner detection or the optical-flow step fails natively.
     */
   def track(previous: Image, current: Image): Seq[Track] =
-    track(previous, current, goodFeatures(previous))
+    // `previous` is greyed once, for both seeding and tracking. No seeds: `current` is never touched.
+    Mats.withGrayscale(previous.mat): prevGray =>
+      val seeds = goodFeaturesGray(prevGray)
+      if seeds.isEmpty then Seq.empty else trackFromGray(prevGray, current, seeds)

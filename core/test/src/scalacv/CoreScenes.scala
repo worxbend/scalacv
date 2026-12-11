@@ -18,6 +18,12 @@ object CoreScenes:
       Imgproc.circle(m, CvPoint(115, 60), 30, CvScalar(255, 255, 255), -1)
       m
 
+  /** The width of every [[identifiableFrame]]. */
+  val IdentifiableWidth = 96
+
+  /** The height of every [[identifiableFrame]]. */
+  val IdentifiableHeight = 64
+
   /** The left edge of [[identifiableFrame]] `i`'s white square. */
   def identifiableSquareX(i: Int): Int = 4 + i * 8
 
@@ -30,7 +36,7 @@ object CoreScenes:
   def identifiableFrame(i: Int, greyStep: Int): Mat =
     val grey = identifiableGrey(i, greyStep)
     val squareX = identifiableSquareX(i)
-    val m = Mat(64, 96, CvType.CV_8UC3, CvScalar(grey, grey, grey))
+    val m = Mat(IdentifiableHeight, IdentifiableWidth, CvType.CV_8UC3, CvScalar(grey, grey, grey))
     Cleanup.releasingOnFailure(m.release()):
       Imgproc.rectangle(m, CvPoint(squareX, 4), CvPoint(squareX + 8, 12), CvScalar(255, 255, 255), -1)
       m

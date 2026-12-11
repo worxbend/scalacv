@@ -77,20 +77,18 @@ final class Managed[A] private (initial: A, releaser: Releasable[A]) extends Aut
     */
   private def spentError(verb: String): IllegalStateException =
     val what = ofType.getSimpleName
+    // One read of the volatile field, so the hint and the cause agree. A recorded site becomes the cause.
+    val consumedAt = Option(spentAt)
     val hint =
-      spentAt match
-        case _: Throwable => "" // the consuming site is attached as the cause below
-        case null if !Managed.TrackOwnership =>
-          " Run with -Dscalacv.trackOwnership=true to record where it was consumed."
-        case null => ""
+      if consumedAt.isEmpty && !Managed.TrackOwnership then
+        " Run with -Dscalacv.trackOwnership=true to record where it was consumed."
+      else ""
     val e = IllegalStateException(
       s"this $what has already been released or consumed — $verb it now would crash the JVM from native " +
         "code. A high-level Image is spent by any transform (gray/blur/…) or terminal (write/bytes/close); " +
         s"call `.copy` before the first use if you need it twice.$hint"
     )
-    spentAt match
-      case t: Throwable => e.initCause(t)
-      case null => ()
+    consumedAt.foreach(e.initCause)
     e
 
   /** The underlying OpenCV object.

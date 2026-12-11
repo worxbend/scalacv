@@ -7,8 +7,10 @@ import scalacv.vision.*
 /** Generates an ArUco marker and detects it back — a round trip. */
 object ArucoMarkers:
 
+  /** Detects the ArUco marker ids in `image`, which stays borrowed. */
   def run(image: Mat): Seq[Int] = Aruco.detect(image).map(_.id)
 
+  /** Loads the natives, generates marker `id` and returns the ids detected back from it. */
   def roundTrip(id: Int): Seq[Int] =
     OpenCv.load()
     Fixtures.arucoMarker(id).use(run)

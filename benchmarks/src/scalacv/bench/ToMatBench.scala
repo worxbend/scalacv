@@ -7,7 +7,7 @@ import scala.util.Using
 
 import scalacv.*
 
-/** Benchmarks [[Image.fromBufferedImage]] (i.e. `Interop.toMat`) — the path for pulling an AWT/Swing/ ImageIO
+/** Benchmarks [[Image.fromBufferedImage]] (i.e. `Interop.toMat`) — the path for pulling an AWT/Swing/ImageIO
   * frame into OpenCV. The common source type is `TYPE_3BYTE_BGR` (what `toBufferedImage` emits, and what many
   * ImageIO JPEG reads produce); a `TYPE_INT_ARGB` source exercises the general redraw path.
   *

@@ -1,3 +1,4 @@
+from contextlib import ExitStack
 import json
 import os
 from pathlib import Path
@@ -26,17 +27,73 @@ class ReleaseValidationTest(unittest.TestCase):
         for bad in ("0.4.2", "0.4.3-DIRTY123", None):
             versions = dict.fromkeys(release.MODULES, "0.4.3")
             versions["zio"] = bad
-            with self.assertRaises(ValueError):
+            with self.subTest(version=bad), self.assertRaises(ValueError):
                 release.validate_versions("v0.4.3", versions)
         for modules in (release.MODULES[:-1], (*release.MODULES, "examples")):
-            with self.assertRaises(ValueError):
+            with self.subTest(modules=modules), self.assertRaises(ValueError):
                 release.validate_versions("v0.4.3", dict.fromkeys(modules, "0.4.3"))
 
     def test_changelog_requires_exact_heading(self):
         release.validate_changelog("0.4.3", "## [0.4.3] — 2026-10-15\n")
         for text in ("## [Unreleased]", "## [0.4.30]", "Mention 0.4.3", "## [0x4x3]"):
-            with self.assertRaises(ValueError):
+            with self.subTest(text=text), self.assertRaises(ValueError):
                 release.validate_changelog("0.4.3", text)
+
+
+class ReleaseMainTest(unittest.TestCase):
+    TAG = "v0.4.3"
+    SHA = "a" * 40
+    ENV = {"GITHUB_REF_TYPE": "tag", "GITHUB_REF_NAME": TAG, "GITHUB_SHA": SHA}
+
+    def run_main(self, env=None, tagged_sha=SHA, publishable=None):
+        """Run main() against faked git and mill, leaving the (git diff, rev-parse, mill) mocks in self.mocks."""
+        publishable = release.MODULES if publishable is None else publishable
+
+        def fake_mill(command, _target):
+            if command == "resolve":
+                return "\n".join(f"{module}.publishArtifacts" for module in publishable)
+            return json.dumps(self.TAG[1:])
+
+        def fake_rev_parse(args, **_):
+            return f"{self.SHA if args[-1] == 'HEAD' else tagged_sha}\n"
+
+        with tempfile.TemporaryDirectory() as tmp, ExitStack() as stack:
+            root = Path(tmp)
+            (root / "CHANGELOG.md").write_text(f"## [{self.TAG[1:]}] — 2026-10-15\n")
+            stack.enter_context(patch.dict(os.environ, self.ENV if env is None else env, clear=True))
+            stack.enter_context(patch.object(release, "ROOT", root))
+            run = stack.enter_context(patch.object(release.subprocess, "run"))
+            rev_parse = stack.enter_context(
+                patch.object(release.subprocess, "check_output", side_effect=fake_rev_parse))
+            mill = stack.enter_context(patch.object(release, "mill", side_effect=fake_mill))
+            try:
+                release.main()
+            finally:
+                self.root, self.mocks = root, (run, rev_parse, mill)
+
+    def test_branch_dispatch_is_rejected_before_any_git_or_mill_call(self):
+        with self.assertRaisesRegex(ValueError, "select a release tag"):
+            self.run_main(env={**self.ENV, "GITHUB_REF_TYPE": "branch"})
+        for mock in self.mocks:
+            mock.assert_not_called()
+
+    def test_checkout_must_be_the_tag_commit(self):
+        with self.assertRaisesRegex(ValueError, "exact event tag commit"):
+            self.run_main(tagged_sha="b" * 40)
+        self.mocks[2].assert_not_called()
+
+    def test_an_extra_publishable_module_is_rejected(self):
+        with self.assertRaisesRegex(ValueError, "unexpected publishable modules"):
+            self.run_main(publishable=(*release.MODULES, "examples"))
+
+    def test_happy_path_validates_every_module(self):
+        with patch("builtins.print") as printed:
+            self.run_main()
+        run, _, mill = self.mocks
+        run.assert_called_once_with(["git", "diff", "--exit-code", "HEAD"], cwd=self.root, check=True)
+        self.assertEqual(1 + len(release.MODULES), mill.call_count)
+        printed.assert_called_once()
+        self.assertTrue(printed.call_args.args[0].startswith(f"Validated {self.TAG} at {self.SHA}"))
 
 
 class PublishedFilesTest(unittest.TestCase):

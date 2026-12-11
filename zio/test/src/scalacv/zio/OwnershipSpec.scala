@@ -75,6 +75,13 @@ object OwnershipSpec extends ZIOSpecDefault:
         }
       yield assertTrue(rows == 8, releases.count.get == 1, releases.allFreed, releases.allBlocking)
     },
+    test("scopedZIO in an open scope lends the value and releases it once when the scope closes") {
+      val releases = new Releases
+      for
+        _ <- loadNatives
+        rows <- ZIO.scoped(Managed(Mat(8, 8, CvType.CV_8UC1))(using releases).scopedZIO.map(_.rows()))
+      yield assertTrue(rows == 8, releases.count.get == 1, releases.allFreed)
+    },
     test("body failure and cleanup defect both survive, cleanup runs once") {
       val count = new AtomicInteger()
       val cleanup = RuntimeException("cleanup")
@@ -114,16 +121,20 @@ object OwnershipSpec extends ZIOSpecDefault:
         for
           _ <- loadNatives
           cap <- capture(failAt = None)
+          freedPerElement <- Ref.make(Vector.empty[Boolean])
           rows <- processFrames(cap)(m => ZIO.yieldNow *> ZIO.attemptBlocking(m.rows()))(using releases)
-            .tap(_ => ZIO.succeed(Predef.assert(releases.allFreed)))
+            .tap(_ => freedPerElement.update(_ :+ releases.allFreed))
             .buffer(2)
             .runCollect
           cap2 <- capture(failAt = None)
           _ <- processFrames(cap2)(m => ZIO.attemptBlocking(m.rows()))(using releases)
             .filter(_ => false)
             .runDrain
+          observed <- freedPerElement.get
         yield assertTrue(
           rows.toList == List(8, 8, 8, 8),
+          observed.size == 4,
+          observed.forall(identity),
           releases.count.get == 8,
           releases.allFreed,
           releases.allBlocking,

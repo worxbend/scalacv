@@ -22,20 +22,21 @@ class VideoTest extends SuiteTempDirectories:
 
   override def beforeAll(): Unit = OpenCv.load()
 
-  private val Width = 96
-  private val Height = 64
+  private val Width = CoreScenes.IdentifiableWidth
+  private val Height = CoreScenes.IdentifiableHeight
   private val FrameCount = 10
   private val Fps = 10.0
 
-  /** Frame `i`: a uniform grey that steps by 18 per frame, plus an 8x8 white square whose x position tracks
-    * `i`. Two independent ways to identify a frame, so an assertion cannot pass on a coincidence. The step
-    * keeps the last frame's grey (182) well below the white marker, so the marker check stays meaningful.
-    */
+  /** The per-frame grey step: it keeps the last frame's grey (182) well below the white marker. */
   private val GreyStep = 18
 
   /** How far the marker must stand above its own frame's background, with room for MJPG ringing. */
   private val MarkerContrast = 40.0
 
+  /** Frame `i`: a uniform grey that steps by [[GreyStep]] per frame, plus an 8x8 white square whose x
+    * position tracks `i`. Two independent ways to identify a frame, so an assertion cannot pass on a
+    * coincidence.
+    */
   private def frameFixture(i: Int): Mat =
     CoreScenes.identifiableFrame(i, GreyStep)
 

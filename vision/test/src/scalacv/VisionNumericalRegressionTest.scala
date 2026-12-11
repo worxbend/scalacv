@@ -4,6 +4,7 @@ import scala.util.Using
 
 import org.opencv.core.{Core, CvType, Mat, Scalar as CvScalar}
 
+import scalacv.TestEither.orFail
 import scalacv.vision.*
 
 class VisionNumericalRegressionTest extends munit.FunSuite:
@@ -171,7 +172,7 @@ class VisionNumericalRegressionTest extends munit.FunSuite:
       Managed.use(pixels.submat(0, 40, 145, 155))(_.setTo(CvScalar(10))): Unit
       Using.resource(DisparityMeasurement.fromPixels(pixels)): d =>
         assert(Navigator.steerMeasured(d, 8, 20).steering != Steering.Straight)
-        assertEqualsDouble(d.at(150, 10).get, 10, 1e-9)
+        assertEqualsDouble(d.at(150, 10).orFail("a measured disparity at (150, 10)"), 10, 1e-9)
       val _ = pixels.setTo(CvScalar(-1))
       Using.resource(DisparityMeasurement.fromPixels(pixels)): d =>
         assertEquals(Navigator.steerMeasured(d, 8, 20).steering, Steering.Stop)

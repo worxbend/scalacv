@@ -1,6 +1,6 @@
 package scalacv.vision
 
-import java.nio.file.{Files, Path}
+import java.nio.file.Path
 
 import org.opencv.core.{CvException, CvType, Mat}
 
@@ -20,8 +20,7 @@ class ModelLoaderTest extends munit.FunSuite:
 
   /** Runs `body` against a small temp model file, deleting the file when `body` ends. */
   private def withTempModel[A](body: Path => A): A =
-    val f = Files.createTempFile("scalacv-model-loader", ".onnx")
-    Cleanup.releasingAfter(Files.deleteIfExists(f): Unit)(body(Files.write(f, Array[Byte](1, 2, 3))))
+    TempDirs.withTempFile("scalacv-model-loader", ".onnx", Array[Byte](1, 2, 3))(body)
 
   test("a missing path is a Left naming the path, before any native call runs"):
     val path = "/no/such/scalacv-model.onnx"

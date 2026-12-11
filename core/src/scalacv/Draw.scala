@@ -62,6 +62,9 @@ object Draw:
   /** Measures `text` without drawing it, so a caller can place or box it.
     *
     * The arguments are the same ones [[drawText]] takes, and must match for the answer to be meaningful.
+    *
+    * @throws IllegalArgumentException
+    *   if `scale` is NaN or infinite.
     */
   def textSize(
       text: String,
@@ -69,6 +72,7 @@ object Draw:
       scale: Double = 1.0,
       thickness: Thickness.Stroke = Thickness.Default
   ): TextMetrics =
+    Preconditions.requireFiniteScale("textSize", scale)
     val baseline = Array(0)
     val s = Cv.orThrow("getTextSize")(
       Imgproc.getTextSize(text, font.cvValue, scale, thickness.cvValue, baseline)
@@ -99,7 +103,7 @@ extension (mat: Mat)
     * makes drawing a detection that runs off the edge of a frame safe.
     *
     * @throws IllegalArgumentException
-    *   if the receiver Mat is empty.
+    *   if the receiver Mat is empty, or `from` or `to` is not finite or exceeds `Int` range.
     */
   def drawLine(
       from: Point,
@@ -109,6 +113,8 @@ extension (mat: Mat)
       lineType: LineType = LineType.Connected8
   ): Unit =
     Preconditions.requireNonEmpty("drawLine", mat)
+    Preconditions.requireRasterPoint("drawLine", "from", from)
+    Preconditions.requireRasterPoint("drawLine", "to", to)
     Cv.orThrow("line")(
       Imgproc.line(mat, from.toCv, to.toCv, color.toCv, thickness.cvValue, lineType.cvValue)
     )
@@ -120,7 +126,7 @@ extension (mat: Mat)
     *   the line is. OpenCV's own default is `0.1`.
     *
     * @throws IllegalArgumentException
-    *   if the receiver Mat is empty.
+    *   if the receiver Mat is empty, or `from` or `to` is not finite or exceeds `Int` range.
     */
   def drawArrow(
       from: Point,
@@ -131,6 +137,8 @@ extension (mat: Mat)
       tipLength: Double = 0.1
   ): Unit =
     Preconditions.requireNonEmpty("drawArrow", mat)
+    Preconditions.requireRasterPoint("drawArrow", "from", from)
+    Preconditions.requireRasterPoint("drawArrow", "to", to)
     Cv.orThrow("arrowedLine")(
       // The 8-argument overload is the only one that reaches tipLength; `0` is the shift,
       // which this API does not expose.
@@ -167,7 +175,7 @@ extension (mat: Mat)
   /** Draws a circle of `radius` pixels about `center`. **Mutates the receiver.**
     *
     * @throws IllegalArgumentException
-    *   if the receiver Mat is empty or `radius` is negative.
+    *   if the receiver Mat is empty, `radius` is negative, or `center` is not finite or exceeds `Int` range.
     */
   def drawCircle(
       center: Point,
@@ -178,6 +186,7 @@ extension (mat: Mat)
   ): Unit =
     Preconditions.requireNonEmpty("drawCircle", mat)
     require(radius >= 0, s"a circle cannot have a negative radius, got $radius")
+    Preconditions.requireRasterPoint("drawCircle", "center", center)
     Cv.orThrow("circle")(
       Imgproc.circle(mat, center.toCv, radius, color.toCv, thickness.cvValue, lineType.cvValue)
     )
@@ -191,7 +200,7 @@ extension (mat: Mat)
     * drawn as `?`.
     *
     * @throws IllegalArgumentException
-    *   if the receiver Mat is empty.
+    *   if the receiver Mat is empty, `at` is not finite or exceeds `Int` range, or `scale` is not finite.
     */
   def drawText(
       text: String,
@@ -203,6 +212,8 @@ extension (mat: Mat)
       lineType: LineType = LineType.Connected8
   ): Unit =
     Preconditions.requireNonEmpty("drawText", mat)
+    Preconditions.requireRasterPoint("drawText", "at", at)
+    Preconditions.requireFiniteScale("drawText", scale)
     Cv.orThrow("putText")(
       Imgproc.putText(
         mat,
@@ -226,7 +237,7 @@ extension (mat: Mat)
     * and filtering everything out is a legitimate outcome, not a programming error.
     *
     * @throws IllegalArgumentException
-    *   if the receiver Mat is empty.
+    *   if the receiver Mat is empty, or any point is not finite or exceeds `Int` range.
     */
   def drawPolyline(
       points: Seq[Point],
@@ -236,6 +247,7 @@ extension (mat: Mat)
       lineType: LineType = LineType.Connected8
   ): Unit =
     Preconditions.requireNonEmpty("drawPolyline", mat)
+    Preconditions.requireRasterPoints("drawPolyline", points)
     if points.nonEmpty then
       DrawOps.withPolygons(Seq(points)): polys =>
         Cv.orThrow("polylines")(
@@ -247,7 +259,7 @@ extension (mat: Mat)
     * The outline is implicitly closed. Self-intersecting outlines are filled by OpenCV's even-odd rule.
     *
     * @throws IllegalArgumentException
-    *   if the receiver Mat is empty.
+    *   if the receiver Mat is empty, or any point is not finite or exceeds `Int` range.
     */
   def fillPolygon(
       points: Seq[Point],
@@ -255,6 +267,7 @@ extension (mat: Mat)
       lineType: LineType = LineType.Connected8
   ): Unit =
     Preconditions.requireNonEmpty("fillPolygon", mat)
+    Preconditions.requireRasterPoints("fillPolygon", points)
     if points.nonEmpty then
       DrawOps.withPolygons(Seq(points)): polys =>
         Cv.orThrow("fillPoly")(Imgproc.fillPoly(mat, polys, color.toCv, lineType.cvValue))

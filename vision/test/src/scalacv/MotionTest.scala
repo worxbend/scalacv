@@ -71,8 +71,9 @@ class MotionTest extends munit.FunSuite:
   test("detect on non-image bytes is a Left, not a throw"):
     val d = MotionDetector.frameDifference()
     try
-      val garbage = d.detect(Array[Byte](1, 2, 3)).leftOrFail
-      assert(garbage.isInstanceOf[CvError.DecodeFailed], s"expected DecodeFailed, got $garbage")
+      d.detect(Array[Byte](1, 2, 3)).leftOrFail match
+        case _: CvError.DecodeFailed => ()
+        case other => fail(s"expected DecodeFailed, got $other", other)
     finally d.close()
 
   test("reset drops the baseline so the next frame is fresh"):

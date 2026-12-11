@@ -1,6 +1,6 @@
 package scalacv
 
-import java.nio.file.{Files, Path}
+import java.nio.file.Path
 
 import scala.util.Using
 
@@ -30,12 +30,6 @@ class DnnTest extends munit.FunSuite:
     */
   private def bgrFixture(): Mat = Mat(Height, Width, CvType.CV_8UC3, CvScalar(10, 20, 30))
 
-  /** Runs `body` against a temp file holding `bytes`, deleting the file when `body` ends. */
-  private def withTempFile[A](name: String, bytes: Array[Byte])(body: Path => A): A =
-    val f = Files.createTempFile("scalacv-dnn-", name)
-    try body(Files.write(f, bytes))
-    finally Files.deleteIfExists(f): Unit
-
   /** Every float of a blob, in NCHW order. */
   private def floats(blob: Mat): Array[Float] =
     val buf = new Array[Float](blob.total.toInt)
@@ -60,16 +54,15 @@ class DnnTest extends munit.FunSuite:
       case Right(net) => net.release(); fail("a missing model must not load")
 
   test("fromOnnx on a directory is a Left"):
-    val dir = Files.createTempDirectory("scalacv-dnn-dir")
-    try
-      val notAModel = Dnn.fromOnnx(dir.toString).leftOrFail
-      assert(notAModel.isInstanceOf[CvError.LoadFailed], s"a directory is not a model, got $notAModel")
-    finally Files.deleteIfExists(dir): Unit
+    TempDirs.withTempDirectory("scalacv-dnn-dir"): dir =>
+      Dnn.fromOnnx(dir.toString).leftOrFail match
+        case _: CvError.LoadFailed => ()
+        case other => fail(s"a directory is not a model, got $other", other)
 
   test("fromOnnx on a file of random bytes is a Left rather than a crash"):
     val junk = new Array[Byte](4096)
     scala.util.Random(42).nextBytes(junk)
-    withTempFile("junk.onnx", junk): f =>
+    TempDirs.withTempFile("scalacv-dnn-", "junk.onnx", junk): f =>
       Dnn.fromOnnx(f.toString) match
         case Left(_) => // OpenCV throws from the ONNX importer; the point is that we are still alive.
         case Right(net) => net.release(); fail("4096 random bytes are not an ONNX model")
@@ -77,12 +70,13 @@ class DnnTest extends munit.FunSuite:
       Managed.use(bgrFixture())(m => assertEquals(m.rows, Height))
 
   test("fromOnnx on an empty file is a Left"):
-    withTempFile("empty.onnx", Array.emptyByteArray): f =>
-      val empty = Dnn.fromOnnx(f.toString).leftOrFail
-      assert(empty.isInstanceOf[CvError.NativeCall], s"a zero-byte file is not an ONNX model, got $empty")
+    TempDirs.withTempFile("scalacv-dnn-", "empty.onnx", Array.emptyByteArray): f =>
+      Dnn.fromOnnx(f.toString).leftOrFail match
+        case _: CvError.NativeCall => ()
+        case other => fail(s"a zero-byte file is not an ONNX model, got $other", other)
 
   test("fromOnnx loads a real ONNX graph and reports its declared output"):
-    withTempFile("relu.onnx", TinyOnnx.relu(Seq(1, 3, Height, Width))): f =>
+    TempDirs.withTempFile("scalacv-dnn-", "relu.onnx", TinyOnnx.relu(Seq(1, 3, Height, Width))): f =>
       val net = Dnn.fromOnnx(f.toString).orFail
       net.use: n =>
         assert(!n.empty(), "a loaded net must have layers")
@@ -92,7 +86,7 @@ class DnnTest extends munit.FunSuite:
   test("fromOnnx from a Path loads the same graph and reports a missing file as the String form does"):
     val missing = "/nonexistent/scalacv/definitely-not-here.onnx"
     assertEquals(Dnn.fromOnnx(Path.of(missing)).leftOrFail, Dnn.fromOnnx(missing).leftOrFail)
-    withTempFile("relu.onnx", TinyOnnx.relu(Seq(1, 3, Height, Width))): f =>
+    TempDirs.withTempFile("scalacv-dnn-", "relu.onnx", TinyOnnx.relu(Seq(1, 3, Height, Width))): f =>
       val net = Dnn.fromOnnx(f).orFail
       net.use(n => assertEquals(n.getUnconnectedOutLayersNames.toArray.toSeq, Seq("out")))
 
@@ -172,7 +166,7 @@ class DnnTest extends munit.FunSuite:
   // ------------------------------------------------------------------ forward
 
   test("forward runs the graph — a Relu clamps the negatives its input carries"):
-    withTempFile("relu.onnx", TinyOnnx.relu(Seq(1, 3, Height, Width))): f =>
+    TempDirs.withTempFile("scalacv-dnn-", "relu.onnx", TinyOnnx.relu(Seq(1, 3, Height, Width))): f =>
       Using
         .Manager: use =>
           val net = use(Dnn.fromOnnx(f.toString).orFail)
@@ -191,7 +185,7 @@ class DnnTest extends munit.FunSuite:
         .get
 
   test("each forward owns its output — a later run does not rewrite an earlier result"):
-    withTempFile("relu.onnx", TinyOnnx.relu(Seq(1, 3, Height, Width))): f =>
+    TempDirs.withTempFile("scalacv-dnn-", "relu.onnx", TinyOnnx.relu(Seq(1, 3, Height, Width))): f =>
       Using
         .Manager: use =>
           val net = use(Dnn.fromOnnx(f.toString).orFail)
@@ -214,7 +208,7 @@ class DnnTest extends munit.FunSuite:
         .get
 
   test("forward by output name gives the same result as forwarding to the end"):
-    withTempFile("relu.onnx", TinyOnnx.relu(Seq(1, 3, Height, Width))): f =>
+    TempDirs.withTempFile("scalacv-dnn-", "relu.onnx", TinyOnnx.relu(Seq(1, 3, Height, Width))): f =>
       Using
         .Manager: use =>
           val net = use(Dnn.fromOnnx(f.toString).orFail)
@@ -229,7 +223,7 @@ class DnnTest extends munit.FunSuite:
         .get
 
   test("forward with an output name that does not exist is a named CvError, not a crash"):
-    withTempFile("relu.onnx", TinyOnnx.relu(Seq(1, 3, Height, Width))): f =>
+    TempDirs.withTempFile("scalacv-dnn-", "relu.onnx", TinyOnnx.relu(Seq(1, 3, Height, Width))): f =>
       Using
         .Manager: use =>
           val net = use(Dnn.fromOnnx(f.toString).orFail)
@@ -245,7 +239,7 @@ class DnnTest extends munit.FunSuite:
       Using.resource(Dnn.blobFromImage(src)): blob =>
         Using.resource(Managed(org.opencv.dnn.Net())): empty =>
           intercept[IllegalArgumentException](Dnn.forward(empty.get, blob.get).release())
-    withTempFile("relu.onnx", TinyOnnx.relu(Seq(1, 3, Height, Width))): f =>
+    TempDirs.withTempFile("scalacv-dnn-", "relu.onnx", TinyOnnx.relu(Seq(1, 3, Height, Width))): f =>
       Using
         .Manager: use =>
           val net = use(Dnn.fromOnnx(f.toString).orFail)
@@ -254,7 +248,7 @@ class DnnTest extends munit.FunSuite:
         .get
 
   test("a released Net throws on use instead of segfaulting"):
-    withTempFile("relu.onnx", TinyOnnx.relu(Seq(1, 3, Height, Width))): f =>
+    TempDirs.withTempFile("scalacv-dnn-", "relu.onnx", TinyOnnx.relu(Seq(1, 3, Height, Width))): f =>
       val net = Dnn.fromOnnx(f.toString).orFail
       net.release()
       net.release() // idempotent: a second delete of the same pointer is undefined behaviour

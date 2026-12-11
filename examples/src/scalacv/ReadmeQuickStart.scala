@@ -16,10 +16,9 @@ import scalacv.vision.*
     case Right(()) => println("wrote edges.png")
     case Left(error) => println(s"failed: ${error.getMessage}")
 
-  ReadmeSnippets
-    .lowLevelEdges(path)
-    .map(bytes => println(s"encoded ${bytes.length} bytes of edges"))
-    .getOrThrow
+  ReadmeSnippets.lowLevelEdges(path) match
+    case Right(bytes) => println(s"encoded ${bytes.length} bytes of edges")
+    case Left(error) => println(s"failed: ${error.getMessage}")
 
 /** Every snippet in README.md's quick start, in README order. Keep the two in sync: each body is the README
   * snippet, except that the file name is the `path` parameter and the result type is written out.

@@ -31,9 +31,9 @@ class VisionContractsTest extends munit.ScalaCheckSuite:
         val vec = Gen.listOfN(n, Gen.choose(-10f, 10f)).map(l => FaceEmbedding(l.toVector))
         Gen.zip(vec, vec, vec)
 
-  /** Builds a Hand21 pose. `fingers` = (thumb, index, middle, ring, pinky) extended flags; every tip carries
-    * `tipScore`. An extended finger's tip sits far from the wrist (up the frame); a curled one's tip sits
-    * close.
+  /** Builds a Hand21 pose. `fingers` = (thumb, index, middle, ring, pinky) extended flags; every keypoint
+    * carries `tipScore`. An extended finger's tip sits far from the wrist (up the frame); a curled one's tip
+    * sits close.
     */
   private def hand(fingers: (Boolean, Boolean, Boolean, Boolean, Boolean), tipScore: Float = 0.9f): Pose =
     val (t, i, m, r, p) = fingers

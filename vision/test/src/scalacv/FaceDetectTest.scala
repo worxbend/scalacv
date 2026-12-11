@@ -146,15 +146,13 @@ class FaceDetectTest extends munit.FunSuite:
     FaceDetect.create(Path.of(modelPath), Size(320, 320)).orFail.use(detector => assert(detector != null))
 
   test("create on a file that is not an ONNX network is a Left"):
-    val junk = Files.createTempFile("scalacv-not-a-model-", ".onnx")
-    try
-      Files.write(junk, "this is not a protobuf".getBytes("UTF-8")): Unit
+    val notANetwork = "this is not a protobuf".getBytes("UTF-8")
+    TempDirs.withTempFile("scalacv-not-a-model-", ".onnx", notANetwork): junk =>
       FaceDetect.create(junk.toString, Size(320, 320)) match
         case Left(_) => ()
         case Right(d) =>
           d.release()
           fail("create accepted a file that is not a network")
-    finally Files.deleteIfExists(junk): Unit
 
   test("create rejects a degenerate input size and out-of-range thresholds"):
     intercept[IllegalArgumentException](FaceDetect.create("ignored.onnx", Size(0, 320)))

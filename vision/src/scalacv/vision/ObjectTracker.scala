@@ -141,7 +141,7 @@ final class ObjectTracker private (
 
   private def retireStaleTracks(): Unit =
     val dead = tracks.filter(_.timeSinceUpdate > maxAge)
-    tracks --= dead
+    tracks.filterInPlace(_.timeSinceUpdate <= maxAge)
     Cleanup.releaseAll(dead)(_.kalman.close())
 
   private def confirmedTracks: Seq[ObjectTrack] =
@@ -177,7 +177,8 @@ final class ObjectTracker private (
     gate.locked:
       closed = true
     val detached =
-      gate.drain:
+      // Outlasts an interrupt: giving up here would strand every filter.
+      gate.drainUninterruptibly:
         val retiring = tracks.toList
         tracks.clear()
         retiring

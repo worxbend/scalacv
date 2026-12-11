@@ -106,10 +106,11 @@ def readImage(path: String, flags: ImreadFlags = ImreadFlags.Color): IO[CvError,
   ZIO.blocking(fromCv(Image.read(path, flags)))
 
 /** The `String` `readImage` for a `java.nio.file.Path`, decoding as colour. */
-def readImage(path: Path): IO[CvError, Image] = readImage(path.toString)
+def readImage(path: Path): IO[CvError, Image] = readImage(path, ImreadFlags.Color)
 
 /** The `String` `readImage` for a `java.nio.file.Path`. */
-def readImage(path: Path, flags: ImreadFlags): IO[CvError, Image] = readImage(path.toString, flags)
+def readImage(path: Path, flags: ImreadFlags): IO[CvError, Image] =
+  ZIO.blocking(fromCv(Image.read(path, flags)))
 
 /** Acquires an [[Image]] into the current `Scope`: read on acquire, closed when the scope ends — on success,
   * failure, and interruption, which the synchronous `Image.reading` cannot promise once an interrupt is in
@@ -124,22 +125,27 @@ def readImage(path: Path, flags: ImreadFlags): IO[CvError, Image] = readImage(pa
   * }}}
   */
 def imageScoped(path: String, flags: ImreadFlags = ImreadFlags.Color): ZIO[Scope, CvError, Image] =
+  scopedImage(readImage(path, flags))
+
+/** The `String` `imageScoped` for a `java.nio.file.Path`, decoding as colour. */
+def imageScoped(path: Path): ZIO[Scope, CvError, Image] = imageScoped(path, ImreadFlags.Color)
+
+/** The `String` `imageScoped` for a `java.nio.file.Path`. */
+def imageScoped(path: Path, flags: ImreadFlags): ZIO[Scope, CvError, Image] =
+  scopedImage(readImage(path, flags))
+
+/** Registers the image `read` produces with the current `Scope`, closing it and its descendants at scope end.
+  */
+private def scopedImage(read: IO[CvError, Image]): ZIO[Scope, CvError, Image] =
   ZIO
     .acquireRelease(
-      readImage(path, flags).map { image =>
+      read.map { image =>
         // Populate before registering: an already closed ZIO scope runs its finalizer immediately.
         val scope = new Image.Scope
         (scope, scope.own(image))
       }
     ) { case (scope, _) => nativeFinalizer(scope.close()) }
     .map(_._2)
-
-/** The `String` `imageScoped` for a `java.nio.file.Path`, decoding as colour. */
-def imageScoped(path: Path): ZIO[Scope, CvError, Image] = imageScoped(path.toString)
-
-/** The `String` `imageScoped` for a `java.nio.file.Path`. */
-def imageScoped(path: Path, flags: ImreadFlags): ZIO[Scope, CvError, Image] =
-  imageScoped(path.toString, flags)
 
 extension (self: Mat)
   /** Ties an existing Mat to the current scope. Use when a Mat is produced by an operation that already

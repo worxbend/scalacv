@@ -20,14 +20,12 @@ object ChildJvm:
     * parent chain, since a test runner may load the suite through its own loader. Duplicates are dropped.
     */
   def classpathEntries(loader: ClassLoader): List[String] =
-    def urls(current: ClassLoader): List[String] =
-      if current == null then Nil
-      else
-        val own = current match
-          case u: URLClassLoader => u.getURLs.toList.map(u => Path.of(u.toURI).toString)
-          case _ => Nil
-        own ::: urls(current.getParent)
-    (System.getProperty("java.class.path").split(File.pathSeparator).toList ::: urls(loader)).distinct
+    val loaderChain = Iterator.unfold(Option(loader))(_.map(current => (current, Option(current.getParent))))
+    val loaderUrls = loaderChain.flatMap {
+      case u: URLClassLoader => u.getURLs.iterator.map(url => Path.of(url.toURI).toString)
+      case _ => Iterator.empty
+    }.toList
+    (System.getProperty("java.class.path").split(File.pathSeparator).toList ::: loaderUrls).distinct
 
   /** What a finished probe JVM left behind: its exit code and its combined stdout and stderr. */
   final case class ProbeRun(exitCode: Int, log: String)
@@ -44,8 +42,7 @@ object ChildJvm:
       classpath: Seq[String],
       timeout: FiniteDuration = 20.seconds
   ): ProbeRun =
-    val logFile = Files.createTempFile("scalacv-probe-", ".log")
-    try
+    TempDirs.withTempFile("scalacv-probe-", ".log"): logFile =>
       val command =
         (javaExecutable +: jvmArgs) ++ Seq("-cp", classpath.mkString(File.pathSeparator), mainClass)
       val process =
@@ -58,6 +55,5 @@ object ChildJvm:
         if process.isAlive then
           process.destroyForcibly()
           process.waitFor(ProbeKillWaitSeconds, TimeUnit.SECONDS): Unit
-    finally Files.deleteIfExists(logFile): Unit
 
   private val ProbeKillWaitSeconds = 10L

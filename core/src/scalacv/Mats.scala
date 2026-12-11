@@ -132,12 +132,27 @@ object Mats:
     * [[Preconditions.requireKernel]] gives a bad kernel.
     */
   private[scalacv] def grayscale(mat: Mat): Managed[Mat] =
+    requireGrayscalable(mat)
+    if mat.channels >= 3 then mat.cvtColor(ColorConversion.BgrToGray) else cloneOwned("grayscale", mat)
+
+  /** Lends `f` a greyscale view of `mat` for the duration of the call, without the clone [[grayscale]] pays
+    * on an already-grey input: a 1-channel `mat` is passed as it is, anything else is converted into a
+    * temporary Mat freed when `f` returns. `mat` stays borrowed.
+    *
+    * Because `f` may be handed the caller's own Mat, it **must not retain or write its argument** — read-only
+    * consumers (corner detection, optical flow, ORB, stereo matching) only. Same channel precondition as
+    * [[grayscale]].
+    */
+  private[scalacv] def withGrayscale[A](mat: Mat)(f: Mat => A): A =
+    requireGrayscalable(mat)
+    if mat.channels == 1 then f(mat) else mat.cvtColor(ColorConversion.BgrToGray).use(f)
+
+  private def requireGrayscalable(mat: Mat): Unit =
     require(
       mat.channels == 1 || mat.channels >= 3,
       s"grayscale needs a 1-channel or 3+-channel image, got ${mat.channels} channels — a 2-channel " +
         "Mat has no greyscale conversion"
     )
-    if mat.channels >= 3 then mat.cvtColor(ColorConversion.BgrToGray) else cloneOwned("grayscale", mat)
 
   /** Reads the top-left `r`×`c` block of a `CV_64F` Mat into plain Scala rows — for lifting a small solver
     * result (a rotation, a camera matrix) out of native memory into immutable data. The Mat is borrowed.
@@ -165,13 +180,10 @@ object Mats:
   /** The inverse of [[readColumn]]: `values` as a caller-owned `n`×1 `CV_64F` Mat, for handing a small vector
     * — a Rodrigues rotation, a translation — back to a native solver.
     *
-    * The write is guarded because it is the one step that can fail after the allocation: between a bare
-    * `Mat(...)` and the caller taking ownership there is nobody to free it, so a throwing `put` would strand
-    * a native buffer no one ever saw. A throwing release is attached the same way as [[produce]].
+    * The write goes through [[fillNative]] because it is the one step that can fail after the allocation:
+    * between a bare `Mat(...)` and the caller taking ownership nobody frees it, so a throwing `put` would
+    * strand a native buffer no one ever saw. A throwing release is attached the same way as [[produce]].
     */
   private[scalacv] def column(values: Seq[Double]): Mat =
     require(values.nonEmpty, "a column Mat needs at least one value")
-    val m = Cv.orThrow("Mats.column")(Mat(values.size, 1, CvType.CV_64F))
-    Cleanup.releasingOnFailure(m.release()):
-      m.put(0, 0, values*): Unit
-      m
+    fillNative(Cv.orThrow("Mats.column")(Mat(values.size, 1, CvType.CV_64F)))(_.put(0, 0, values*): Unit)

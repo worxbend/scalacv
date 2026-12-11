@@ -192,8 +192,8 @@ object Models:
             result.map(_ => ModelCache.entry(cacheRoot, key, spec.fileName))
         catch
           case interrupted: InterruptedException => Interrupts.rethrow(interrupted)
-          case interrupted: FileLockInterruptionException => cancelled(interrupted)
-          case interrupted: ClosedByInterruptException => cancelled(interrupted)
+          case interrupted: (FileLockInterruptionException | ClosedByInterruptException) =>
+            cancelled(interrupted)
           case e: Exception =>
             Left(
               CvError.LoadFailed(cacheRoot.toString, s"could not access model cache: ${Causes.describe(e)}")

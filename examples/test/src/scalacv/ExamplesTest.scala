@@ -2,10 +2,10 @@ package scalacv
 
 import java.nio.file.Files
 
-import org.bytedeco.javacpp.Loader
 import org.opencv.core.{Core, CvType, Mat, Scalar as CvScalar}
 
 import scalacv.TestEither.{leftOrFail, orFail}
+import scalacv.TestPlatform.{PngSignature, cascadesShipped}
 
 /** The examples must produce asserted output, not merely compile.
   *
@@ -17,14 +17,11 @@ class ExamplesTest extends munit.FunSuite:
 
   override def beforeAll(): Unit = OpenCv.load()
 
-  /** The windows classifier jar ships an empty `share/`, so no cascade can be resolved there. */
-  private val cascadesShipped: Boolean = !Loader.getPlatform.startsWith("windows")
-
   test("CannyEdges writes a non-trivial PNG whose edges are real"):
     val png = Fixtures.shapes().use(m => CannyEdges.run(m).orFail)
     assert(png.length > 100, s"a PNG of ${png.length} bytes is implausibly small")
     // PNG magic, so we know it is actually an encoded image and not empty bytes.
-    assertEquals(png.take(4).toSeq, Seq(0x89.toByte, 'P'.toByte, 'N'.toByte, 'G'.toByte))
+    assertEquals(png.take(4).toSeq, PngSignature)
     // The edge image must contain white edge pixels — a blank result would also be a valid PNG.
     Images
       .decode(png)
@@ -36,6 +33,12 @@ class ExamplesTest extends munit.FunSuite:
           assert(nonZero > 50, s"expected real edges, found only $nonZero lit pixels")
         }
       }
+
+  test("CannyEdges.run returns the native cvtColor failure on an empty Mat instead of throwing"):
+    val error = Managed.use(Mat())(m => CannyEdges.run(m).leftOrFail)
+    error match
+      case CvError.NativeCall(operation, _) => assertEquals(operation, "cvtColor")
+      case other => fail(s"expected CvError.NativeCall, got $other", other)
 
   test("CannyEdges.writeTo produces a file on disk"):
     TempDirs.withTempFile("scalacv-canny-", ".png"): out =>
@@ -103,7 +106,7 @@ class ExamplesTest extends munit.FunSuite:
       val input = dir.resolve("shapes.png")
       Fixtures.shapes().use(m => Images.write(input.toString, m)).orFail
       val png = ReadmeSnippets.lowLevelEdges(input.toString).orFail
-      assertEquals(png.take(4).toSeq, Seq(0x89.toByte, 'P'.toByte, 'N'.toByte, 'G'.toByte))
+      assertEquals(png.take(4).toSeq, PngSignature)
 
   test("every README edge snippet answers a missing input with a DecodeFailed naming the path"):
     val missing = "/no/such/scalacv-readme.png"

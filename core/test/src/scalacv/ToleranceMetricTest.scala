@@ -1,5 +1,7 @@
 package scalacv
 
+import scala.util.Using
+
 import org.opencv.core.Core
 
 import scalacv.TestEither.orFail
@@ -33,16 +35,14 @@ class ToleranceMetricTest extends munit.FunSuite:
     img
 
   test("identical images: PSNR is very high and max-abs-diff is zero"):
-    val a = scene()
-    val b = a.copy
-    try
+    Using.Manager { use =>
+      val a = use(scene())
+      val b = use(a.copy)
       assertEquals(maxAbsDiff(a, b), 0.0)
       // OpenCV clamps MSE to a tiny epsilon rather than 0, so identical images report a large finite
       // PSNR (hundreds of dB) instead of +inf — either way, far above any real-image threshold.
       assert(psnr(a, b) > 100.0, s"identical images should have a very high PSNR, got ${psnr(a, b)}")
-    finally
-      a.close()
-      b.close()
+    }.get
 
   test("JPEG roundtrip is within a PSNR tolerance — lossy, so never bit-exact"):
     val src = scene()

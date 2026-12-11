@@ -449,7 +449,8 @@ final class Image private (private val handle: Managed[Mat]) extends AutoCloseab
     handle.use(Images.write(path, _))
 
   /** The `String` `write` for a `java.nio.file.Path`. */
-  def write(path: Path): Either[CvError, Unit] = write(path.toString)
+  def write(path: Path): Either[CvError, Unit] =
+    handle.use(Images.write(path, _))
 
   /** Encodes to an in-memory image file (`".png"`, `".jpg"`, …), then releases. */
   def bytes(format: String = ".png"): Either[CvError, Array[Byte]] =
@@ -472,7 +473,7 @@ final class Image private (private val handle: Managed[Mat]) extends AutoCloseab
   /** An independent deep copy, so the original can be used again (move semantics otherwise forbid it). Inside
     * a scoped callback both branches remain scope-owned; [[detach]] is the explicit escape hatch.
     */
-  def copy: Image = Image(handle.alongside(Managed(Cv.orThrow("Image.copy")(handle.get.clone()))))
+  def copy: Image = Image(handle.alongside(Mats.cloneOwned("Image.copy", handle.get)))
 
   override def toString: String =
     if handle.isReleased then "Image(<closed>)" else s"Image(${width}x$height, ${channels}ch)"
@@ -520,10 +521,10 @@ object Image:
     Images.read(path, flags).map(apply)
 
   /** The `String` `read` for a `java.nio.file.Path`, decoding as colour. */
-  def read(path: Path): Either[CvError, Image] = read(path.toString)
+  def read(path: Path): Either[CvError, Image] = read(path, ImreadFlags.Color)
 
   /** The `String` `read` for a `java.nio.file.Path`. */
-  def read(path: Path, flags: ImreadFlags): Either[CvError, Image] = read(path.toString, flags)
+  def read(path: Path, flags: ImreadFlags): Either[CvError, Image] = Images.read(path, flags).map(apply)
 
   /** Decodes an image from bytes already in memory — an HTTP body, a BLOB, a fixture. */
   def decode(bytes: Array[Byte], flags: ImreadFlags = ImreadFlags.Color): Either[CvError, Image] =
@@ -547,12 +548,7 @@ object Image:
   def blank(width: Int, height: Int, color: Scalar = Scalar.Black, channels: Int = 3): Image =
     require(width > 0 && height > 0, s"a blank Image needs a positive size, got ${width}x$height")
     require(channels == 1 || channels == 3 || channels == 4, s"channels must be 1, 3 or 4, got $channels")
-    // The require is the single channel check; the match is total over what it admits, so no dead fallback.
-    val cvType = channels match
-      case 1 => CvType.CV_8UC1
-      case 3 => CvType.CV_8UC3
-      case _ => CvType.CV_8UC4
-    apply(Managed(Cv.orThrow("Image.blank")(Mat(height, width, cvType, color.toCv))))
+    apply(Managed(Cv.orThrow("Image.blank")(Mat(height, width, CvType.CV_8UC(channels), color.toCv))))
 
   /** Reads `path` and runs `use` on the resulting `Image`, closing it afterwards — even if `use` already
     * consumed it (close is idempotent) and even on an exception. The scoped, forget-nothing entry point.
@@ -574,11 +570,15 @@ object Image:
     * use-after-move) still throw, as everywhere else.
     */
   def reading[A](path: String, flags: ImreadFlags = ImreadFlags.Color)(use: Image => A): Either[CvError, A] =
-    read(path, flags).flatMap(image => Cv.attempt("reading")(scoped(image)(use)))
+    read(path, flags).flatMap(usingRead(use))
 
   /** The `String` `reading` for a `java.nio.file.Path`, decoding as colour. */
-  def reading[A](path: Path)(use: Image => A): Either[CvError, A] = reading(path.toString)(use)
+  def reading[A](path: Path)(use: Image => A): Either[CvError, A] = reading(path, ImreadFlags.Color)(use)
 
   /** The `String` `reading` for a `java.nio.file.Path`. */
   def reading[A](path: Path, flags: ImreadFlags)(use: Image => A): Either[CvError, A] =
-    reading(path.toString, flags)(use)
+    read(path, flags).flatMap(usingRead(use))
+
+  /** The shared tail of every `reading`: run `use` scoped, with native failures as a `Left`. */
+  private def usingRead[A](use: Image => A)(image: Image): Either[CvError, A] =
+    Cv.attempt("reading")(scoped(image)(use))
