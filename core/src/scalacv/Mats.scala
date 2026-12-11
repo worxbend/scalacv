@@ -4,8 +4,7 @@ import org.opencv.core.{CvType, Mat}
 import org.opencv.imgproc.Imgproc
 
 /** Helpers that do not belong on a Mat: the single place a destination Mat is allocated, the shared greyscale
-  * reduction, small lifts between native memory and plain Scala data, and the named preconditions the ops
-  * enforce before crossing into native code.
+  * reduction, and small lifts between native memory and plain Scala data.
   *
   * ==The ownership contract==
   *
@@ -84,6 +83,15 @@ object Mats:
       Cv.orThrow(operation)(fill(dst))
       Managed(dst)
 
+  /** Empty-allocates, then copies: `empty` is released if `fill` throws, and handed back filled otherwise.
+    * The varargs `MatOf*` constructors call `create` before the copy, so a throw after that never reaches
+    * `Managed` and the native buffer leaks.
+    */
+  private[scalacv] def fillNative[M <: Mat](empty: M)(fill: M => Unit): M =
+    Cleanup.releasingOnFailure(empty.release()):
+      fill(empty)
+      empty
+
   /** A single-channel greyscale version of `mat`, owned by the caller.
     *
     * Almost every algorithm that is not about colour — corner detection, optical flow, stereo matching, ORB,
@@ -104,7 +112,7 @@ object Mats:
     *
     * A 2-channel Mat is neither already grey nor convertible — `BGR2GRAY` on it aborts in native code — so it
     * is rejected up front with [[IllegalArgumentException]], the same named-precondition treatment
-    * [[Mats.requireKernel]] gives a bad kernel.
+    * [[Preconditions.requireKernel]] gives a bad kernel.
     */
   private[scalacv] def grayscale(mat: Mat): Managed[Mat] =
     require(
@@ -150,28 +158,3 @@ object Mats:
     Cleanup.releasingOnFailure(m.release()):
       m.put(0, 0, values*): Unit
       m
-
-  /** Shared kernel validation. OpenCV's own check lives in native code and aborts with a `CvException`
-    * quoting a C++ expression; failing here names the parameter the caller actually passed.
-    */
-  private[scalacv] def requireKernel(op: String, kernel: Size, allowZero: Boolean): Unit =
-    val w = kernel.width.toInt
-    val h = kernel.height.toInt
-    val zero = allowZero && w == 0 && h == 0
-    val hint = if allowZero then " (or Size(0, 0) to derive it from sigma)" else ""
-    require(
-      zero || (w > 0 && h > 0 && w % 2 == 1 && h % 2 == 1),
-      s"$op needs an odd, positive kernel$hint, got $kernel"
-    )
-
-  /** The 8-bit 3-channel (`CV_8UC3`) input contract of the photo/stylisation and tone ops, as a named
-    * precondition. Without it a grey or float input reaches the native call and dies as
-    * [[CvError.NativeCall]] — an unchecked, data-looking failure for what is really a programmer error,
-    * exactly the split the ops' scaladoc promises to enforce with [[IllegalArgumentException]].
-    */
-  private[scalacv] def require8Bit3Channel(op: String, mat: Mat): Unit =
-    require(
-      mat.`type`() == CvType.CV_8UC3,
-      s"$op needs an 8-bit 3-channel image (CV_8UC3), got ${mat.channels()} channel(s), " +
-        s"depth ${mat.depth()}"
-    )

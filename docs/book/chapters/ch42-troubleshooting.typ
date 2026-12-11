@@ -58,11 +58,11 @@ OpenCV natives are not on the classpath (no opencv_java in java.library.path).
 scalacv depends on the classifier-less OpenCV Java API only, because a build tool cannot
 express a per-platform classifier in a published POM. Add the natives for your platform:
 
-  "org.bytedeco" % "opencv"   % "4.13.0-1.5.13" classifier "linux-x86_64"
-  "org.bytedeco" % "openblas" % "0.3.31-1.5.13" classifier "linux-x86_64"
+  "org.bytedeco" % "opencv"   % "4.14.0-1.5.14" classifier "linux-x86_64"
+  "org.bytedeco" % "openblas" % "0.3.34-1.5.14" classifier "linux-x86_64"
 
 Both lines are needed: libopencv_core links libopenblas. If you would rather not pick a
-platform, "org.bytedeco" % "opencv-platform" % "4.13.0-1.5.13" bundles every one, at a
+platform, "org.bytedeco" % "opencv-platform" % "4.14.0-1.5.14" bundles every one, at a
 cost of about 408 MB.
 ```
 ]

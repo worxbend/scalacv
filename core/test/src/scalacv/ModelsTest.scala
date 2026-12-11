@@ -6,6 +6,7 @@ import java.security.MessageDigest
 import scala.jdk.CollectionConverters.*
 import scala.util.Using
 
+import scalacv.TestEither.{leftOrFail, orFail}
 import scalacv.vision.*
 
 /** The Models downloader and its ModelSpec, tested offline through `file://` URLs. */
@@ -37,7 +38,7 @@ class ModelsTest extends munit.FunSuite:
     withModelSource() { (src, sha, into) =>
       val spec = ModelSpec("model.bin", Seq(src.toUri.toString), sha)
       val first = Models.fetch(spec, into)
-      assert(first.isRight, s"expected a downloaded path, got $first")
+      first.orFail
       assert(Files.isRegularFile(into.resolve("model.bin")))
       // Idempotent: the second call verifies the existing file and returns it.
       assertEquals(Models.fetch(spec, into), first)
@@ -60,7 +61,7 @@ class ModelsTest extends munit.FunSuite:
           )
       // The right size and the right hash still pass, so the check is not simply always-fail.
       val exact = ModelSpec("m.bin", Seq(src.toUri.toString), sha, sizeBytes = Some(size))
-      assert(Models.fetch(exact, into).isRight, "an exact size and hash must be accepted")
+      Models.fetch(exact, into).orFail
     }
 
   test("Models.fetch treats a cached file that no longer verifies as a miss and re-downloads"):
@@ -68,19 +69,27 @@ class ModelsTest extends munit.FunSuite:
     // handed back as if it were the model.
     withModelSource() { (src, sha, into) =>
       val spec = ModelSpec("model.bin", Seq(src.toUri.toString), sha)
-      assert(Models.fetch(spec, into).isRight)
+      Models.fetch(spec, into).orFail
       // Corrupt the cached copy: the next fetch must notice and replace it, not return it.
       Files.write(into.resolve("model.bin"), "not the model any more".getBytes)
-      assert(Models.fetch(spec, into).isRight, "a corrupted cache entry must be re-downloaded")
+      Models.fetch(spec, into).orFail
       assertEquals(Files.readAllBytes(into.resolve("model.bin")).toSeq, Files.readAllBytes(src).toSeq)
     }
 
   test("Models.fetch rejects a checksum mismatch and an unreachable source"):
     withModelSource("content") { (src, _, into) =>
       val wrongHash = ModelSpec("m.bin", Seq(src.toUri.toString), "00" * 32)
-      assert(Models.fetch(wrongHash, into).isLeft, "a checksum mismatch must fail")
+      val mismatch = Models.fetch(wrongHash, into).leftOrFail
+      assert(
+        mismatch.isInstanceOf[CvError.LoadFailed],
+        s"a checksum mismatch must fail as LoadFailed, got $mismatch"
+      )
       val missing = ModelSpec.unverified("n.bin", Seq("file:///no/such/model.bin"))
-      assert(Models.fetch(missing, into).isLeft, "an unreachable source must fail")
+      val unreachable = Models.fetch(missing, into).leftOrFail
+      assert(
+        unreachable.isInstanceOf[CvError.LoadFailed],
+        s"an unreachable source must fail as LoadFailed, got $unreachable"
+      )
     }
 
   test("Models.fetch rejects a malformed pinned SHA-256 before downloading anything"):
@@ -107,10 +116,7 @@ class ModelsTest extends munit.FunSuite:
       val dead = "file:///no/such/dir/first.bin"
       val dead2 = "file:///no/such/dir/second.bin"
       val spec = ModelSpec("m.bin", Seq(dead, src.toUri.toString), sha)
-      assert(
-        Models.fetch(spec, into).isRight,
-        "a dead first mirror must not prevent the second from being used"
-      )
+      Models.fetch(spec, into).orFail
       assertEquals(Files.readAllBytes(into.resolve("m.bin")).toSeq, Files.readAllBytes(src).toSeq)
 
       Models.fetch(ModelSpec.unverified("n.bin", Seq(dead, dead2)), into) match
@@ -145,7 +151,11 @@ class ModelsTest extends munit.FunSuite:
       finally Files.deleteIfExists(notADir)
 
       val rejected = ModelSpec("m.bin", Seq(src.toUri.toString), "00" * 32)
-      assert(Models.fetch(rejected, into).isLeft, "a checksum mismatch must fail")
+      val mismatch = Models.fetch(rejected, into).leftOrFail
+      assert(
+        mismatch.isInstanceOf[CvError.LoadFailed],
+        s"a checksum mismatch must fail as LoadFailed, got $mismatch"
+      )
       assert(!Files.exists(into.resolve("m.bin")), "a rejected download must not be moved into place")
       val leftovers = Using.resource(Files.list(into))(_.iterator.asScala.map(_.getFileName.toString).toList)
       assert(leftovers.forall(!_.endsWith(".part")), s"the temp file must be cleaned up, found: $leftovers")

@@ -1,5 +1,7 @@
 package scalacv
 
+import java.util.LinkedHashSet
+
 import scala.jdk.CollectionConverters.*
 import scala.util.Using
 
@@ -10,7 +12,7 @@ import scala.util.Using
   * access to any one handle, and scope closure against the work inside it.
   */
 private[scalacv] final class NativeScope extends AutoCloseable:
-  private val active = new java.util.LinkedHashSet[Managed[?]]()
+  private val active = new LinkedHashSet[Managed[?]]()
   private var closed = false
 
   def own[A](handle: Managed[A]): Managed[A] = this.synchronized:
@@ -28,8 +30,7 @@ private[scalacv] final class NativeScope extends AutoCloseable:
 
   /** Commit a transaction: its live handles become caller-owned without being released. */
   def detachAll(): Unit = this.synchronized:
-    val iterator = active.iterator()
-    while iterator.hasNext do iterator.next().region = None
+    active.forEach(handle => handle.region = None)
     active.clear()
 
   override def close(): Unit =

@@ -41,6 +41,9 @@ object Features:
 
   /** Detects up to `maxFeatures` ORB keypoints and computes their descriptors. The result owns native memory
     * — close it.
+    *
+    * @throws IllegalArgumentException
+    *   if `maxFeatures` is not positive.
     */
   def detect(image: Image, maxFeatures: Int = 500): Descriptors =
     require(maxFeatures > 0, s"maxFeatures must be positive, got $maxFeatures")

@@ -25,12 +25,16 @@ object Cv:
   def attempt[A](operation: String)(a: => A): Either[CvError, A] =
     try Right(a)
     catch
-      case e: CvException => Left(CvError.NativeCall(operation, e))
       case e: CvError => Left(e)
-      // OpenCV's throwJavaException falls back to a bare java.lang.Exception (std::bad_alloc, std::out_of_range,
-      // unknown) for failures that are not cv::Exception. Match the exact class so genuine programmer errors —
-      // IllegalArgumentException, RuntimeException, and other subclasses — still propagate.
-      case e: Exception if e.getClass == classOf[Exception] => Left(CvError.NativeCall(operation, e))
+      case e: Exception if isNativeFailure(e) => Left(CvError.NativeCall(operation, e))
+
+  /** Whether `e` is something OpenCV threw: a `CvException`, or the bare `java.lang.Exception` that
+    * `throwJavaException` falls back to for failures that are not `cv::Exception` (`std::bad_alloc`,
+    * `std::out_of_range`, unknown). The exact class is matched so genuine programmer errors —
+    * `IllegalArgumentException`, `RuntimeException` and other subclasses — still propagate.
+    */
+  private[scalacv] def isNativeFailure(e: Throwable): Boolean =
+    e.isInstanceOf[CvException] || e.getClass == classOf[Exception]
 
   /** As [[attempt]], but rethrows. For call sites where a failure really is a bug. */
   def orThrow[A](operation: String)(a: => A): A =

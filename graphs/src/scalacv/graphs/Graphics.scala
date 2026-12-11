@@ -47,7 +47,7 @@ private[graphs] object Graphics:
         require(radius <= Int.MaxValue, s"circle radius exceeds raster range, got $radius")
         require(inRasterRange(c), s"circle centre exceeds raster range, got $c")
         val r = radius.round.toInt
-        val roi = roiOf(Seq(Point(c.x - r, c.y - r), Point(c.x + r, c.y + r)), style.strokeWidth, mat)
+        lazy val roi = roiOf(Seq(Point(c.x - r, c.y - r), Point(c.x + r, c.y + r)), style.strokeWidth, mat)
         style.fill.foreach(col =>
           alpha(mat, col.alpha, roi)(m => Imgproc.circle(m, c.toCv, r, cvColor(col), -1, lineType(style)))
         )
@@ -65,8 +65,7 @@ private[graphs] object Graphics:
         style.strokeColor.foreach: col =>
           val scale = style.fontScale
           val m = OpenCvRenderer.textMeasurer.measure(txt, style.font, scale)
-          val roi = roiOf(PictureLayout.textCorners(p, m), style.strokeWidth, mat)
-          alpha(mat, col.alpha, roi): dst =>
+          alpha(mat, col.alpha, roiOf(PictureLayout.textCorners(p, m), style.strokeWidth, mat)): dst =>
             Imgproc.putText(
               dst,
               txt,
@@ -88,12 +87,15 @@ private[graphs] object Graphics:
     * before. When `roi` is the whole image (a shape that fills the canvas) this degenerates to the old
     * clone-and-blend with one extra submat header.
     */
-  private def alpha(mat: Mat, a: Int, roi: Rect)(paint: Mat => Unit): Unit =
+  private def alpha(mat: Mat, a: Int, roi: => Rect)(paint: Mat => Unit): Unit =
     if a >= 255 then paint(mat)
-    else if roi.width <= 0 || roi.height <= 0 then () // clipped entirely off-canvas — nothing visible
+    else blendWithin(mat, a / 255.0, roi)(paint)
+
+  /** The translucent half of [[alpha]]: `region` is evaluated once, by the caller, only when blending. */
+  private def blendWithin(mat: Mat, t: Double, region: Rect)(paint: Mat => Unit): Unit =
+    if region.width <= 0 || region.height <= 0 then () // clipped entirely off-canvas — nothing visible
     else
-      val t = a / 255.0
-      Managed.use(mat.submat(roi.toCv)): view =>
+      Managed.use(mat.submat(region.toCv)): view =>
         // `backup` holds the original pixels of the ROI; `paint` then draws the shape opaquely onto `mat`
         // (through `view`'s shared data), and addWeighted blends the painted ROI back toward the backup.
         Managed.use(view.clone()): backup =>
@@ -123,9 +125,7 @@ private[graphs] object Graphics:
 
   private def roiAround(points: Seq[Point], strokeWidth: Int, mat: Mat): Rect =
     val margin = inkMargin(strokeWidth)
-    val box = points.foldLeft(Bounds(Double.MaxValue, Double.MaxValue, -Double.MaxValue, -Double.MaxValue)):
-      (b, p) =>
-        Bounds(math.min(b.minX, p.x), math.min(b.minY, p.y), math.max(b.maxX, p.x), math.max(b.maxY, p.y))
+    val box = PictureLayout.enclosing(points)
     val x0 = math.max(0, math.min(mat.cols, math.floor(box.minX - margin).toInt))
     val y0 = math.max(0, math.min(mat.rows, math.floor(box.minY - margin).toInt))
     val x1 = math.max(0, math.min(mat.cols, math.ceil(box.maxX + margin).toInt))
@@ -139,7 +139,8 @@ private[graphs] object Graphics:
     )
     if points.sizeIs >= 3 then
       alpha(mat, col.alpha, roiOf(points, style.strokeWidth, mat)): m =>
-        Managed.use(MatOfPoint(points.map(_.toCv)*)): poly =>
+        Managed.use(MatOfPoint()): poly =>
+          poly.fromArray(points.map(_.toCv)*)
           Imgproc.fillPoly(m, java.util.List.of(poly), cvColor(col), lineType(style))
 
   private def strokePath(
@@ -151,16 +152,18 @@ private[graphs] object Graphics:
   ): Unit =
     if points.sizeIs >= 2 then
       val segments = if closed then points.zip(points.drop(1) :+ points.head) else points.zip(points.drop(1))
+      val color = cvColor(col)
+      val lt = lineType(style)
       alpha(mat, col.alpha, roiOf(points, style.strokeWidth, mat)): m =>
         style.dash match
           case None =>
             segments.foreach((s, e) =>
               solidSegment(m, s, e, style.strokeWidth).foreach((from, to) =>
-                Imgproc.line(m, from.toCv, to.toCv, cvColor(col), style.strokeWidth, lineType(style))
+                Imgproc.line(m, from.toCv, to.toCv, color, style.strokeWidth, lt)
               )
             )
           case Some(dash) =>
-            val stroke = Stroke(cvColor(col), style.strokeWidth, lineType(style), dash)
+            val stroke = Stroke(color, style.strokeWidth, lt, dash)
             val _ = segments.foldLeft(0.0) { case (phase, (s, e)) => dashSegment(m, s, e, stroke, phase) }
 
   /** Whether native code can take `p` without its `int` cast wrapping a coordinate. */

@@ -763,6 +763,7 @@ object scalacv.graphs.Picture.Transformed
 object scalacv.graphs.PictureLayout
   extends java.lang.Object
   implements java.io.Serializable
+  def enclosing(scala.collection.immutable.Seq<scalacv.Point>): scalacv.graphs.Bounds
   def openCv(): scalacv.graphs.PictureLayout
   def textCorners(scalacv.Point, scalacv.TextMetrics): scala.collection.immutable.Seq<scalacv.Point>
 object scalacv.graphs.PictureStyle

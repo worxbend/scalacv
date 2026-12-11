@@ -45,13 +45,27 @@ object VisualOdometry:
   def estimate(from: Seq[Point], to: Seq[Point], intrinsics: Intrinsics): Option[CameraMotion] =
     val ranked = estimateCandidates(from, to, intrinsics)
     ranked.headOption.filter: best =>
-      !ranked
-        .drop(1)
-        .exists(other =>
-          other.inliers == best.inliers &&
-            (other.translation.zip(best.translation).map((x, y) => (x - y) * (x - y)).sum > 1e-4 ||
-              other.rotation.flatten.zip(best.rotation.flatten).map((x, y) => (x - y) * (x - y)).sum > 1e-4)
-        )
+      !ranked.drop(1).exists(other => other.inliers == best.inliers && materiallyDifferent(other, best))
+
+  // The solver's minimal case: the five-point essential-matrix algorithm.
+  private val MinCorrespondences = 5
+  // Pixel displacement below which every pair counts as unmoved: translation is then unobservable.
+  private val StaticTolerance = 1e-6
+  private val RansacConfidence = 0.999
+  private val RansacIterations = 1000
+  // Median rotation-compensated normalized parallax, in radians: a heuristic observability gate, not a
+  // confidence interval or metric translation accuracy.
+  private val MinMedianParallax = 0.001
+  // Squared-distance bound under which two equal-support candidates are the same motion.
+  private val AmbiguityTolerance = 1e-4
+
+  private def squaredDistance(a: Seq[Double], b: Seq[Double]): Double =
+    a.lazyZip(b).map((x, y) => (x - y) * (x - y)).sum
+
+  /** Whether two candidates describe different motions: translation or rotation differs beyond tolerance. */
+  private def materiallyDifferent(a: CameraMotion, b: CameraMotion): Boolean =
+    squaredDistance(a.translation, b.translation) > AmbiguityTolerance ||
+      squaredDistance(a.rotation.flatten, b.rotation.flatten) > AmbiguityTolerance
 
   /** Supported pose hypotheses, strongest support first. Five-point input often has several equally supported
     * solutions: these are alternatives, NOT independent measured motions. [[estimate]] returns None on
@@ -65,9 +79,9 @@ object VisualOdometry:
     */
   def estimateCandidates(from: Seq[Point], to: Seq[Point], intrinsics: Intrinsics): Seq[CameraMotion] =
     require(from.size == to.size, s"from and to must be the same length, got ${from.size} and ${to.size}")
-    if from.size < 5 || !(from ++ to).forall(p => p.x.isFinite && p.y.isFinite) ||
-      from.distinct.size < 5 || to.distinct.size < 5 ||
-      from.zip(to).forall((a, b) => math.hypot(a.x - b.x, a.y - b.y) < 1e-6)
+    if from.size < MinCorrespondences || !(from ++ to).forall(p => p.x.isFinite && p.y.isFinite) ||
+      from.distinct.size < MinCorrespondences || to.distinct.size < MinCorrespondences ||
+      from.zip(to).forall((a, b) => math.hypot(a.x - b.x, a.y - b.y) < StaticTolerance)
     then Seq.empty
     else
       Cv.attempt("visual odometry") {
@@ -90,9 +104,9 @@ object VisualOdometry:
               b,
               identity,
               Calib3d.RANSAC,
-              0.999,
+              RansacConfidence,
               1.0 / math.min(intrinsics.fx, intrinsics.fy),
-              1000,
+              RansacIterations,
               robustMask
             )
           )
@@ -133,10 +147,8 @@ object VisualOdometry:
       val t = Mats.readColumn(translation, 3)
       val parallax =
         inlierParallax(r, points, inlierFlags(mask, math.min(points.from.length, points.to.length)))
-      // Rotation-compensated normalized displacement: 0.001 radians is a heuristic
-      // observability gate, not a confidence interval or metric translation accuracy.
-      val usable = support >= 5 && r.flatten.forall(_.isFinite) && t.forall(_.isFinite) &&
-        parallax.nonEmpty && parallax.sorted.apply(parallax.length / 2) > 0.001
+      val usable = support >= MinCorrespondences && r.flatten.forall(_.isFinite) && t.forall(_.isFinite) &&
+        parallax.nonEmpty && parallax.sorted.apply(parallax.length / 2) > MinMedianParallax
       Option.when(usable)(CameraMotion(r, t, support))
 
   /** Whether each of the first `count` rows of the `N x 1` recovery mask marks an inlier. A continuous

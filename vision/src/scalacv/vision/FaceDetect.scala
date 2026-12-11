@@ -23,9 +23,14 @@ import scalacv.*
   *   corner. "Right" is the *subject's* right, so it appears on the left of the image.
   * @param score
   *   the model's confidence in `[0, 1]`. Only faces at or above the detector's `scoreThreshold` are reported.
+  * @throws IllegalArgumentException
+  *   if `landmarks` does not hold exactly [[FaceDetect.LandmarkCount]] points.
   */
 final case class Face(box: Rect, landmarks: Seq[Point], score: Float):
-  require(landmarks.sizeIs == 5, s"a YuNet face has exactly 5 landmarks, got ${landmarks.size}")
+  require(
+    landmarks.sizeIs == FaceDetect.LandmarkCount,
+    s"a YuNet face has exactly ${FaceDetect.LandmarkCount} landmarks, got ${landmarks.size}"
+  )
 
   /** The subject's right eye — image-left. */
   def rightEye: Point = landmarks(0)

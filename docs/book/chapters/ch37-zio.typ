@@ -50,8 +50,8 @@ def mvnDeps = Seq(
   mvn"com.worxbend::scalacv-zio:0.4.2",
   // The detector examples later in this chapter need Cascades, which lives here.
   mvn"com.worxbend::scalacv-vision:0.4.2",
-  mvn"org.bytedeco:opencv:4.13.0-1.5.13;classifier=linux-x86_64",
-  mvn"org.bytedeco:openblas:0.3.31-1.5.13;classifier=linux-x86_64"
+  mvn"org.bytedeco:opencv:4.14.0-1.5.14;classifier=linux-x86_64",
+  mvn"org.bytedeco:openblas:0.3.34-1.5.14;classifier=linux-x86_64"
 )
 ```
 ]

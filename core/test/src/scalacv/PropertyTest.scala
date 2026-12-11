@@ -1,6 +1,6 @@
 package scalacv
 
-import scala.util.Using
+import scala.util.{Failure, Success, Try, Using}
 
 import org.scalacheck.Gen
 import org.scalacheck.Prop.forAll
@@ -159,8 +159,11 @@ class PropertyTest extends munit.ScalaCheckSuite:
 
   property("Intrinsics accepts a distortion vector exactly when its length is one OpenCV's solvers accept"):
     forAll(Gen.choose(0, 20)): n =>
-      scala.util.Try(Intrinsics(500, 500, 10, 10, Seq.fill(n)(0.01))).isSuccess
-        == Intrinsics.ValidDistortionSizes.contains(n)
+      val accepted = Try(Intrinsics(500, 500, 10, 10, Seq.fill(n)(0.01))) match
+        case Success(_) => true
+        case Failure(_: IllegalArgumentException) => false
+        case Failure(other) => throw other
+      accepted == Intrinsics.ValidDistortionSizes.contains(n)
 
   test("Intrinsics rejects a non-positive focal length and names the offending distortion count"):
     intercept[IllegalArgumentException](Intrinsics(0, 500, 1, 1))

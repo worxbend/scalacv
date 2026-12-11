@@ -86,11 +86,10 @@ object Chart:
     */
   private def seriesPoints(values: Seq[Double], width: Int, height: Int): Seq[Point] =
     val peak = peakMagnitude(values)
+    val last = values.size - 1
+    val plot = plotHeight(height)
     values.zipWithIndex.map { (v, i) =>
-      Point(
-        i.toDouble / (values.size - 1) * width,
-        height - math.abs(v) / peak * plotHeight(height)
-      )
+      Point(i.toDouble / last * width, height - math.abs(v) / peak * plot)
     }
 
   /** A line chart of `values` across the width (scaled to the largest magnitude).

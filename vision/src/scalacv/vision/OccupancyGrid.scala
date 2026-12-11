@@ -37,18 +37,32 @@ final class OccupancyGrid private (val cols: Int, val rows: Int, val resolution:
     */
   def cellOf(x: Double, y: Double): (Int, Int) =
     def checked(value: Double, offset: Int): Int =
-      require(value.isFinite && (value / resolution).isFinite, "grid coordinates must be finite")
+      require(
+        value.isFinite && (value / resolution).isFinite,
+        s"grid coordinates must be finite, got $value at resolution $resolution"
+      )
       val rounded = math.round(value / resolution).toDouble + offset
-      require(rounded >= Int.MinValue && rounded <= Int.MaxValue, "grid coordinate exceeds Int range")
+      require(
+        rounded >= Int.MinValue && rounded <= Int.MaxValue,
+        s"grid coordinate $value exceeds Int range at resolution $resolution"
+      )
       rounded.toInt
     (checked(x, cols / 2), checked(y, rows / 2))
 
-  /** Records an obstacle (a "hit") at world `(x, y)`. */
+  /** Records an obstacle (a "hit") at world `(x, y)`.
+    *
+    * @throws IllegalArgumentException
+    *   as [[cellOf]].
+    */
   def hit(x: Double, y: Double): Unit =
     val (cx, cy) = cellOf(x, y)
     bump(cx, cy, LogHit)
 
-  /** Records free space (a "miss") at world `(x, y)`. */
+  /** Records free space (a "miss") at world `(x, y)`.
+    *
+    * @throws IllegalArgumentException
+    *   as [[cellOf]].
+    */
   def miss(x: Double, y: Double): Unit =
     val (cx, cy) = cellOf(x, y)
     bump(cx, cy, -LogMiss)
@@ -57,6 +71,9 @@ final class OccupancyGrid private (val cols: Int, val rows: Int, val resolution:
     * obstacle at `(obstacleX, obstacleY)` are marked free, and an in-grid obstacle cell is occupied. Clips
     * before incremental traversal, so work is bounded by grid size. An outside obstacle never turns the
     * clipped boundary into a hit. Nonfinite inputs or division overflow are rejected.
+    *
+    * @throws IllegalArgumentException
+    *   if a coordinate, or its scaled cell index, is nonfinite.
     */
   def observe(fromX: Double, fromY: Double, obstacleX: Double, obstacleY: Double): Unit =
     clippedRay(fromX, fromY, obstacleX, obstacleY).foreach: (ax, ay, bx, by, hitInside) =>
@@ -69,10 +86,16 @@ final class OccupancyGrid private (val cols: Int, val rows: Int, val resolution:
       obstacleX: Double,
       obstacleY: Double
   ): Option[(Int, Int, Int, Int, Boolean)] =
-    require(Seq(fromX, fromY, obstacleX, obstacleY).forall(_.isFinite), "ray coordinates must be finite")
+    require(
+      Seq(fromX, fromY, obstacleX, obstacleY).forall(_.isFinite),
+      s"ray coordinates must be finite, got ($fromX, $fromY) to ($obstacleX, $obstacleY)"
+    )
     def coordinate(value: Double, offset: Int): Decimal =
       val scaled = value / resolution
-      require(scaled.isFinite, "ray exceeds finite grid coordinate range")
+      require(
+        scaled.isFinite,
+        s"ray coordinate $value exceeds finite grid coordinate range at resolution $resolution"
+      )
       val rounded =
         if scaled >= Long.MinValue.toDouble && scaled < Long.MaxValue.toDouble then
           Decimal.valueOf(math.round(scaled))
@@ -111,23 +134,35 @@ final class OccupancyGrid private (val cols: Int, val rows: Int, val resolution:
     def clip(p: Decimal, q: Decimal): Boolean =
       if p.signum() == 0 then q.signum() >= 0
       else
-        val t = if p.signum() < 0 then (q.negate(), p.negate()) else (q, p)
         if p.signum() < 0 then
+          val t = (q.negate(), p.negate())
           if compare(t, enter) > 0 then enter = t
-        else if compare(t, leave) < 0 then leave = t
+        else
+          val t = (q, p)
+          if compare(t, leave) < 0 then leave = t
         compare(enter, leave) <= 0
     if clip(dx.negate(), x0) && clip(dx, maxX.subtract(x0)) &&
       clip(dy.negate(), y0) && clip(dy, maxY.subtract(y0))
     then Some((enter, leave))
     else None
 
-  /** Occupancy probability in `[0, 1]` at world `(x, y)` — `0.5` for an unobserved or out-of-bounds cell. */
+  /** Occupancy probability in `[0, 1]` at world `(x, y)` — `0.5` for an unobserved or out-of-bounds cell.
+    *
+    * @throws IllegalArgumentException
+    *   as [[cellOf]].
+    */
   def probability(x: Double, y: Double): Double =
     val (cx, cy) = cellOf(x, y)
     if !inBounds(cx, cy) then 0.5 else sigmoid(logOdds(cy * cols + cx))
 
-  /** Whether world `(x, y)` is believed occupied at or above `threshold`. */
-  def isOccupied(x: Double, y: Double, threshold: Double = 0.5): Boolean = probability(x, y) >= threshold
+  /** Whether world `(x, y)` is believed occupied at or above `threshold`.
+    *
+    * @throws IllegalArgumentException
+    *   if `threshold` is NaN, or as [[cellOf]].
+    */
+  def isOccupied(x: Double, y: Double, threshold: Double = 0.5): Boolean =
+    require(!threshold.isNaN, "threshold must not be NaN")
+    probability(x, y) >= threshold
 
   /** Renders the grid as a grayscale [[Image]]: occupied → white, free → black, unknown → mid-grey. */
   def toImage: Image =

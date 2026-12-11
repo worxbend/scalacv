@@ -1,8 +1,11 @@
 package scalacv
 
-import scala.concurrent.duration.FiniteDuration
+import java.util.NoSuchElementException
 
-import org.opencv.core.{CvException, Mat, MatOfInt}
+import scala.concurrent.duration.FiniteDuration
+import scala.util.Using
+
+import org.opencv.core.{Mat, MatOfInt}
 import org.opencv.videoio.{VideoCapture, Videoio}
 
 /** Which videoio backend to ask for.
@@ -195,6 +198,14 @@ final case class CaptureInfo(
   */
 object Video:
 
+  /** Frames discarded from a camera by default: a device with auto-exposure to converge, whose first frame
+    * off a cold start is routinely black.
+    */
+  private val CameraWarmupFrames = 5
+
+  /** Frames discarded from a file or stream by default: none, as there is no exposure loop to converge. */
+  private val StreamWarmupFrames = 0
+
   /** Opens a camera by device index, with [[CaptureOptions.Default]]. */
   def open(index: Int): Either[CvError, Managed[VideoCapture]] = open(index, CaptureOptions.Default)
 
@@ -207,9 +218,8 @@ object Video:
     */
   def open(index: Int, options: CaptureOptions): Either[CvError, Managed[VideoCapture]] =
     require(index >= 0, s"a camera index cannot be negative, got $index")
-    // 5 discarded frames by default: this is a device with auto-exposure to converge, and the first frame
-    // off a cold webcam is routinely black. See CaptureOptions for why a file gets 0 instead.
-    openCapture(s"camera $index", options, options.warmupFrames.getOrElse(5))(
+    // See CaptureOptions for why a camera warms up by default and a file does not.
+    openCapture(s"camera $index", options, options.warmupFrames.getOrElse(CameraWarmupFrames))(
       (c, p) => c.open(index, options.backend.cvValue, p),
       c => c.open(index, options.backend.cvValue)
     )
@@ -232,7 +242,7 @@ object Video:
     require(source.nonEmpty, "a capture source cannot be empty")
     // No warm-up by default: a file or a network stream has no exposure loop to converge, so a discarded
     // frame here is not a throwaway, it is content the caller silently never sees.
-    openCapture(source, options, options.warmupFrames.getOrElse(0))(
+    openCapture(source, options, options.warmupFrames.getOrElse(StreamWarmupFrames))(
       (c, p) => c.open(source, options.backend.cvValue, p),
       c => c.open(source, options.backend.cvValue)
     )
@@ -275,7 +285,7 @@ object Video:
     *   if `attemptsPerFrame` is less than 1, or if `capture` is not open.
     */
   def frames[A](capture: VideoCapture, attemptsPerFrame: Int = 1)(f: Iterator[BorrowedMat] => A): A =
-    scala.util.Using.resource(FrameSource(capture, attemptsPerFrame)): source =>
+    Using.resource(FrameSource(capture, attemptsPerFrame)): source =>
       val iterator = FrameIterator(source)
       // Retiring the iterator before its source closes is what makes a retained iterator inert rather
       // than dangerous: `read` on a released buffer would quietly reallocate it, handing back a real
@@ -307,7 +317,7 @@ object Video:
   def framesCopied[A](capture: VideoCapture, attemptsPerFrame: Int = 1)(
       f: Iterator[Managed[Mat]] => A
   ): A =
-    scala.util.Using.resource(new NativeScope): pending =>
+    Using.resource(new NativeScope): pending =>
       val result = frames(capture, attemptsPerFrame): it =>
         f(it.map(frame => pending.own(Managed(frame.clone()))))
       pending.detachAll()
@@ -351,8 +361,8 @@ object Video:
         //
         // grab() rather than read(): warm-up only needs the device to advance its pipeline, and grab
         // skips the decode and the copy into a Mat that read() would pay for a frame nobody looks at.
-        var discarded = 0
-        while discarded < warmup && capture.grab() do discarded += 1
+        // `forall` stops at the first failed grab, exactly as the warm-up must.
+        val _ = (0 until warmup).forall(_ => capture.grab())
         Managed(capture)
 
   /** The timeout settings as the `MatOfInt` of key/value pairs that `open` takes, or `None` if neither is
@@ -362,7 +372,7 @@ object Video:
     val pairs =
       options.openTimeout.toSeq.flatMap(d => Seq(Videoio.CAP_PROP_OPEN_TIMEOUT_MSEC, d.toMillis.toInt)) ++
         options.readTimeout.toSeq.flatMap(d => Seq(Videoio.CAP_PROP_READ_TIMEOUT_MSEC, d.toMillis.toInt))
-    if pairs.isEmpty then None else Some(Managed(MatOfInt(pairs*)))
+    if pairs.isEmpty then None else Some(Managed(Mats.fillNative(MatOfInt())(_.fromArray(pairs*))))
 
   /** Runs a speculative open. Exception mode is on at this point, so a backend that rejects the timeout
     * parameters throws rather than returning `false`; both mean the same thing here — try again without them
@@ -370,14 +380,12 @@ object Video:
     *
     * Two thrown shapes mean "rejected". A `cv::Exception` arrives as `CvException`, but exception mode's
     * other failures (`std::bad_alloc`, `std::out_of_range`, unknown) arrive as a **bare**
-    * `java.lang.Exception` — `throwJavaException`'s fallback, matched by exact class the way `Cv.attempt`
-    * does, so genuine programmer errors (`IllegalArgumentException` and other subclasses) still propagate.
+    * `java.lang.Exception` — `throwJavaException`'s fallback. Both are classified by [[Cv.isNativeFailure]],
+    * the same rule `Cv.attempt` uses, so genuine programmer errors still propagate.
     */
   private def swallowing(open: => Boolean): Boolean =
     try open
-    catch
-      case _: CvException => false
-      case e: Exception if e.getClass == classOf[Exception] => false
+    catch case e: Exception if Cv.isNativeFailure(e) => false
 
   /** One borrow scope over a capture: the exception-mode save/restore plus the single-buffer read loop with
     * `attemptsPerFrame`. This is **the** read step of the whole library — [[frames]] builds its iterator on
@@ -431,13 +439,12 @@ object Video:
     def nextFrame(): Option[BorrowedMat] =
       if closed then throw IllegalStateException("this frame source has already been closed")
       invalidateCurrent()
-      var attempt = 0
-      var decoded = false
-      while !decoded && attempt < attemptsPerFrame do
-        attempt += 1
-        // Some backends signal a dropped frame by returning true with nothing decoded, which would
-        // otherwise surface as an empty Mat that looks like a legitimate frame.
-        decoded = Cv.orThrow("VideoCapture.read")(capture.read(buffer)) && !buffer.empty()
+      // Some backends signal a dropped frame by returning true with nothing decoded, which would otherwise
+      // surface as an empty Mat that looks like a legitimate frame.
+      val decoded =
+        (1 to attemptsPerFrame).exists(_ =>
+          Cv.orThrow("VideoCapture.read")(capture.read(buffer)) && !buffer.empty()
+        )
       if decoded then
         val view = new BorrowedMat(buffer)
         current = view
@@ -510,7 +517,7 @@ object Video:
 
     def next(): BorrowedMat =
       if !hasNext then
-        throw java.util.NoSuchElementException(
+        throw NoSuchElementException(
           if finished && !retired then
             "the capture has no more frames; the stream ended or the backend stopped delivering"
           else

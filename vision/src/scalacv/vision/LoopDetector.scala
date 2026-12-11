@@ -61,8 +61,7 @@ final class LoopDetector private (
   /** Matches without storing the image, ignoring the most recent `recentExclusion` IDs. */
   def detect(image: Image): Option[LoopClosure] =
     val current = Features.detect(image, maxFeatures)
-    try score(current)
-    finally current.close()
+    Cleanup.releasingAfter(current.close())(score(current))
 
   private def score(current: Descriptors): Option[LoopClosure] =
     if current.isEmpty then None

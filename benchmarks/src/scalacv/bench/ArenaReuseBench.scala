@@ -58,7 +58,10 @@ object ArenaReuseBench:
         val (g, b, e) = scratchTriple(own)
         val chained = own.adopt(chainOut(frame))
         reuseInto(frame, g, b, e)
-        println(f"${w}x$h%-9s chain=${PixelHash.of(chained)}  reuse=${PixelHash.of(e)}")
+        val chainHash = PixelHash.of(chained)
+        val reuseHash = PixelHash.of(e)
+        println(f"${w}x$h%-9s chain=$chainHash  reuse=$reuseHash")
+        require(chainHash == reuseHash, s"chain and reuse outputs differ at ${w}x$h")
 
     val results =
       for (w, h) <- sizes yield Managed.scope: own =>

@@ -165,8 +165,8 @@ You add two kinds of dependency line: the library, and the natives for your plat
 ```scala
 def mvnDeps = Seq(
   mvn"com.worxbend::scalacv:0.4.2",
-  mvn"org.bytedeco:opencv:4.13.0-1.5.13;classifier=linux-x86_64",
-  mvn"org.bytedeco:openblas:0.3.31-1.5.13;classifier=linux-x86_64"
+  mvn"org.bytedeco:opencv:4.14.0-1.5.14;classifier=linux-x86_64",
+  mvn"org.bytedeco:openblas:0.3.34-1.5.14;classifier=linux-x86_64"
 )
 ```
 ]
@@ -183,7 +183,7 @@ into `~/.javacpp` and reused forever after, relocatable with `-Dorg.bytedeco.jav
   build tool can put a classifier into a published POM. A library that picked one for you would be
   picking wrong for everyone on a different machine.
 
-  There is an escape hatch: `org.bytedeco:opencv-platform:4.13.0-1.5.13` bundles every platform and
+  There is an escape hatch: `org.bytedeco:opencv-platform:4.14.0-1.5.14` bundles every platform and
   works anywhere, for about 408 MB instead of the 36--80 MB one platform costs --- a fine trade on a
   laptop, a poor one in a container image.
 

@@ -1,5 +1,9 @@
 package scalacv
 
+import java.awt.image.BufferedImage
+
+import scala.util.Using
+
 import org.opencv.core.{CvType, Mat}
 
 /** The high-level, fluent face of scalacv — an owned image you transform by chaining.
@@ -87,7 +91,7 @@ final class Image private (private val handle: Managed[Mat]) extends AutoCloseab
     * @throws IllegalArgumentException
     *   if the image is empty, is not 8-bit, or has a channel count other than 1, 3 or 4.
     */
-  def toBufferedImage: java.awt.image.BufferedImage = Interop.toBufferedImage(handle.get)
+  def toBufferedImage: BufferedImage = Interop.toBufferedImage(handle.get)
 
   // -- Detection: borrow, return plain immutable data ----------------------------------------------
   //
@@ -115,13 +119,11 @@ final class Image private (private val handle: Managed[Mat]) extends AutoCloseab
     */
   def blur(radius: Int): Image =
     require(radius >= 0, s"blur radius cannot be negative, got $radius")
-    Preconditions.requireKernelRadius("blur", radius)
+    val side = Preconditions.kernelSide("blur", radius)
     // radius 0 is the identity, but it must still spend the receiver like every other branch: move the Mat
     // out of this handle into a fresh Image (no pixel copy) so the source is left spent, not aliased alive.
     if radius == 0 then Image(handle.move())
-    else
-      val side = radius * 2 + 1
-      transform(_.gaussianBlur(Size(side.toDouble, side.toDouble)))
+    else transform(_.gaussianBlur(Size(side.toDouble, side.toDouble)))
 
   /** Gaussian blur with an explicit kernel and sigmas — the mid-level `Ops` signature. */
   def gaussianBlur(kernel: Size, sigmaX: Double = 0, sigmaY: Double = 0): Image =
@@ -214,8 +216,8 @@ final class Image private (private val handle: Managed[Mat]) extends AutoCloseab
   /** Median blur (`radius` 1 = 3×3) — the standard cure for salt-and-pepper noise. */
   def medianBlur(radius: Int): Image =
     require(radius >= 1, s"medianBlur radius must be ≥ 1, got $radius")
-    Preconditions.requireKernelRadius("medianBlur", radius)
-    transform(_.medianBlur(radius * 2 + 1))
+    val side = Preconditions.kernelSide("medianBlur", radius)
+    transform(_.medianBlur(side))
 
   /** Edge-preserving bilateral filter — smooths while keeping edges crisp (slower than a Gaussian). */
   def bilateralFilter(diameter: Int = 9, sigmaColor: Double = 75, sigmaSpace: Double = 75): Image =
@@ -466,7 +468,7 @@ object Image:
     override def close(): Unit = region.close()
 
   private[scalacv] def scoped[A](image: Image)(use: Image => A): A =
-    scala.util.Using.resource(new Scope)(scope => use(scope.own(image)))
+    Using.resource(new Scope)(scope => use(scope.own(image)))
 
   /** Reads an image from the filesystem. `Left` if the path is missing, is a directory, is empty, or does not
     * decode — four cases the error message tells apart, because the read goes through the JVM's own file I/O
@@ -487,7 +489,7 @@ object Image:
   /** Builds an `Image` from a `java.awt.image.BufferedImage` — the reverse of [[Image.toBufferedImage]], for
     * pulling a frame in from AWT/Swing, `ImageIO`, or a notebook. Always produces a 3-channel BGR image.
     */
-  def fromBufferedImage(image: java.awt.image.BufferedImage): Image = wrap(Managed(Interop.toMat(image)))
+  def fromBufferedImage(image: BufferedImage): Image = wrap(Managed(Interop.toMat(image)))
 
   /** A blank canvas, filled with `color`. `channels` is 1, 3 or 4. */
   def blank(width: Int, height: Int, color: Scalar = Scalar.Black, channels: Int = 3): Image =

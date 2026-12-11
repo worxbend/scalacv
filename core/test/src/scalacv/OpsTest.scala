@@ -12,7 +12,7 @@ import org.opencv.core.{Core, CvType, Mat}
   * combinators really do free what they claim to. A stranded intermediate is invisible to the collector so
   * nothing but an explicit assertion catches it.
   *
-  * Fixtures are drawn programmatically: the repository ships no test image and none may be added (D12).
+  * Fixtures are drawn programmatically: the repository ships no test image and none may be added.
   */
 class OpsTest extends munit.FunSuite:
 
@@ -75,7 +75,7 @@ class OpsTest extends munit.FunSuite:
     withImages: (colour, _) =>
       val e = intercept[IllegalArgumentException](colour.gaussianBlur(Size(4, 4), 1.0))
       assert(e.getMessage.contains("odd"), e.getMessage)
-      // The shared `Mats.requireKernel` wording is what callers grep for; pin it.
+      // The shared `Preconditions.requireKernel` wording is what callers grep for; pin it.
       assert(e.getMessage.contains("needs an odd, positive kernel"), e.getMessage)
 
   test("gaussianBlur rejects a kernel that truncates to zero with sigma 0"):
@@ -402,7 +402,10 @@ class OpsTest extends munit.FunSuite:
     withImages: (colour, _) =>
       val grey = colour.cvtColor(ColorConversion.BgrToGray)
       val intermediate = grey.get
-      intercept[RuntimeException](grey.pipe(_ => throw RuntimeException("boom")))
+      val boom = RuntimeException("boom")
+      val thrown = intercept[RuntimeException](grey.pipe(_ => throw boom))
+      assert(thrown eq boom, s"pipe must rethrow the stage's own exception, got $thrown")
+      assertEquals(thrown.getSuppressed.toList, Nil, "releasing the intermediate must not fail")
       assert(grey.isReleased, "a throwing stage must not strand its input")
       assertEquals(intermediate.dataAddr(), 0L)
 
@@ -435,7 +438,10 @@ class OpsTest extends munit.FunSuite:
         intermediate = g.get
         g
 
-      intercept[RuntimeException](Mats.chain(colour)(capture, _ => throw RuntimeException("boom")))
+      val boom = RuntimeException("boom")
+      val thrown = intercept[RuntimeException](Mats.chain(colour)(capture, _ => throw boom))
+      assert(thrown eq boom, s"chain must rethrow the stage's own exception, got $thrown")
+      assertEquals(thrown.getSuppressed.toList, Nil, "releasing the intermediate must not fail")
       assertEquals(intermediate.nn.dataAddr(), 0L, "a throwing stage must not strand the previous output")
       assertNotEquals(colour.dataAddr(), 0L)
 

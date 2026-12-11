@@ -65,7 +65,7 @@ object CvError:
     */
   final case class NativeCall(operation: String, cause: Throwable)
       extends CvError(
-        // Spelled out inline rather than through `Option(...).filter(_.nonEmpty)`: Scala 3 hoists a
+        // The rule of [[Causes.describe]], spelled out inline rather than called: Scala 3 hoists a
         // super-constructor argument that contains a lambda into a public `$superArg$` method on the
         // companion, which would be a new line in the API golden for a message-only change.
         s"OpenCV failed during $operation: " +

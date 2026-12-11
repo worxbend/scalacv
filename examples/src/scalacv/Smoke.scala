@@ -9,7 +9,7 @@ import org.opencv.objdetect.{ArucoDetector, CascadeClassifier, QRCodeDetector}
 import scalacv.vision.Cascades.given
 import scalacv.vision.Dnn.given
 
-/** Track A's gate.
+/** Proves the natives load and work on this platform.
   *
   * Deliberately allocates a real Mat instead of printing `Core.VERSION`. `Core.VERSION` is a plain static
   * String resolved from constants at class-init: a program with zero natives on the classpath prints `4.14.0`

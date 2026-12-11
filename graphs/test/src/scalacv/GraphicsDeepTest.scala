@@ -6,6 +6,7 @@ import org.opencv.core.Core
 import org.opencv.imgcodecs.{Animation as CvAnimation, Imgcodecs}
 
 import scalacv.Pixels.px
+import scalacv.TestEither.{leftOrFail, orFail}
 import scalacv.graphs.*
 
 /** The deepened graphics layer: new primitives, layout, colour palettes, richer charts, and GIF export. */
@@ -142,12 +143,15 @@ class GraphicsDeepTest extends munit.FunSuite:
     // a subsequent valid gif must still succeed — a regression that corrupted state would fail here.
     val out = Files.createTempFile("scalacv-gif-throw-", ".gif")
     try
-      intercept[RuntimeException] {
+      val boom = new RuntimeException("boom")
+      val thrown = intercept[RuntimeException] {
         Animation.gif(out.toString, frames = 6, width = 40, height = 40) { i =>
-          if i == 3 then throw new RuntimeException("boom")
+          if i == 3 then throw boom
           else Picture.circle(Point(20, 20), 6).fillColor(Color.White).noStroke
         }
       }
+      assert(thrown eq boom, s"gif must rethrow the frame's own exception, got $thrown")
+      assertEquals(thrown.getSuppressed.toList, Nil, "closing the rendered frames must not fail")
       val written =
         Animation.gif(out.toString, frames = 4, width = 40, height = 40)(i =>
           Picture.circle(Point(10 + i * 5, 20), 4).fillColor(Color.White).noStroke
@@ -411,7 +415,8 @@ class GraphicsDeepTest extends munit.FunSuite:
   ):
     TempDirs.withTempDirectory("scalacv-record-"): dir =>
       val missing = dir.resolve("missing").resolve("x.avi")
-      assert(Animation.record(missing.toString, 3, 64, 48)(_ => Picture.empty).isLeft)
+      val unopenable = Animation.record(missing.toString, 3, 64, 48)(_ => Picture.empty).leftOrFail
+      assert(unopenable.isInstanceOf[CvError.LoadFailed], s"expected LoadFailed, got $unopenable")
       assert(!Files.exists(missing))
       val empty = dir.resolve("empty.avi")
       assertEquals(Animation.record(empty.toString, frames = 0, 64, 48)(_ => Picture.empty), Right(0L))
@@ -456,7 +461,8 @@ class GraphicsDeepTest extends munit.FunSuite:
       assertEquals(written, Right(5L))
       val sizes = Video
         .open(out.toString)
-        .fold(throw _, _.use(capture => Video.frames(capture)(_.map(m => (m.cols, m.rows)).toList)))
+        .orFail
+        .use(capture => Video.frames(capture)(_.map(m => (m.cols, m.rows)).toList))
       assertEquals(sizes, List.fill(5)((64, 48)))
 
   test("a GIF carries one frame per step at 1000/fps ms, and its loop flag changes the encoded loop count"):
@@ -478,7 +484,8 @@ class GraphicsDeepTest extends munit.FunSuite:
   ):
     TempDirs.withTempDirectory("scalacv-gif-edge-"): dir =>
       val missing = dir.resolve("missing").resolve("x.gif")
-      assert(Animation.gif(missing.toString, 3, 8, 8)(_ => Picture.empty).isLeft)
+      val unwritable = Animation.gif(missing.toString, 3, 8, 8)(_ => Picture.empty).leftOrFail
+      assert(unwritable.isInstanceOf[CvError.EncodeFailed], s"expected EncodeFailed, got $unwritable")
       assert(!Files.exists(missing))
       val none = dir.resolve("zero.gif")
       assertEquals(Animation.gif(none.toString, 0, 8, 8)(_ => Picture.empty), Right(0L))

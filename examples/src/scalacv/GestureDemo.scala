@@ -15,7 +15,7 @@ import scalacv.vision.*
     case Ring extends Finger(16, 58)
     case Pinky extends Finger(20, 66)
 
-  // The PIP joint sits two landmarks below the tip in the Hand21 topology.
+  // The joint two landmarks below the tip in the Hand21 topology: the thumb's MCP, or a finger's PIP.
   val pipOffset = 2
   val extendedPipY = 60.0
   val extendedTipY = 20.0

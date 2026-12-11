@@ -13,6 +13,13 @@ private[scalacv] object ModelCache:
   private[scalacv] val StripeCount = 64
   private val locks = Array.fill(StripeCount)(new ReentrantLock())
 
+  /** The layout component that namespaces content-addressed entries under a cache root. */
+  private val DigestDirectory = "sha256"
+
+  /** Where the entry for `digest`/`fileName` lives under `root`: `root/sha256/<digest>/<fileName>`. */
+  def entry(root: Path, digest: String, fileName: String): Path =
+    root.resolve(DigestDirectory).resolve(digest).resolve(fileName)
+
   def checkInterrupted(): Unit =
     if Thread.currentThread().isInterrupted then throw new InterruptedException("model fetch interrupted")
 
@@ -46,7 +53,10 @@ private[scalacv] object ModelCache:
           .open(lockPath, StandardOpenOption.CREATE, StandardOpenOption.WRITE, LinkOption.NOFOLLOW_LINKS)
       ): channel =>
         Using.resource(channel.lock()): _ =>
-          val target = directory(directory(canonicalRoot.resolve("sha256")).resolve(digest)).resolve(fileName)
+          val target = entry(canonicalRoot, digest, fileName)
+          val digestDirectory = target.getParent
+          directory(digestDirectory.getParent): Unit
+          directory(digestDirectory): Unit
           rejectLink(target)
           body(target)
     finally local.unlock()

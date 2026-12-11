@@ -110,7 +110,7 @@ object Cascades:
       case e: IOException =>
         Left(
           CvError
-            .LoadFailed(resource, s"could not be extracted: ${internal.Causes.describe(e)}")
+            .LoadFailed(resource, s"could not be extracted: ${Causes.describe(e)}")
             .tap(_.addSuppressed(e))
         )
       case e: NoClassDefFoundError =>
@@ -118,7 +118,7 @@ object Cascades:
           CvError
             .LoadFailed(
               resource,
-              s"the bytedeco OpenCV jar is not on the classpath (${internal.Causes.describe(e)})"
+              s"the bytedeco OpenCV jar is not on the classpath (${Causes.describe(e)})"
             )
             .tap(_.addSuppressed(e))
         )

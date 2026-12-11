@@ -4,6 +4,8 @@ import java.nio.file.Files
 
 import org.opencv.core.Mat
 
+import scalacv.TestEither.leftOrFail
+
 /** The ownership promises [[Image]] makes on its *failure* paths.
   *
   * The happy-path discipline — a transform spends, a query borrows, a terminal releases — is pinned in
@@ -131,7 +133,8 @@ class ImageOwnershipTest extends SuiteTempDirectories:
 
     // Encoding completes before the destination is touched, so a failed encode leaves no file behind.
     val target = suiteTempDirectory("scalacv-image-own").resolve("empty.png")
-    assert(Managed.use(Mat())(m => Images.write(target.toString, m)).isLeft)
+    val emptyWrite = Managed.use(Mat())(m => Images.write(target.toString, m)).leftOrFail
+    assert(emptyWrite.isInstanceOf[CvError.EncodeFailed], s"expected EncodeFailed, got $emptyWrite")
     assert(!Files.exists(target), s"a failed encode must not create $target")
 
     val blank = Image.blank(16, 16)
@@ -141,7 +144,6 @@ class ImageOwnershipTest extends SuiteTempDirectories:
   test(
     "Image.reading turns a NativeCall thrown inside the body into a Left, lets programmer errors escape, closes even after the body consumed the image, and never runs the body for an unreadable path"
   ):
-    // A file rather than a directory under deleteOnExit: a non-empty directory never gets deleted on exit.
     val png = Files.createTempFile("scalacv-image-own-", ".png")
     try
       // Three channels, so equalizeHist fails inside OpenCV rather than in a precondition.

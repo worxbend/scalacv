@@ -61,8 +61,8 @@ jobs:
         # built in CI. __ would drag it in. vision and graphs are named explicitly rather than left
         # to examples to pull in transitively -- a refactor that drops the examples->vision/graphs
         # edge must not silently stop compiling two published modules. benchmarks is never run in CI,
-        # but it is compiled so an API change cannot silently break the perf harness.
-        run: ./mill core.compile vision.compile graphs.compile zio.compile examples.compile benchmarks.compile
+        # but it and its harness tests are compiled so an API change cannot silently break the perf harness.
+        run: ./mill core.compile vision.compile graphs.compile zio.compile examples.compile benchmarks.compile benchmarks.test.compile
 
       - name: Assert the build really ran on JDK ${{ matrix.jdk }}
         # Without this the matrix is decorative: if the jvmId override ever stops being
@@ -202,7 +202,7 @@ jobs:
       - name: scalafix (test sources)
         # Test sources are linted too (unused imports; see ScalacvTestModule in build.mill). Every test
         # module in the build, including leaks, which has no main sources worth a separate --check.
-        run: ./mill core.test.fix --check + vision.test.fix --check + graphs.test.fix --check + zio.test.fix --check + examples.test.fix --check + leaks.test.fix --check
+        run: ./mill core.test.fix --check + vision.test.fix --check + graphs.test.fix --check + zio.test.fix --check + examples.test.fix --check + leaks.test.fix --check + benchmarks.test.fix --check
 
   docs-site:
     name: Docs site builds and API links resolve

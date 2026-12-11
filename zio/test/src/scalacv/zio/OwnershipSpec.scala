@@ -140,15 +140,14 @@ object OwnershipSpec extends ZIOSpecDefault:
         for
           _ <- loadNatives
           cap <- capture(failAt = None)
-          failed <- processFrames(cap)(_ => ZIO.yieldNow *> ZIO.fail(RuntimeException("body")))(using
-            releases
-          ).runDrain.exit
+          body = RuntimeException("body")
+          failed <- processFrames(cap)(_ => ZIO.yieldNow *> ZIO.fail(body))(using releases).runDrain.exit
           cap2 <- capture(failAt = None)
           died <- processFrames(cap2)(_ => throw IllegalStateException("construction"))(using
             releases
           ).runDrain.exit
         yield assertTrue(
-          failed.isFailure,
+          failed.causeOption.exists(_.failures == List(body)),
           died.causeOption.exists(_.defects.nonEmpty),
           releases.count.get == 2,
           releases.allFreed,
@@ -164,7 +163,16 @@ object OwnershipSpec extends ZIOSpecDefault:
           _ <- loadNatives
           cap <- capture(failAt = Some(2))
           exit <- processFrames(cap)(m => ZIO.attemptBlocking(m.rows()))(using releases).runCollect.exit
-        yield assertTrue(exit.isFailure, releases.count.get == 1, releases.allFreed, cap.getExceptionMode)
+        yield assertTrue(
+          // The capture's read throws on the blocking pool, so the decoder failure is typed, not a defect.
+          exit.causeOption.exists(_.failures.exists {
+            case e: IllegalStateException => e.getMessage == "decode"
+            case _ => false
+          }),
+          releases.count.get == 1,
+          releases.allFreed,
+          cap.getExceptionMode
+        )
       }
     },
     test("callback cancellation and early take release the clone and restore the source") {

@@ -8,6 +8,7 @@ import scala.util.Using
 
 import org.opencv.core.{CvType, Mat, Scalar as CvScalar}
 
+import scalacv.TestEither.{leftOrFail, orFail}
 import scalacv.vision.*
 import scalacv.vision.Dnn.given
 
@@ -57,12 +58,14 @@ class DnnTest extends munit.FunSuite:
     val missing = "/nonexistent/scalacv/definitely-not-here.onnx"
     Dnn.fromOnnx(missing) match
       case Left(CvError.LoadFailed(resource, _)) => assertEquals(resource, missing)
-      case Left(e) => fail(s"expected a LoadFailed naming the path, got $e")
+      case Left(e) => fail(s"expected a LoadFailed naming the path, got $e", e)
       case Right(net) => net.release(); fail("a missing model must not load")
 
   test("fromOnnx on a directory is a Left"):
     val dir = Files.createTempDirectory("scalacv-dnn-dir")
-    try assert(Dnn.fromOnnx(dir.toString).isLeft, "a directory is not a model")
+    try
+      val notAModel = Dnn.fromOnnx(dir.toString).leftOrFail
+      assert(notAModel.isInstanceOf[CvError.LoadFailed], s"a directory is not a model, got $notAModel")
     finally Files.deleteIfExists(dir): Unit
 
   test("fromOnnx on a file of random bytes is a Left rather than a crash"):
@@ -77,12 +80,13 @@ class DnnTest extends munit.FunSuite:
 
   test("fromOnnx on an empty file is a Left"):
     withTempFile("empty.onnx", Array.emptyByteArray): f =>
-      assert(Dnn.fromOnnx(f.toString).isLeft, "a zero-byte file is not an ONNX model")
+      val empty = Dnn.fromOnnx(f.toString).leftOrFail
+      assert(empty.isInstanceOf[CvError.NativeCall], s"a zero-byte file is not an ONNX model, got $empty")
 
   test("fromOnnx loads a real ONNX graph and reports its declared output"):
     withTempFile("relu.onnx", TinyOnnx.relu(Seq(1, 3, Height, Width))): f =>
       Dnn.fromOnnx(f.toString) match
-        case Left(e) => fail(s"the generated model should load: $e")
+        case Left(e) => fail(s"the generated model should load: $e", e)
         case Right(net) =>
           net.use: n =>
             assert(!n.empty(), "a loaded net must have layers")
@@ -168,7 +172,7 @@ class DnnTest extends munit.FunSuite:
     withTempFile("relu.onnx", TinyOnnx.relu(Seq(1, 3, Height, Width))): f =>
       Using
         .Manager: use =>
-          val net = use(Dnn.fromOnnx(f.toString).fold(e => fail(s"load failed: $e"), identity))
+          val net = use(Dnn.fromOnnx(f.toString).orFail)
           // mean=50 on the B channel drives that plane to 10 - 50 = -40 and leaves G at 20, R at 30.
           val src = use(Managed(bgrFixture()))
           val blob = use(Dnn.blobFromImage(src.get, mean = Scalar(50, 0, 0)))
@@ -187,7 +191,7 @@ class DnnTest extends munit.FunSuite:
     withTempFile("relu.onnx", TinyOnnx.relu(Seq(1, 3, Height, Width))): f =>
       Using
         .Manager: use =>
-          val net = use(Dnn.fromOnnx(f.toString).fold(e => fail(s"load failed: $e"), identity))
+          val net = use(Dnn.fromOnnx(f.toString).orFail)
           // Two *different* inputs, which is the whole point: with one input a shared buffer is
           // indistinguishable from two copies, and every assertion below would hold either way.
           val srcA = use(Managed(bgrFixture())) // B=10
@@ -210,7 +214,7 @@ class DnnTest extends munit.FunSuite:
     withTempFile("relu.onnx", TinyOnnx.relu(Seq(1, 3, Height, Width))): f =>
       Using
         .Manager: use =>
-          val net = use(Dnn.fromOnnx(f.toString).fold(e => fail(s"load failed: $e"), identity))
+          val net = use(Dnn.fromOnnx(f.toString).orFail)
           val src = use(Managed(bgrFixture()))
           val blob = use(Dnn.blobFromImage(src.get, mean = Scalar(50, 0, 0)))
           val byName = use(Dnn.forward(net.get, blob.get, Some("out")))
@@ -225,7 +229,7 @@ class DnnTest extends munit.FunSuite:
     withTempFile("relu.onnx", TinyOnnx.relu(Seq(1, 3, Height, Width))): f =>
       Using
         .Manager: use =>
-          val net = use(Dnn.fromOnnx(f.toString).fold(e => fail(s"load failed: $e"), identity))
+          val net = use(Dnn.fromOnnx(f.toString).orFail)
           val src = use(Managed(bgrFixture()))
           val blob = use(Dnn.blobFromImage(src.get))
           val e =
@@ -241,14 +245,14 @@ class DnnTest extends munit.FunSuite:
     withTempFile("relu.onnx", TinyOnnx.relu(Seq(1, 3, Height, Width))): f =>
       Using
         .Manager: use =>
-          val net = use(Dnn.fromOnnx(f.toString).fold(e => fail(s"load failed: $e"), identity))
+          val net = use(Dnn.fromOnnx(f.toString).orFail)
           val emptyBlob = use(Managed(Mat()))
           intercept[IllegalArgumentException](Dnn.forward(net.get, emptyBlob.get).release())
         .get
 
   test("a released Net throws on use instead of segfaulting"):
     withTempFile("relu.onnx", TinyOnnx.relu(Seq(1, 3, Height, Width))): f =>
-      val net = Dnn.fromOnnx(f.toString).fold(e => fail(s"load failed: $e"), identity)
+      val net = Dnn.fromOnnx(f.toString).orFail
       net.release()
       net.release() // idempotent: a second delete of the same pointer is undefined behaviour
       intercept[IllegalStateException](net.get)

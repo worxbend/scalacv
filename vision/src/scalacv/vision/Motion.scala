@@ -94,8 +94,7 @@ trait MotionDetector extends AutoCloseable:
     Image
       .decode(encoded)
       .map: image =>
-        try detect(image)
-        finally image.close()
+        Cleanup.releasingAfter(image.close())(detect(image))
 
   /** Forgets accumulated state, so the next frame is treated as a fresh baseline. */
   def reset(): Unit
@@ -109,9 +108,6 @@ trait MotionDetector extends AutoCloseable:
 object MotionDetector:
 
   private given Releasable[BackgroundSubtractorMOG2] = Releasable.nativeHandle
-
-  /** The largest radius whose kernel side `radius * 2 + 1` still fits in an `Int`. */
-  private val MaxBlurRadius = Preconditions.MaxKernelRadius
 
   /** Frame-difference motion detection: each frame is compared to the previous one. The first frame reports
     * [[Motion.still]] and becomes the baseline.
@@ -137,7 +133,7 @@ object MotionDetector:
     require(threshold >= 0 && threshold <= 255, s"threshold must be in [0, 255], got $threshold")
     require(minArea >= 0, s"minArea cannot be negative, got $minArea")
     require(blurRadius >= 0, s"blurRadius cannot be negative, got $blurRadius")
-    require(blurRadius <= MaxBlurRadius, s"frameDifference blurRadius $blurRadius is too large")
+    Preconditions.requireKernelRadius("frameDifference", blurRadius, "blurRadius")
     require(motionRatio >= 0 && motionRatio <= 1, s"motionRatio must be in [0, 1], got $motionRatio")
     FrameDiff(threshold, minArea, blurRadius, motionRatio)
 
@@ -157,7 +153,8 @@ object MotionDetector:
     * @param learningRate
     *   how fast the model adapts; `-1` lets OpenCV choose automatically.
     * @throws IllegalArgumentException
-    *   if `history` is below 1, `minArea` is negative, or `motionRatio` is outside `[0, 1]`.
+    *   if `history` is below 1, `varThreshold` is not finite, `minArea` is negative, `motionRatio` is outside
+    *   `[0, 1]`, or `learningRate` is not finite.
     */
   def backgroundSubtraction(
       history: Int = 200,
@@ -168,8 +165,10 @@ object MotionDetector:
       learningRate: Double = -1
   ): MotionDetector =
     require(history >= 1, s"history must be at least 1, got $history")
+    require(varThreshold.isFinite, s"varThreshold must be finite, got $varThreshold")
     require(minArea >= 0, s"minArea cannot be negative, got $minArea")
     require(motionRatio >= 0 && motionRatio <= 1, s"motionRatio must be in [0, 1], got $motionRatio")
+    require(learningRate.isFinite, s"learningRate must be finite, got $learningRate")
     val rebuild = () => CvVideo.createBackgroundSubtractorMOG2(history, varThreshold, detectShadows)
     BgSubtract(Managed(rebuild()), rebuild, minArea, motionRatio, learningRate)
 
@@ -179,23 +178,6 @@ object MotionDetector:
       "this MotionDetector has been closed — detecting now would retain a frame no one releases. " +
         "Create a fresh detector."
     )
-
-  /** Grayscale + optional blur — the common front end of both strategies. */
-  private def prepare(mat: Mat, blurRadius: Int): Managed[Mat] =
-    require(
-      mat.channels == 1 || mat.channels >= 3,
-      s"motion detection needs a 1-channel or 3+-channel frame, got ${mat.channels} channels"
-    )
-    val side = (blurRadius * 2 + 1).toDouble
-    // gaussianBlur allocates its own destination and only borrows its receiver, so when the frame is
-    // already grey and a blur follows, it is blurred directly — no defensive clone (the clone was freed
-    // unused, ~40% of this per-frame front end). A clone is kept only for the already-grey, no-blur
-    // case, where it is the ownership tax: the caller keeps `mat`, so we cannot hand back a view of it.
-    (mat.channels >= 3, blurRadius > 0) match
-      case (true, true) => mat.cvtColor(ColorConversion.BgrToGray).pipe(_.gaussianBlur(Size(side, side)))
-      case (true, false) => mat.cvtColor(ColorConversion.BgrToGray)
-      case (false, true) => mat.gaussianBlur(Size(side, side))
-      case (false, false) => Managed(mat.clone())
 
   /** A binary foreground mask (`CV_8UC1`, 0/255) → a [[Motion]]: change ratio plus the bounding boxes of the
     * blobs that survive `minArea`.
@@ -210,9 +192,9 @@ object MotionDetector:
       extends MotionDetector:
 
     // The previous frame, grayscale and blurred. Retained between calls; one Mat, replaced each frame.
-    private var previous: Managed[Mat] | Null = null
+    private var previous: Option[Managed[Mat]] = None
 
-    // Without this flag a closed detector re-armed on the next frame: `previous` was null again, so `detect`
+    // Without this flag a closed detector re-armed on the next frame: `previous` was empty again, so `detect`
     // installed the frame as a new baseline — a full-frame Mat retained until GC, exactly the leak `close`
     // exists to prevent.
     private var closed = false
@@ -226,7 +208,7 @@ object MotionDetector:
 
     def detect(image: Image): Motion =
       gate.synchronized(rejectIfClosed())
-      val current = prepare(image.mat, blurRadius)
+      val current = prepare(image.mat)
       // The baseline Mat detect is diffing, once it has been taken out of `previous`. None when this
       // call does not own one (first frame, or it was already released).
       var taken: Option[Managed[Mat]] = None
@@ -237,15 +219,15 @@ object MotionDetector:
           diffInFlight.incrementAndGet(): Unit
           counted = true
           val prev = previous
-          previous = null // close must not free this Mat while absdiff still reads it
+          previous = None // close must not free this Mat while absdiff still reads it
           prev
         baseline match
-          case null =>
+          case None =>
             gate.synchronized:
               rejectIfClosed()
-              previous = current // first frame becomes the baseline; kept, not released
+              previous = Some(current) // first frame becomes the baseline; kept, not released
             Motion.still
-          case prev =>
+          case Some(prev) =>
             taken = Some(prev)
             // absdiff throws CvError.NativeCall when this frame's size or type differs from the baseline.
             val motion = difference(prev.get, current.get)
@@ -255,23 +237,40 @@ object MotionDetector:
             prev.release()
             gate.synchronized:
               if closed then current.release()
-              else previous = current // this frame is the new baseline
+              else previous = Some(current) // this frame is the new baseline
             motion
       catch
         case e: Throwable =>
           taken match
             case Some(prev) =>
               gate.synchronized:
-                if previous == null then previous = prev
+                if previous.isEmpty then previous = Some(prev)
                 else prev.release()
             case None => ()
-          // Free this frame unless it was just installed as the new baseline (the `null` branch above).
-          if previous ne current then current.release()
+          // Free this frame unless it was just installed as the new baseline (the `None` branch above).
+          if !previous.exists(_ eq current) then current.release()
           throw e
       finally
         if counted then
           gate.synchronized:
             if diffInFlight.decrementAndGet() == 0 then gate.notifyAll()
+
+    /** FrameDiff's front end: grayscale plus optional blur. */
+    private def prepare(mat: Mat): Managed[Mat] =
+      require(
+        mat.channels == 1 || mat.channels >= 3,
+        s"motion detection needs a 1-channel or 3+-channel frame, got ${mat.channels} channels"
+      )
+      val side = Preconditions.kernelSide("frameDifference", blurRadius, "blurRadius").toDouble
+      // gaussianBlur allocates its own destination and only borrows its receiver, so when the frame is
+      // already grey and a blur follows, it is blurred directly — no defensive clone (the clone was freed
+      // unused, ~40% of this per-frame front end). A clone is kept only for the already-grey, no-blur
+      // case, where it is the ownership tax: the caller keeps `mat`, so we cannot hand back a view of it.
+      (mat.channels >= 3, blurRadius > 0) match
+        case (true, true) => mat.cvtColor(ColorConversion.BgrToGray).pipe(_.gaussianBlur(Size(side, side)))
+        case (true, false) => mat.cvtColor(ColorConversion.BgrToGray)
+        case (false, true) => mat.gaussianBlur(Size(side, side))
+        case (false, false) => Managed(mat.clone())
 
     private def difference(baseline: Mat, frame: Mat): Motion =
       baseline
@@ -292,13 +291,13 @@ object MotionDetector:
           gate.synchronized:
             while diffInFlight.get() > 0 do gate.wait()
             val pending = previous
-            previous = null
+            previous = None
             pending
         catch
           case interrupted: InterruptedException =>
             Thread.currentThread().interrupt()
             throw interrupted
-      if dropped != null then dropped.release()
+      dropped.foreach(_.release())
 
   private final class BgSubtract(
       initial: Managed[BackgroundSubtractorMOG2],

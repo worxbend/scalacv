@@ -39,7 +39,7 @@ choice, and for local development the lazy answer is fine. For a production buil
 ```scala
 // Works on every machine you will ever own. Ships about 408 MB to every machine
 // you will ever run.
-mvn"org.bytedeco:opencv-platform:4.13.0-1.5.13"
+mvn"org.bytedeco:opencv-platform:4.14.0-1.5.14"
 ```
 ]
 
@@ -53,8 +53,8 @@ every registry garbage-collection pass you will ever run.
 ```scala
 def mvnDeps = Seq(
   mvn"com.worxbend::scalacv:0.4.2",
-  mvn"org.bytedeco:opencv:4.13.0-1.5.13;classifier=linux-x86_64",
-  mvn"org.bytedeco:openblas:0.3.31-1.5.13;classifier=linux-x86_64"
+  mvn"org.bytedeco:opencv:4.14.0-1.5.14;classifier=linux-x86_64",
+  mvn"org.bytedeco:openblas:0.3.34-1.5.14;classifier=linux-x86_64"
 )
 ```
 ]

@@ -176,10 +176,7 @@ class OpenCvLoaderTest extends munit.FunSuite:
       val root = Files.createDirectory(dir.resolve("linux-x86_64"))
       val outside = Files.createFile(dir.resolve("libopencv_highgui.so.5.0.0"))
       val real = Files.createFile(root.resolve("libopencv_core.so.413"))
-      val escaping =
-        try Files.createSymbolicLink(root.resolve("libopencv_highgui.so"), outside)
-        catch case _: Exception => null
-      assume(escaping != null, "the filesystem allows symlinks")
+      val escaping = TempDirs.symbolicLink(root.resolve("libopencv_highgui.so"), outside)
       assert(OpenCv.withinRoot(root.toFile, real.toFile), "a real file under the root is kept")
       assert(!OpenCv.withinRoot(root.toFile, escaping.toFile), "a symlink out of the root is dropped")
 
@@ -242,10 +239,7 @@ class OpenCvLoaderTest extends munit.FunSuite:
       val root = Files.createDirectory(dir.resolve("linux-x86_64"))
       val outside = Files.createFile(dir.resolve("libopencv_highgui.so.5.0.0"))
       val real = Files.createFile(root.resolve("libopencv_core.so.413"))
-      val escaping =
-        try Files.createSymbolicLink(root.resolve("libopencv_highgui.so"), outside)
-        catch case _: Exception => null
-      assume(escaping != null, "the filesystem allows symlinks")
+      val escaping = TempDirs.symbolicLink(root.resolve("libopencv_highgui.so"), outside)
       assertEquals(
         OpenCv.collectLibs(root.toFile, root.toFile).map(_.getName).sorted,
         List(real.toFile.getName)

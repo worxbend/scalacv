@@ -20,9 +20,6 @@ import scalacv.*
   */
 object BackgroundEffect:
 
-  /** The largest radius whose kernel side `radius * 2 + 1` still fits in an `Int`. */
-  private val MaxRadius = Preconditions.MaxKernelRadius
-
   /** fg where `mask` is white, `bg` where black, feathered across the edge. `fg`, `bg` and `mask` are all
     * borrowed and must share the image size; `mask` is `CV_8UC1`. Returns a new owned `CV_8UC3` Mat.
     */
@@ -42,7 +39,7 @@ object BackgroundEffect:
       s"the background (${bg.cols}x${bg.rows}) must match the image (${fg.cols}x${fg.rows})"
     )
     require(feather >= 0, s"feather cannot be negative, got $feather")
-    require(feather <= MaxRadius, s"alphaBlend feather $feather is too large")
+    val side = Preconditions.kernelSide("alphaBlend", feather, "feather").toDouble
     // One `orThrow` around the whole block rather than eight around the individual calls. Every step below
     // is part of one operation from a caller's point of view, and OpenCV's own message already quotes the
     // failing C++ expression; what it cannot say is which scalacv call it came from. A `CvError` raised
@@ -53,7 +50,6 @@ object BackgroundEffect:
         // complement, each widened to 3 channels only once computed.
         val alpha1 = own(Mat())
         if feather > 0 then
-          val side = (feather * 2 + 1).toDouble
           own.adopt(mask.gaussianBlur(Size(side, side))).convertTo(alpha1, CvType.CV_32F, 1.0 / 255.0)
         else mask.convertTo(alpha1, CvType.CV_32F, 1.0 / 255.0)
         val alpha3 = own(Mat())
@@ -79,8 +75,7 @@ object BackgroundEffect:
   /** Blurs the background behind `mask`, keeping the person sharp. Borrows `image` and `mask`. */
   private[vision] def blur(image: Mat, mask: Mat, strength: Int, feather: Int): Managed[Mat] =
     require(strength >= 1, s"blur strength must be ≥ 1, got $strength")
-    require(strength <= MaxRadius, s"blurBackground strength $strength is too large")
-    val side = (strength * 2 + 1).toDouble
+    val side = Preconditions.kernelSide("blurBackground", strength, "strength").toDouble
     image.gaussianBlur(Size(side, side)).replacing(bg => alphaBlend(image, bg, mask, feather))
 
   /** Replaces the background behind `mask` with `background` (resized to fit). Borrows all three. */
@@ -113,18 +108,21 @@ object Segmenter:
     */
   def decodeMask(output: Mat, imageSize: Size, threshold: Float = 0.5f): Image =
     val shape = TensorShape.validate(output, imageSize)
-    require(threshold.isFinite && threshold >= 0 && threshold <= 1, "threshold must be in [0,1]")
+    require(
+      threshold.isFinite && threshold >= 0 && threshold <= 1,
+      s"threshold must be in [0,1], got $threshold"
+    )
     val dims = output.dims
     require(dims == 3 || dims == 4, s"expected a [1,C,H,W] or [C,H,W] segmentation tensor, got $dims dims")
-    require(dims != 4 || shape.head == 1, "segmentation batch size must be one")
+    require(dims != 4 || shape.head == 1, s"segmentation batch size must be one, got ${shape.head}")
     val (c, h, w) =
       if dims == 4 then (output.size(1), output.size(2), output.size(3))
       else (output.size(0), output.size(1), output.size(2))
-    val channel = if c >= 2 then c - 1 else 0 // last channel = foreground for a 2-class output
+    val foreground = c - 1 // the last plane is foreground for any C >= 1 (validated above)
     Producing[Image]: keep =>
       Managed.use(output.reshape(1, c)): flat => // c rows x (h*w)
         val plane = Array.ofDim[Float](h * w)
-        flat.get(channel, 0, plane)
+        flat.get(foreground, 0, plane)
         Managed.use(Mat(h, w, CvType.CV_8UC1)): small =>
           val bytes = plane.map(p => (if p >= threshold then 255 else 0).toByte)
           small.put(0, 0, bytes)

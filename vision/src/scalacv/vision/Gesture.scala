@@ -44,14 +44,14 @@ object GestureRecognizer:
       kp(tip).score >= minScore && kp(joint).score >= minScore &&
         kp(tip).point.distanceTo(wrist) > kp(joint).point.distanceTo(wrist)
 
-    def fingerExtended(finger: Int): Boolean =
+    def fingerExtended(finger: Hand21Finger): Boolean =
       extended(PoseTopology.hand21Tip(finger), PoseTopology.hand21Pip(finger))
 
-    val thumb = fingerExtended(0)
-    val index = fingerExtended(1)
-    val middle = fingerExtended(2)
-    val ring = fingerExtended(3)
-    val pinky = fingerExtended(4)
+    val thumb = fingerExtended(Hand21Finger.Thumb)
+    val index = fingerExtended(Hand21Finger.Index)
+    val middle = fingerExtended(Hand21Finger.Middle)
+    val ring = fingerExtended(Hand21Finger.Ring)
+    val pinky = fingerExtended(Hand21Finger.Pinky)
 
     (thumb, index, middle, ring, pinky) match
       case (false, false, false, false, false) => HandGesture.Fist

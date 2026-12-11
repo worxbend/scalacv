@@ -24,7 +24,7 @@ Every absolute figure below came from a single developer machine running OpenJDK
 
 ### What the harness does
 
-The `benchmarks` module is a small plain-JVM harness — deliberately not [JMH](https://openjdk.org/projects/code-tools/jmh/), whose compile-time annotation processor is awkward to wire into Mill 1.1.7 alongside the JNI natives. **JNI** is the Java Native Interface, the bridge the JVM crosses to call OpenCV's C++ code; it matters here because every operation being timed spends most of its life on the far side of that bridge, where the JIT compiler cannot see or optimise it.
+The `benchmarks` module is a small plain-JVM harness — deliberately not [JMH](https://openjdk.org/projects/code-tools/jmh/), whose compile-time annotation processor is awkward to wire into Mill 1.1.x alongside the JNI natives. **JNI** is the Java Native Interface, the bridge the JVM crosses to call OpenCV's C++ code; it matters here because every operation being timed spends most of its life on the far side of that bridge, where the JIT compiler cannot see or optimise it.
 
 `Bench.measure(name, warmup, iterations)(body)` does four things, in this order:
 

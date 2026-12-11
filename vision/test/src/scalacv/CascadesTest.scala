@@ -6,7 +6,7 @@ import org.bytedeco.javacpp.Loader
 import org.opencv.core.{CvType, Mat, Point as CvPoint, Scalar as CvScalar, Size as CvSize}
 import org.opencv.imgproc.Imgproc
 
-import scalacv.TestEither.orFail
+import scalacv.TestEither.{leftOrFail, orFail}
 import scalacv.vision.*
 
 /** The point of this suite is the *loud* failure.
@@ -79,7 +79,11 @@ class CascadesTest extends munit.FunSuite:
     val junk = Files.createTempFile("scalacv-not-a-cascade", ".xml")
     try
       Files.writeString(junk, "this is not a cascade\n")
-      assert(Cascades.loadFrom(junk.toString).isLeft, "a malformed cascade XML must not load")
+      val malformed = Cascades.loadFrom(junk.toString).leftOrFail
+      assert(
+        malformed.isInstanceOf[CvError.NativeCall],
+        s"a malformed cascade XML must not load, got $malformed"
+      )
     finally Files.deleteIfExists(junk)
 
   test("detect on a blank image returns no rectangles and does not throw"):
@@ -135,7 +139,7 @@ class CascadesTest extends munit.FunSuite:
 
   test("detect finds a synthetic face, and minSize filters it out again"):
     Cascades.load(CascadeName.FrontalFaceAlt) match
-      case Left(e) => fail(s"could not load the frontal-face cascade: ${e.getMessage}")
+      case Left(e) => fail(s"could not load the frontal-face cascade: ${e.getMessage}", e)
       case Right(managed) =>
         managed.use: classifier =>
           val face = syntheticFace()

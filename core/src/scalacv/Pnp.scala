@@ -52,6 +52,24 @@ enum PnpSolver(val cvValue: Int):
   */
 private[scalacv] object Pnp:
 
+  /** Distinct correspondences SQPnP needs; every other solver needs [[MinPointsDefault]]. */
+  private val MinPointsSqPnP = 3
+
+  /** Distinct correspondences the non-SQPnP solvers need. */
+  private val MinPointsDefault = 4
+
+  /** How far in front of the camera (camera-frame `z`, in object units) a point must lie to count. */
+  private val InFrontEpsilon = 1e-9
+
+  /** The squared normal length below which a set of points is treated as collinear (rank < 2). */
+  private val RankEpsilon = 1e-12
+
+  /** The RMS reprojection error, in pixels, the gate always tolerates however small the points' span. */
+  private val ReprojectionFloorPx = 8.0
+
+  /** The RMS reprojection error tolerated as a fraction of the image points' diagonal span. */
+  private val ReprojectionSpanFraction = 0.05
+
   /** Runs `solvePnP` for `objectPoints`/`imagePoints` under `intrinsics` with `solver`, decoding with
     * `decode` while the output Mats (and the scope owning them) are still alive. `decode` receives the scope
     * so it can own any further Mats the decode itself needs (a rotation matrix, the RQ decomposition's factor
@@ -73,7 +91,7 @@ private[scalacv] object Pnp:
     require(objectPoints.size == imagePoints.size, "need one image point per object point")
     val world = objectPoints.map(p => Vector(p.x, p.y, p.z))
     val pixels = imagePoints.map(p => Vector(p.x, p.y, 0.0))
-    val minimum = if solver == PnpSolver.SQPnP then 3 else 4
+    val minimum = if solver == PnpSolver.SQPnP then MinPointsSqPnP else MinPointsDefault
     val wellPosed = world.distinct.size >= minimum && pixels.distinct.size >= minimum &&
       hasPlane(world) && hasPlane(pixels)
     if !wellPosed then Right(None)
@@ -94,7 +112,8 @@ private[scalacv] object Pnp:
           Calib3d.Rodrigues(rvec, rotation)
           val r = Mats.readMatrix(rotation, 3, 3)
           val t = Mats.readColumn(tvec, 3)
-          val inFront = obj.toArray.forall(p => r(2)(0) * p.x + r(2)(1) * p.y + r(2)(2) * p.z + t(2) > 1e-9)
+          val inFront =
+            obj.toArray.forall(p => r(2)(0) * p.x + r(2)(1) * p.y + r(2)(2) * p.z + t(2) > InFrontEpsilon)
           val projected = own(MatOfPoint2f())
           Calib3d.projectPoints(obj, rvec, tvec, camera, distortion, projected)
           inFront && withinReprojectionGate(projected, imagePoints)
@@ -118,7 +137,7 @@ private[scalacv] object Pnp:
         val axis = normalized.maxBy(v => v.map(x => x * x).sum)
         normalized.exists: v =>
           val normal = RigidTransform.cross(axis, v)
-          RigidTransform.dot(normal, normal) > 1e-12
+          RigidTransform.dot(normal, normal) > RankEpsilon
 
   /** Whether the reprojection error of `projected` against `pixels` passes the sanity gate. */
   private def withinReprojectionGate(projected: MatOfPoint2f, pixels: Seq[Point]): Boolean =
@@ -128,4 +147,7 @@ private[scalacv] object Pnp:
     val span =
       math.hypot(pixels.map(_.x).max - pixels.map(_.x).min, pixels.map(_.y).max - pixels.map(_.y).min)
     errors.forall(_.isFinite) && math
-      .sqrt(errors.map(e => e * e).sum / errors.size) <= math.max(8.0, span * 0.05)
+      .sqrt(errors.map(e => e * e).sum / errors.size) <= math.max(
+      ReprojectionFloorPx,
+      span * ReprojectionSpanFraction
+    )

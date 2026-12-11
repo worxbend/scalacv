@@ -58,7 +58,7 @@ class LeakTest extends SuiteTempDirectories:
         .blur(2)
         .canny(80, 160)
         .bytes(".png")
-        .fold(throw _, _ => ())
+        .orFail
 
   test("blurBackground on the error path frees the receiver — no leak per failed call (F1)"):
     // A size-mismatched mask makes every call throw; the fix frees the receiver on that path. A regression

@@ -77,7 +77,7 @@ class ModelLoaderTest extends munit.FunSuite:
         missingDetails = "no file here",
         validate = m => Option.when(m.empty())("an empty Mat is not a model")
       )(Mat(2, 2, CvType.CV_8UC1)) match
-        case Left(e) => fail(s"a usable handle should load: $e")
+        case Left(e) => fail(s"a usable handle should load: $e", e)
         case Right(mat) => mat.release()
 
   test("an unreadable file is a Left saying so, before any native call runs"):

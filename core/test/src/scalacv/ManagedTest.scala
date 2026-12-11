@@ -93,7 +93,10 @@ class ManagedTest extends munit.FunSuite:
 
   test("use releases when the body throws"):
     val m = Managed(Mat(8, 8, CvType.CV_8UC1))
-    intercept[RuntimeException](m.use(_ => throw RuntimeException("boom")))
+    val boom = RuntimeException("boom")
+    val thrown = intercept[RuntimeException](m.use(_ => throw boom))
+    assert(thrown eq boom, s"use must rethrow the body's own exception, got $thrown")
+    assertEquals(thrown.getSuppressed.toList, Nil, "releasing the Mat must not fail")
     assert(m.isReleased, "the Mat must still be released when the body throws")
 
   test("Using.Manager releases every Mat, in reverse order"):
@@ -118,12 +121,14 @@ class ManagedTest extends munit.FunSuite:
   test("scope releases what it acquired when the body throws, and rethrows the original error"):
     val freed = List.newBuilder[String]
     given Releasable[String] = s => { freed += s; () }
-    val e = intercept[RuntimeException]:
+    val boom = RuntimeException("boom")
+    val thrown = intercept[RuntimeException]:
       Managed.scope: own =>
         own("first")
         own("second")
-        throw RuntimeException("boom")
-    assertEquals(e.getMessage, "boom")
+        throw boom
+    assert(thrown eq boom, s"scope must rethrow the body's own exception, got $thrown")
+    assertEquals(thrown.getSuppressed.toList, Nil, "the releases themselves did not fail")
     assertEquals(freed.result(), List("second", "first"))
 
   test("scope frees the Mats already acquired when a later allocation throws"):

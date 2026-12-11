@@ -6,7 +6,7 @@ import org.opencv.core as cv
 import org.opencv.core.{CvType, Mat}
 import org.opencv.imgproc.Imgproc
 
-import scalacv.TestEither.orFail
+import scalacv.TestEither.{leftOrFail, orFail}
 import scalacv.vision.*
 
 /** [[MotionDetector]] on synthetic frames: a static grey scene with a white square that we move. No camera
@@ -70,7 +70,9 @@ class MotionTest extends munit.FunSuite:
 
   test("detect on non-image bytes is a Left, not a throw"):
     val d = MotionDetector.frameDifference()
-    try assert(d.detect(Array[Byte](1, 2, 3)).isLeft)
+    try
+      val garbage = d.detect(Array[Byte](1, 2, 3)).leftOrFail
+      assert(garbage.isInstanceOf[CvError.DecodeFailed], s"expected DecodeFailed, got $garbage")
     finally d.close()
 
   test("reset drops the baseline so the next frame is fresh"):

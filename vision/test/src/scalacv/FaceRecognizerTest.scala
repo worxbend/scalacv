@@ -2,6 +2,7 @@ package scalacv
 
 import java.nio.file.Files
 
+import scalacv.TestEither.leftOrFail
 import scalacv.vision.*
 
 /** Face recognition: the embedding metrics and Gallery lookup (no model needed), load-error handling, and a
@@ -82,12 +83,18 @@ class FaceRecognizerTest extends munit.FunSuite:
       assertEquals(flat.last, 0.5f)
 
   test("load rejects a missing path with a Left, not an exception"):
-    assert(FaceRecognizer.load("/no/such/sface.onnx").isLeft)
+    val missing = FaceRecognizer.load("/no/such/sface.onnx").leftOrFail
+    assert(missing.isInstanceOf[CvError.LoadFailed], s"expected LoadFailed, got $missing")
 
   test("load rejects a file that is not an SFace network"):
     val junk = Files.createTempFile("scalacv-not-sface", ".onnx")
     Files.write(junk, "not a model".getBytes)
-    try assert(FaceRecognizer.load(junk.toString).isLeft)
+    try
+      val notSface = FaceRecognizer.load(junk.toString).leftOrFail
+      assert(
+        notSface.isInstanceOf[CvError.NativeCall],
+        s"the ONNX importer's failure is a NativeCall, got $notSface"
+      )
     finally Files.deleteIfExists(junk)
 
   test("load on an empty file, or a text file masquerading as .onnx, is a Left naming the path"):
@@ -118,7 +125,7 @@ class FaceRecognizerTest extends munit.FunSuite:
       1.0f
     )
     FaceRecognizer.load(model.get) match
-      case Left(e) => fail(s"could not load the supplied SFace model: $e")
+      case Left(e) => fail(s"could not load the supplied SFace model: $e", e)
       case Right(recognizer) =>
         try
           val scene = drawFaceScene()

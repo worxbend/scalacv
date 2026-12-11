@@ -4,14 +4,7 @@ import java.io.{File, IOException}
 import java.net.{InetSocketAddress, URI}
 import java.nio.channels.FileChannel
 import java.nio.charset.StandardCharsets.UTF_8
-import java.nio.file.{
-  AtomicMoveNotSupportedException,
-  FileSystemException,
-  FileSystems,
-  Files,
-  Path,
-  StandardOpenOption
-}
+import java.nio.file.{AtomicMoveNotSupportedException, FileSystems, Files, Path, StandardOpenOption}
 import java.security.MessageDigest
 import java.util.concurrent.atomic.{AtomicInteger, AtomicReference}
 import java.util.concurrent.{Callable, ConcurrentLinkedQueue, CountDownLatch, Executors, FutureTask, TimeUnit}
@@ -22,7 +15,7 @@ import scala.util.Using
 
 import com.sun.net.httpserver.{HttpExchange, HttpServer}
 
-import scalacv.TestEither.orFail
+import scalacv.TestEither.{leftOrFail, orFail}
 
 class ModelCacheTest extends munit.FunSuite:
   import ModelCacheTest.*
@@ -146,19 +139,6 @@ class ModelCacheTest extends munit.FunSuite:
           pool.shutdownNow()
           assert(pool.awaitTermination(TimeoutSeconds, TimeUnit.SECONDS))
 
-  private def symbolicLink(link: Path, target: Path): Path =
-    try Files.createSymbolicLink(link, target)
-    catch
-      case _: UnsupportedOperationException =>
-        assume(false, "symbolic links are unsupported by this filesystem")
-        link
-      case error: FileSystemException if Option(error.getReason).exists(reason =>
-            val lower = reason.toLowerCase(Locale.ROOT)
-            lower.contains("not supported") || lower.contains("privilege is not held")
-          ) =>
-        assume(false, s"symbolic links are unavailable: ${error.getReason}")
-        link
-
   private def contendingFetches(
       first: ModelSpec,
       firstRoot: Path,
@@ -226,7 +206,7 @@ class ModelCacheTest extends munit.FunSuite:
   test("real and symlink cache roots coalesce concurrent misses into one download"):
     withDirectory: dir =>
       val root = Files.createDirectory(dir.resolve("cache"))
-      val alias = symbolicLink(dir.resolve("alias"), root)
+      val alias = TempDirs.symbolicLink(dir.resolve("alias"), root)
       val bytes = "same cache through two root paths".getBytes(UTF_8)
       withServer(bytes): server =>
         import server.{requests, url}
@@ -268,7 +248,7 @@ class ModelCacheTest extends munit.FunSuite:
       for i <- 0 until 96 do
         val original = source(dir, s"revision-$i")
         val spec = ModelSpec(".lock", original.urls, original.sha256.get)
-        assert(Models.fetchCached(spec, root).isRight)
+        Models.fetchCached(spec, root).orFail
       assert(lockFileCount(root) <= ModelCache.StripeCount.toLong)
 
   test("publication fails closed when atomic move is unsupported, preserving the old target"):
@@ -402,7 +382,7 @@ class ModelCacheTest extends munit.FunSuite:
         worker.foreach(_.interrupt())
         stop(process)
         worker.foreach(_.join(TimeoutMillis))
-      assert(Models.fetchCached(spec, root).isRight)
+      Models.fetchCached(spec, root).orFail
 
   test("interruption cleans a download and a JVM lock waiter without trying a second mirror"):
     withDirectory: dir =>
@@ -424,7 +404,7 @@ class ModelCacheTest extends munit.FunSuite:
           assertEquals(requests.get(), 1)
           assert(!Files.exists(entryPath(root, spec)))
           assertEquals(partFiles(root), Nil)
-          assert(Models.fetchCached(local, root).isRight)
+          Models.fetchCached(local, root).orFail
         finally
           owner.interrupt()
           waiter.foreach(_.interrupt())
@@ -486,9 +466,17 @@ class ModelCacheTest extends munit.FunSuite:
       Files.writeString(target, "evil bytes")
       Files.setLastModifiedTime(target, time)
       Files.delete(Path.of(URI.create(spec.urls.head)))
-      assert(Models.fetchCached(spec, root).isLeft)
+      val tampered = Models.fetchCached(spec, root).leftOrFail
+      assert(
+        tampered.isInstanceOf[CvError.LoadFailed],
+        s"a tampered entry must fail as LoadFailed, got $tampered"
+      )
       assertEquals(Files.readString(target), "evil bytes")
-      assert(Models.fetchCached(spec, dir.resolve("other-namespace")).isLeft)
+      val foreign = Models.fetchCached(spec, dir.resolve("other-namespace")).leftOrFail
+      assert(
+        foreign.isInstanceOf[CvError.LoadFailed],
+        s"a missing source must fail as LoadFailed, got $foreign"
+      )
       assertEquals(partFiles(dir), Nil)
 
   test("cache rejects symlinked layout components and entries instead of following them"):
@@ -497,13 +485,21 @@ class ModelCacheTest extends munit.FunSuite:
       val outside = Files.createDirectory(dir.resolve("outside"))
       for component <- Seq("sha256", ".locks") do
         val root = Files.createDirectory(dir.resolve("cache-" + component))
-        symbolicLink(root.resolve(component), outside)
-        assert(Models.fetchCached(spec, root).isLeft)
+        TempDirs.symbolicLink(root.resolve(component), outside)
+        val linked = Models.fetchCached(spec, root).leftOrFail
+        assert(
+          linked.isInstanceOf[CvError.LoadFailed],
+          s"a symlinked $component must fail as LoadFailed, got $linked"
+        )
         assertEquals(Using.resource(Files.list(outside))(_.count()), 0L)
       val root = Files.createDirectory(dir.resolve("entry-cache"))
       val entryDir = Files.createDirectories(root.resolve("sha256").resolve(spec.sha256.get))
-      symbolicLink(entryDir.resolve(spec.fileName), Path.of(URI.create(spec.urls.head)))
-      assert(Models.fetchCached(spec, root).isLeft)
+      TempDirs.symbolicLink(entryDir.resolve(spec.fileName), Path.of(URI.create(spec.urls.head)))
+      val linkedEntry = Models.fetchCached(spec, root).leftOrFail
+      assert(
+        linkedEntry.isInstanceOf[CvError.LoadFailed],
+        s"a symlinked entry must fail as LoadFailed, got $linkedEntry"
+      )
 
   test("cached fetch rejects malformed pins and escaping filenames before creating any directories"):
     withDirectory: dir =>
@@ -515,7 +511,8 @@ class ModelCacheTest extends munit.FunSuite:
           .map(name => ModelSpec(name, good.urls, good.sha256.get))
       invalid.zipWithIndex.foreach: (spec, i) =>
         val root = dir.resolve(s"invalid-$i")
-        assert(Models.fetchCached(spec, root).isLeft, spec.toString)
+        val rejected = Models.fetchCached(spec, root).leftOrFail
+        assert(rejected.isInstanceOf[CvError.LoadFailed], s"$spec must fail as LoadFailed, got $rejected")
         assert(!Files.exists(root))
       val lower = Models.fetchCached(good, dir.resolve("valid"))
       assertEquals(

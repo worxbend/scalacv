@@ -111,7 +111,7 @@ class FaceDetectTest extends munit.FunSuite:
   /** Builds a detector, fails the test if it cannot be built, and always releases it. */
   private def withDetector[A](scoreThreshold: Float = 0.5f)(f: FaceDetectorYN => A): A =
     FaceDetect.create(modelPath, Size(320, 320), scoreThreshold) match
-      case Left(e) => fail(s"could not build a detector from the downloaded model: $e")
+      case Left(e) => fail(s"could not build a detector from the downloaded model: $e", e)
       case Right(d) => d.use(f)
 
   private def near(actual: Point, expected: Point, tolerance: Double, what: String): Unit =
@@ -127,7 +127,7 @@ class FaceDetectTest extends munit.FunSuite:
     val missing = modelDir.resolve("definitely-not-here.onnx").toString
     FaceDetect.create(missing, Size(320, 320)) match
       case Left(CvError.LoadFailed(resource, _)) => assertEquals(resource, missing)
-      case Left(e) => fail(s"wrong error for a missing model: $e")
+      case Left(e) => fail(s"wrong error for a missing model: $e", e)
       case Right(d) =>
         d.release()
         fail("create accepted a model path that does not exist")
@@ -258,8 +258,7 @@ class FaceDetectTest extends munit.FunSuite:
     // like before FaceDetect's Releasable zeroed nativeObj first, so: build a batch, free them, and
     // insist the collector actually gets to them while the process is still standing.
     val path = modelPath
-    for _ <- 1 to 16 do
-      FaceDetect.create(path, Size(320, 320)).fold(e => fail(s"create failed: $e"), _.release())
+    for _ <- 1 to 16 do FaceDetect.create(path, Size(320, 320)).orFail.release()
     for _ <- 1 to 3 do
       System.gc()
       System.runFinalization()
@@ -285,7 +284,7 @@ class FaceDetectTest extends munit.FunSuite:
       // Exactly the right length, wrong bytes: a size check on its own accepts this file.
       Files.write(target, Array.fill(FaceDetect.ModelSizeBytes.toInt)(0x41.toByte)): Unit
       FaceDetect.downloadModel(dir) match
-        case Left(e) => fail(s"could not re-fetch over a corrupt cache: $e")
+        case Left(e) => fail(s"could not re-fetch over a corrupt cache: $e", e)
         case Right(p) =>
           assertEquals(p, target)
           assertEquals(sha256(p), FaceDetect.ModelSha256, "the corrupt cached file was returned as-is")

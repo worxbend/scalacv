@@ -81,7 +81,7 @@ object Deps {
     *
     *   - `--enable-native-access` silences the JEP 472 warning `System.load` emits (JDK 24+).
     *   - `--sun-misc-unsafe-memory-access=allow` silences four lines that scala3-library 3.3.8's `LazyVals$`
-    *     provokes — a direct consequence of pairing D2 (publish on the LTS) with D10 (build on 25), and
+    *     provokes — a direct consequence of publishing on the LTS while building on JDK 25, and
     *     cosmetic, but otherwise a preface to every example run.
     */
   def runtimeJvmArgs(jvmMajor: Int): Seq[String] =
@@ -253,9 +253,10 @@ trait SharedPixelHash extends JavaModule {
   def sources = Task(super.sources() :+ sharedPixelHash())
 }
 
-/** Compiles core.test's `TempDirs.scala`, `ChildJvm.scala` and `TestEither.scala` into a test module that does
-  * not depend on core.test, so every suite deletes temp trees, starts probe JVMs and unwraps results one way. Same source-only sharing as
-  * [[SharedPixelHash]]; `TempDirs.scala` holds a munit trait, so the module must be a munit test module.
+/** Compiles core.test's `TempDirs.scala`, `ChildJvm.scala` and `TestEither.scala` into a test module that
+  * does not depend on core.test, so every suite deletes temp trees, starts probe JVMs and unwraps results
+  * one way. Same source-only sharing as [[SharedPixelHash]]; `TempDirs.scala` holds a munit trait, so the
+  * module must be a munit test module.
   */
 trait SharedTestSupport extends JavaModule {
   def sharedTestSupport = Task.Sources(
@@ -398,7 +399,7 @@ object zio extends ScalacvPublishModule {
   def moduleDeps = Seq(core)
   def mvnDeps = Seq(mvn"dev.zio::zio:${Deps.zio}", mvn"dev.zio::zio-streams:${Deps.zio}")
 
-  /* zio-test rather than munit here (D6): the module under test is ZIO, so its own effects are
+  /* zio-test rather than munit here: the module under test is ZIO, so its own effects are
    * the natural thing to write assertions in. Natives are still needed at run time. Same one-JVM-
    * per-suite isolation and empty-discovery guard as the munit modules (ScalacvTestIsolation). */
   object test extends ScalaTests with ScalacvTestModule {
@@ -423,7 +424,7 @@ object examples extends HeadlessApp {
   def moduleDeps = Seq(core, vision, graphs)
   def mvnDeps = Deps.opencvNatives
 
-  /* The Track D gate is "CannyEdges + QrDecode produce asserted file output in CI". That means
+  /* CannyEdges and QrDecode must produce asserted file output in CI. That means
    * the examples need real assertions, not just successful compilation, so each example is a
    * pure function returning its result and this suite drives them. */
   object test extends ScalaTests with ScalacvTests with SharedTestSupport
@@ -461,6 +462,9 @@ object benchmarks extends HeadlessApp with SharedPixelHash {
   // HeadlessApp keeps toBufferedImage benchmarks from opening a window; the GC/JIT flags used for a run
   // are printed by the harness so a run is reproducible. SharedPixelHash gives the benchmarks the same
   // pixel-exact regression key the tests use.
+
+  /* Unit tests for the harness itself: statistics, iteration tiers, thread restore, fixture determinism. */
+  object test extends ScalaTests with ScalacvTests
 }
 
 /** JavaFX examples. Deliberately excluded from CI and never published: OpenJFX resolves per-host through the
@@ -478,11 +482,11 @@ object `examples-gui` extends ScalacvModule {
   )
 }
 
-/** A unified API reference across the published non-effect modules (core, vision, graphs — all in package
-  * `scalacv`). Unpublished; it exists only so the docs site can present ONE Scaladoc site instead of three,
+/** A unified API reference across the published non-effect modules: core in `scalacv`, vision in
+  * `scalacv.vision`, graphs in `scalacv.graphs`. Unpublished; it exists only so the docs site can present ONE Scaladoc site instead of three,
   * matching the site's `/api/core/scalacv/…` deep links (many of which point at vision/graphs types like
-  * `FaceRecognizer`, `Color`, `Calibration`). `zio` stays separate — it lives in `scalacv.zio` and pulls in
-  * the effect dependency, so it gets its own `/api/zio`.
+  * `FaceRecognizer`, `Color`, `Calibration`). `zio` is excluded for its effect dependency, so it gets its
+  * own `/api/zio`.
   */
 object apidocs extends ScalacvModule {
   def moduleDeps = Seq(core, vision, graphs)

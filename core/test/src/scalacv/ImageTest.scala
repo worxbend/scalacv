@@ -32,7 +32,6 @@ class ImageTest extends munit.FunSuite:
   test("decode → gray → blur → canny → bytes produces a PNG and consumes the image"):
     val img = sample()
     val out = img.gray.blur(2).canny(80, 160).bytes(".png")
-    assert(out.isRight, s"expected encoded bytes, got $out")
     assert(out.orFail.nonEmpty)
 
   test("a transform spends the image it was called on"):
@@ -60,7 +59,7 @@ class ImageTest extends munit.FunSuite:
     val img = sample()
     val tmp = Files.createTempFile("scalacv-image-", ".png")
     try
-      assert(img.write(tmp.toString).isRight)
+      img.write(tmp.toString).orFail
       intercept[IllegalStateException](img.height)
       assert(Files.size(tmp) > 0)
     finally Files.deleteIfExists(tmp)
@@ -145,7 +144,8 @@ class ImageTest extends munit.FunSuite:
     val branch = img.copy // independent deep copy
     val a = img.gray.bytes(".png")
     val b = branch.canny(80, 160).bytes(".png")
-    assert(a.isRight && b.isRight)
+    a.orFail
+    b.orFail
 
   test("mat borrows the underlying handle without consuming the image"):
     val img = sample()
@@ -156,7 +156,7 @@ class ImageTest extends munit.FunSuite:
   test("markFaces on no faces is a no-op that still yields a writable image"):
     val annotated = sample().markFaces(Seq.empty)
     assertEquals(annotated.width, Width)
-    assert(annotated.bytes(".png").isRight)
+    annotated.bytes(".png").orFail
 
   test("Image.reading closes the image and returns a query result"):
     val tmp = Files.createTempFile("scalacv-reading-", ".png")
@@ -277,7 +277,7 @@ class ImageTest extends munit.FunSuite:
   test("a full expanded pipeline chains and writes without leaking"):
     val out =
       sample().gray.medianBlur(1).adaptiveThreshold().morphology(MorphOp.Open).invert.bytes(".png")
-    assert(out.isRight, s"expected encoded bytes, got $out")
+    assert(out.orFail.nonEmpty)
 
   // -- pixel-level effects: where a marked pixel lands, what the documented formulas produce -------
   //

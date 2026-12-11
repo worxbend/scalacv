@@ -1,5 +1,7 @@
 package scalacv
 
+import scala.util.Using
+
 import org.opencv.videoio.VideoCapture
 
 /* High-level video capture — reading a camera or a video file as owned [[Image]]s. The writer side lives in
@@ -34,6 +36,15 @@ import org.opencv.videoio.VideoCapture
 final class Camera private (private val handle: Managed[VideoCapture], sourceLabel: String)
     extends AutoCloseable:
 
+  // Instance members rather than companion ones: a companion `private val` read from this class compiles to
+  // a public bytecode field that the API golden would list.
+
+  /** Reads tried per frame before it counts as end-of-stream: enough to ride out a flaky live camera. */
+  private final val DefaultAttemptsPerFrame = 3
+
+  /** The recording frame rate when neither the caller nor the source names one. */
+  private final val FallbackFps = 30.0
+
   /** What the backend claims about this source — advisory, every field a `CAP_PROP_*` query. See
     * [[CaptureInfo]]; a live camera commonly reports `frameCount == 0` and an `fps` of `0` until it warms up.
     */
@@ -61,7 +72,7 @@ final class Camera private (private val handle: Managed[VideoCapture], sourceLab
     * discards a few frames so the auto-exposure loop has converged, which is what stops a snapshot taken
     * immediately after opening from being black. Tune or disable that with `CaptureOptions.warmupFrames`.
     */
-  def snapshot(attemptsPerFrame: Int = 3): Either[CvError, Image] =
+  def snapshot(attemptsPerFrame: Int = DefaultAttemptsPerFrame): Either[CvError, Image] =
     Cv.attempt("snapshot"):
       Video.framesCopied(handle.get, attemptsPerFrame)(_.nextOption()) match
         case Some(frame) => Image.wrap(frame)
@@ -75,7 +86,7 @@ final class Camera private (private val handle: Managed[VideoCapture], sourceLab
     * disconnection), which OpenCV cannot tell apart, so a bounded `attemptsPerFrame` rides out dropped frames
     * without turning a dead camera into an endless loop.
     */
-  def foreach(attemptsPerFrame: Int = 3)(f: Image => Unit): Unit =
+  def foreach(attemptsPerFrame: Int = DefaultAttemptsPerFrame)(f: Image => Unit): Unit =
     Video.frames(handle.get, attemptsPerFrame): frames =>
       frames.foreach(frame => Image.scoped(Image.wrap(Managed(frame.clone())))(f))
 
@@ -90,7 +101,7 @@ final class Camera private (private val handle: Managed[VideoCapture], sourceLab
     * These are live resources in a bare collection, which the type cannot warn you about: prefer [[taking]],
     * which closes them for you, unless you specifically need to hold the frames past a scope.
     */
-  def take(count: Int, attemptsPerFrame: Int = 3): Seq[Image] =
+  def take(count: Int, attemptsPerFrame: Int = DefaultAttemptsPerFrame): Seq[Image] =
     require(count >= 0, s"take count cannot be negative, got $count")
     Video.framesCopied(handle.get, attemptsPerFrame)(_.take(count).map(Image.wrap).toList)
 
@@ -98,8 +109,8 @@ final class Camera private (private val handle: Managed[VideoCapture], sourceLab
     * failure, and on exception. The scoped counterpart to [[take]]: reach for this when you need several
     * frames at once (to compare or composite them) without owning their lifetimes.
     */
-  def taking[A](count: Int, attemptsPerFrame: Int = 3)(use: Seq[Image] => A): A =
-    scala.util.Using.resource(new Image.Scope): scope =>
+  def taking[A](count: Int, attemptsPerFrame: Int = DefaultAttemptsPerFrame)(use: Seq[Image] => A): A =
+    Using.resource(new Image.Scope): scope =>
       val images = take(count, attemptsPerFrame)
       images.foreach(scope.own)
       use(images)
@@ -130,11 +141,16 @@ final class Camera private (private val handle: Managed[VideoCapture], sourceLab
     * @throws IllegalArgumentException
     *   if `transform` returns a frame that is not 8-bit; [[Recorder.write]] rejects it.
     */
-  def recordTo(path: String, fps: Double = 0, codec: Codec = Codec.Mjpg, attemptsPerFrame: Int = 3)(
+  def recordTo(
+      path: String,
+      fps: Double = 0,
+      codec: Codec = Codec.Mjpg,
+      attemptsPerFrame: Int = DefaultAttemptsPerFrame
+  )(
       transform: Image => Image
   ): Either[CvError, Long] =
     val source = info
-    val outFps = if fps > 0 then fps else if source.fps > 0 then source.fps else 30.0
+    val outFps = if fps > 0 then fps else if source.fps > 0 then source.fps else FallbackFps
     var recorder: Option[Recorder] = None
     var written = 0L
     // The recorder waits for a real frame rather than taking its geometry from `info`. Every field of `info`
@@ -158,7 +174,8 @@ final class Camera private (private val handle: Managed[VideoCapture], sourceLab
           s"the frame size changed mid-stream: the recorder was opened at ${rec.size}, then a frame " +
             s"arrived at ${processed.size}"
         )
-      rec.write(processed).fold(e => throw e, _ => written += 1)
+      rec.write(processed).fold(throw _, identity)
+      written += 1
     Cleanup.releasingAfter(recorder.foreach(_.close())):
       try
         foreach(attemptsPerFrame): frame =>

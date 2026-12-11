@@ -10,13 +10,26 @@ import scalacv.*
   * Two faces are compared by the *angle* between their embeddings ([[cosineSimilarity]], higher is more
   * alike) or their [[l2Distance]] (lower is more alike). The vector is plain immutable data, so it outlives
   * every native object and is cheap to store in a [[Gallery]] or a database.
+  *
+  * @throws IllegalArgumentException
+  *   if `values` is empty.
   */
 final case class FaceEmbedding(values: Vector[Float]):
   require(values.nonEmpty, "a face embedding cannot be empty")
 
-  /** Cosine similarity in `[-1, 1]` — SFace's own metric. ~0.36 and above is typically the same person. */
+  private def requireSameLength(other: FaceEmbedding): Unit =
+    require(
+      values.size == other.values.size,
+      s"embeddings must have the same length to compare, got ${values.size} and ${other.values.size}"
+    )
+
+  /** Cosine similarity in `[-1, 1]` — SFace's own metric. ~0.36 and above is typically the same person.
+    *
+    * @throws IllegalArgumentException
+    *   if the embeddings differ in length.
+    */
   def cosineSimilarity(other: FaceEmbedding): Double =
-    require(values.size == other.values.size, "embeddings must have the same length to compare")
+    requireSameLength(other)
     // Every product is widened to Double *before* it is multiplied, not after. `a * b` on two Floats is
     // Float multiplication, and the result is only then widened by `+=`, so each term was being rounded to
     // 24 bits of mantissa while the two norms below — which do carry a `.toDouble` — were not. The
@@ -37,9 +50,12 @@ final case class FaceEmbedding(values: Vector[Float]):
 
   /** Euclidean (L2) distance between the embeddings — SFace's alternative metric, ~1.13 and below is the same
     * person.
+    *
+    * @throws IllegalArgumentException
+    *   if the embeddings differ in length.
     */
   def l2Distance(other: FaceEmbedding): Double =
-    require(values.size == other.values.size, "embeddings must have the same length to compare")
+    requireSameLength(other)
     // Widened before subtracting, for the same reason as [[cosineSimilarity]]: the difference of two Floats
     // is not always representable as a Float, but is always exact as a Double. No intermediate collection
     // either — `identify` runs this (or its sibling) once per enrolled face, so a 128-element Vector

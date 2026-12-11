@@ -271,7 +271,7 @@ def frameStream(capture: VideoCapture, attemptsPerFrame: Int = 1): ZStream[Any, 
 def framesCopied(capture: VideoCapture, attemptsPerFrame: Int = 1)(using
     Releasable[Mat]
 ): ZStream[Any, Throwable, Managed[Mat]] =
-  frameStream(capture, attemptsPerFrame).mapZIO(frame => ZIO.attemptBlocking(Managed(frame.clone())))
+  frameStream(capture, attemptsPerFrame).mapZIO(frame => ZIO.attemptBlocking(cloneFrame(frame)))
 
 /** Safe-by-default sequential frame processing. Each clone is acquired INSIDE an effect-aware bracket, kept
   * live throughout `process`, and released before a result is emitted. Consequently downstream filtering,
@@ -289,7 +289,12 @@ def framesCopied(capture: VideoCapture, attemptsPerFrame: Int = 1)(using
 def processFrames[R, E >: Throwable, B](capture: VideoCapture, attemptsPerFrame: Int = 1)(
     process: Mat => ZIO[R, E, B]
 )(using Releasable[Mat]): ZStream[R, E, B] =
-  processFramesWith(capture, attemptsPerFrame)(frame => Managed(frame.clone()))(process)
+  processFramesWith(capture, attemptsPerFrame)(cloneFrame)(process)
+
+/** An owned copy of a borrowed frame; a native clone failure surfaces as a [[CvError]], as every other op's.
+  */
+private def cloneFrame(frame: BorrowedMat)(using Releasable[Mat]): Managed[Mat] =
+  Managed(Cv.orThrow("frame clone")(frame.clone()))
 
 // Injection seam for acquisition/handoff regression tests; production still uses the shared FrameSource.
 // copy must either return its owned handle or roll back its own partially completed acquisition.

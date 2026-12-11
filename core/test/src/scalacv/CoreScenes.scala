@@ -18,12 +18,18 @@ object CoreScenes:
       Imgproc.circle(m, CvPoint(115, 60), 30, CvScalar(255, 255, 255), -1)
       m
 
+  /** The left edge of [[identifiableFrame]] `i`'s white square. */
+  def identifiableSquareX(i: Int): Int = 4 + i * 8
+
+  /** The uniform background grey of [[identifiableFrame]] `i`. */
+  def identifiableGrey(i: Int, greyStep: Int): Double = (20 + i * greyStep).toDouble
+
   /** Frame `i` of a 96×64 BGR clip that makes a dropped, repeated or reordered frame visible: a uniform grey
-    * of `20 + i * greyStep` and an 8×8 white square whose left edge sits at `4 + i * 8`.
+    * of [[identifiableGrey]] and an 8×8 white square whose left edge sits at [[identifiableSquareX]].
     */
   def identifiableFrame(i: Int, greyStep: Int): Mat =
-    val grey = (20 + i * greyStep).toDouble
-    val squareX = 4 + i * 8
+    val grey = identifiableGrey(i, greyStep)
+    val squareX = identifiableSquareX(i)
     val m = Mat(64, 96, CvType.CV_8UC3, CvScalar(grey, grey, grey))
     Cleanup.releasingOnFailure(m.release()):
       Imgproc.rectangle(m, CvPoint(squareX, 4), CvPoint(squareX + 8, 12), CvScalar(255, 255, 255), -1)

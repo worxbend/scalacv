@@ -9,7 +9,7 @@ import org.opencv.photo.Photo
  * These follow the ownership contract documented on `Mats` to the letter — every op allocates a fresh
  * destination, never writes to or releases its receiver, and hands back a `Managed[Mat]` the caller owns.
  * Most of them share one input contract, the 8-bit 3-channel image, enforced up front by
- * [[Mats.require8Bit3Channel]] so a grey or float input fails as a named programmer error rather than as a
+ * [[Preconditions.require8Bit3Channel]] so a grey or float input fails as a named programmer error rather than as a
  * `CvError.NativeCall` from inside `org.opencv.photo`.
  */
 
@@ -30,7 +30,7 @@ extension (self: Mat)
   /** Stylisation — a smooth, painterly cartoon look via edge-aware smoothing. Needs 8-bit 3-channel input.
     */
   def stylize(strength: Float = 60, detail: Float = 0.45f): Managed[Mat] =
-    Mats.require8Bit3Channel("stylize", self)
+    Preconditions.require8Bit3Channel("stylize", self)
     Mats.produce("stylization")(Photo.stylization(self, _, strength, detail))
 
   /** A colour pencil-sketch rendering. Needs 8-bit 3-channel input. The greyscale sketch OpenCV also computes
@@ -56,7 +56,7 @@ extension (self: Mat)
       detail: Float = 0.07f,
       shade: Float = 0.02f
   ): PencilSketchPair =
-    Mats.require8Bit3Channel("pencilSketchBoth", self)
+    Preconditions.require8Bit3Channel("pencilSketchBoth", self)
     // Not `Mats.produce` — there are two destinations here, so the ownership contract (release everything
     // on failure) is spelled out with two nested guards. Colour is allocated inside grey's guard, so a
     // throwing constructor still frees grey, and the fill is inside colour's guard as well, so a failed fill
@@ -70,21 +70,21 @@ extension (self: Mat)
 
   /** Detail enhancement — boosts local contrast and texture. Needs 8-bit 3-channel input. */
   def detailEnhance(strength: Float = 10, detail: Float = 0.15f): Managed[Mat] =
-    Mats.require8Bit3Channel("detailEnhance", self)
+    Preconditions.require8Bit3Channel("detailEnhance", self)
     Mats.produce("detailEnhance")(Photo.detailEnhance(self, _, strength, detail))
 
   /** Edge-preserving smoothing — flattens texture while keeping edges (the basis of the painterly filters).
     * Needs 8-bit 3-channel input.
     */
   def edgePreserving(strength: Float = 60, detail: Float = 0.4f): Managed[Mat] =
-    Mats.require8Bit3Channel("edgePreserving", self)
+    Preconditions.require8Bit3Channel("edgePreserving", self)
     Mats.produce("edgePreservingFilter")(
       Photo.edgePreservingFilter(self, _, Photo.RECURS_FILTER, strength, detail)
     )
 
   /** Sepia tone, via a colour matrix. Needs 8-bit 3-channel input. */
   def sepia: Managed[Mat] =
-    Mats.require8Bit3Channel("sepia", self)
+    Preconditions.require8Bit3Channel("sepia", self)
     colorTransform("sepia", 0.131, 0.534, 0.272, 0.168, 0.686, 0.349, 0.189, 0.769, 0.393)
 
   /** Gamma correction: `g` < 1 darkens the mid-tones, `g` > 1 lifts them. Needs 8-bit 3-channel input — the
@@ -96,7 +96,7 @@ extension (self: Mat)
     */
   def gamma(g: Double): Managed[Mat] =
     require(g.isFinite && g > 0, s"gamma must be positive, got $g")
-    Mats.require8Bit3Channel("gamma", self)
+    Preconditions.require8Bit3Channel("gamma", self)
     lut(Array.tabulate(256)(i => math.round(math.pow(i / 255.0, 1.0 / g) * 255).toInt.min(255).max(0)))
 
   /** Posterises to `levels` tones per channel. */
@@ -119,7 +119,7 @@ extension (self: Mat)
     */
   def saturate(factor: Double): Managed[Mat] =
     require(factor.isFinite && factor >= 0, s"saturation factor cannot be negative, got $factor")
-    Mats.require8Bit3Channel("saturate", self)
+    Preconditions.require8Bit3Channel("saturate", self)
     self
       .cvtColor(ColorConversion.BgrToGray)
       .pipe(_.cvtColor(ColorConversion.GrayToBgr))
@@ -130,7 +130,7 @@ extension (self: Mat)
     */
   def temperature(shift: Double): Managed[Mat] =
     require(shift >= -1 && shift <= 1, s"temperature shift must be in [-1, 1], got $shift")
-    Mats.require8Bit3Channel("temperature", self)
+    Preconditions.require8Bit3Channel("temperature", self)
     colorTransform("temperature", 1 - 0.3 * shift, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1 + 0.3 * shift)
 
   /** Applies a 3x3 colour matrix, given row-major as `coefficients`, through `Core.transform`. */

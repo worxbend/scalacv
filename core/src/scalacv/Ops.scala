@@ -54,7 +54,7 @@ extension (self: Mat)
       sigmaY: Double = 0,
       border: BorderType = BorderType.Reflect101
   ): Managed[Mat] =
-    Mats.requireKernel("gaussianBlur", kernel, allowZero = true)
+    Preconditions.requireKernel("gaussianBlur", kernel, allowZero = true)
     // `.toInt`, as `requireKernel` truncates: `Size(0.5, 0.5)` is positive as a Double and a 0x0 kernel natively.
     require(
       sigmaX > 0 || kernel.width.toInt > 0,
@@ -78,7 +78,7 @@ extension (self: Mat)
       anchor: Point = Point(-1, -1),
       border: BorderType = BorderType.Reflect101
   ): Managed[Mat] =
-    Mats.requireKernel("boxBlur", kernel, allowZero = false)
+    Preconditions.requireKernel("boxBlur", kernel, allowZero = false)
     BorderType.requireFilterSupport("boxBlur", border)
     Mats.produce("boxBlur")(Imgproc.blur(self, _, kernel.toCv, anchor.toCv, border.cvValue))
 
@@ -177,7 +177,7 @@ extension (self: Mat)
     * is positive as a `Double` but empty as a `cv::Size`, and OpenCV then aborts with
     * `CV_Assert(inv_scale_x > 0)` — a `CvError.NativeCall` quoting a C++ expression, in place of the
     * [[IllegalArgumentException]] naming the caller's own argument that this file promises for a zero target
-    * size. Checking after truncation is what `Mats.requireKernel` already does for kernels.
+    * size. Checking after truncation is what `Preconditions.requireKernel` already does for kernels.
     */
   def resize(size: Size, interpolation: Interpolation = Interpolation.Linear): Managed[Mat] =
     val w = size.width.toInt
@@ -308,7 +308,7 @@ extension (self: Mat)
   ): Managed[Mat] =
     require(degrees.isFinite, s"rotated degrees must be finite, got $degrees")
     require(scale.isFinite && scale > 0, s"rotated scale must be finite and positive, got $scale")
-    warpAboutCenter(self, degrees, scale, expandCanvas = true, interpolation, border, color, "warpAffine")
+    warpAboutCenter(self, degrees, scale, Canvas.Expand, interpolation, border, color, "warpAffine")
 
   /** Removes lens distortion using calibrated camera [[Intrinsics]] — the barrel/pincushion bend a real lens
     * adds is mapped back out, so straight edges in the world come back straight. A no-op (a plain copy) when
@@ -459,8 +459,7 @@ extension (self: Mat)
     require(iterations >= 1, s"$op iterations must be ≥ 1, got $iterations")
     // `radius * 2 + 1` wraps negative past this bound and would be rejected as "a Size cannot be negative",
     // a message that names neither the radius nor the operation.
-    Preconditions.requireKernelRadius(op, radius)
-    val side = radius * 2 + 1
+    val side = Preconditions.kernelSide(op, radius)
     val kernel = Cv.orThrow("getStructuringElement"):
       Imgproc.getStructuringElement(shape.cvValue, Size(side.toDouble, side.toDouble).toCv)
     Managed(kernel).replacing(f(_, iterations))
@@ -486,10 +485,17 @@ extension (self: Managed[Mat])
   def pipe(f: Mat => Managed[Mat]): Managed[Mat] =
     self.replacing(f)
 
+/** How [[warpAboutCenter]] sizes its destination. */
+private[scalacv] enum Canvas:
+
+  /** Widen the destination to the rotated bounding box, so no corner is clipped. */
+  case Expand
+
+  /** Keep the source's frame size — a deskew must not resize the page it is correcting. */
+  case KeepFrame
+
 /** The one place a `getRotationMatrix2D` + `warpAffine` rotation about the image centre is assembled — shared
-  * by [[rotated]] here and `deskew` in Deskew.scala, which differ only in canvas policy:
-  * `expandCanvas = true` widens the destination to the rotated bounding box so no corner is clipped; `false`
-  * keeps the source's frame size (a deskew must not resize the page it is correcting).
+  * by [[rotated]] here and `deskew` in Deskew.scala, which differ only in [[Canvas]] policy.
   *
   * getRotationMatrix2D gives a 2x3 affine about the centre; with an expanded canvas the translation column is
   * shifted so the whole rotated image lands inside it. The rotation matrix is scoped by `Managed.replacing`
@@ -504,7 +510,7 @@ private[scalacv] def warpAboutCenter(
     src: Mat,
     degrees: Double,
     scale: Double,
-    expandCanvas: Boolean,
+    canvas: Canvas,
     interpolation: Interpolation,
     border: BorderType,
     color: Scalar,
@@ -532,7 +538,9 @@ private[scalacv] def warpAboutCenter(
     )
     (outW.toInt, outH.toInt)
   Managed(rotation).replacing: m =>
-    val (newW, newH) = if expandCanvas then expandedCanvas(m) else (w, h)
+    val (newW, newH) = canvas match
+      case Canvas.Expand => expandedCanvas(m)
+      case Canvas.KeepFrame => (w, h)
     m.put(0, 2, m.get(0, 2)(0) + (newW - w) / 2.0)
     m.put(1, 2, m.get(1, 2)(0) + (newH - h) / 2.0)
     Mats.produce(op): dst =>

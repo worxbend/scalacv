@@ -13,11 +13,10 @@ import scala.util.{Random, Try, Using}
   *
   * ==Why this exists==
   *
-  * Track B's gate used to read "API surface reviewed by you", which is not a command and therefore cannot
-  * fail. This turns it into one: the rendered surface of each published module is committed as
-  * `<module>/api.golden`, the tests below compare against it, and `git diff --exit-code` catches a
-  * reviewed-and-forgotten change. Any addition, removal or signature change to a publicly reachable member
-  * shows up as a diff a human has to look at.
+  * An API review that is not a command cannot fail. This turns it into one: the rendered surface of each
+  * published module is committed as `<module>/api.golden`, the tests below compare against it, and
+  * `git diff --exit-code` catches a reviewed-and-forgotten change. Any addition, removal or signature change
+  * to a publicly reachable member shows up as a diff a human has to look at.
   *
   * ==One golden per published module==
   *
@@ -351,12 +350,15 @@ object PublicApi:
     Files.createDirectories(p.getParent)
     Files.write(p, text.getBytes(StandardCharsets.UTF_8))
 
-  /** Set by env var because Mill 1.1.7 gives no way to add a `-D` to a test fork from the command line; the
+  /** Set by env var because Mill 1.1.x gives no way to add a `-D` to a test fork from the command line; the
     * system property is honoured too, for anyone running the test JVM directly.
     */
   def regenerateRequested: Boolean =
-    sys.props.get("scalacv.api.regenerate").exists(v => v.isEmpty || v == "true") ||
-      sys.env.get("SCALACV_API_REGENERATE").exists(v => v == "1" || v.equalsIgnoreCase("true"))
+    sys.props.get("scalacv.api.regenerate").exists(v => v.isEmpty || truthy(v)) ||
+      sys.env.get("SCALACV_API_REGENERATE").exists(truthy)
+
+  /** One spelling of "on" for both switches; a bare `-Dscalacv.api.regenerate` (empty value) also counts. */
+  private def truthy(value: String): Boolean = value == "1" || value.equalsIgnoreCase("true")
 
   /** A line-oriented diff, budgeted so a wholesale rewrite does not bury the first real difference. */
   def diff(golden: String, actual: String): String =

@@ -6,10 +6,10 @@ import org.scalacheck.Prop.{forAll, propBoolean}
 import scalacv.vision.*
 
 /** Invariant/property-style checks for the algorithm-heavy SLAM stack, complementing the example-based
-  * [[MappingTest]] and [[NavigationTest]]. Where those assert one worked case, these hammer the invariants a
-  * regression is most likely to break: the occupancy grid's probability bounds, monotonicity and ray
-  * integration, the reactive [[Navigator]]'s steering logic (otherwise untested), and the stateful
-  * [[Odometry]] and [[LoopDetector]] pipelines' bookkeeping.
+  * `vision.test`'s `MappingTest` and `NavigationTest`. Where those assert one worked case, these hammer the
+  * invariants a regression is most likely to break: the occupancy grid's probability bounds, monotonicity and
+  * ray integration, the reactive [[Navigator]]'s steering logic, and the stateful [[Odometry]] and
+  * [[LoopDetector]] pipelines' bookkeeping.
   */
 class SlamPropertiesTest extends munit.ScalaCheckSuite:
 
@@ -152,7 +152,7 @@ class SlamPropertiesTest extends munit.ScalaCheckSuite:
       assertEquals(img.mat.get(0, 0)(0), 127.0)
     finally img.close()
 
-  // -- Navigator: the reactive steering logic (otherwise untested) ---------------------------------
+  // -- Navigator: the reactive steering logic ---------------------------------
 
   /** A single-channel disparity image with three flat vertical bands (brighter = nearer), each 0…255. */
   private def disparity(left: Int, centre: Int, right: Int, w: Int = 300, h: Int = 120): Image =

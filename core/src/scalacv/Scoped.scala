@@ -1,5 +1,7 @@
 package scalacv
 
+import scala.util.Using
+
 /** The one open → use → close ceremony behind the `Either`-returning scoped entry points [[Camera.using]] and
   * [[Recorder.using]]. [[Image.reading]] follows the same `Cv.attempt` policy but closes through its own
   * `Image.Scope` region instead, so every image derived inside the block is released too.
@@ -20,4 +22,4 @@ private[scalacv] object Scoped:
       use: R => A
   ): Either[CvError, A] =
     opened.flatMap: resource =>
-      Cv.attempt(operation)(scala.util.Using.resource(resource)(use))
+      Cv.attempt(operation)(Using.resource(resource)(use))

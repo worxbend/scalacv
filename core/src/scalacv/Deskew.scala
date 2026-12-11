@@ -1,6 +1,6 @@
 package scalacv
 
-import org.opencv.core.{Core, CvType, Mat}
+import org.opencv.core.{Core, CvType, Mat, MatOfPoint2f}
 import org.opencv.imgproc.Imgproc
 
 /* The deskew document pipeline: detect the dominant text skew and rotate the page upright, the classic OCR
@@ -33,22 +33,22 @@ extension (self: Mat)
       Cv.orThrow("deskew.findNonZero")(Core.findNonZero(bin, coords))
       if coords.rows == 0 then Managed(self.clone()) // a blank page — nothing to straighten
       else
-        val pts = own(org.opencv.core.MatOfPoint2f())
+        val pts = own(MatOfPoint2f())
         Cv.orThrow("deskew.convertTo")(coords.convertTo(pts, CvType.CV_32F))
         val skew = normalizeSkew(Cv.orThrow("deskew.minAreaRect")(Imgproc.minAreaRect(pts)).angle)
         if math.abs(skew) < 0.1 || math.abs(skew) > maxAngle then Managed(self.clone())
         else
-          // A deskew corrects a degree or two and must not change the frame — hence expandCanvas = false,
-          // white outside, where `rotated` grows the canvas to keep every corner.
+          // A deskew corrects a degree or two and must not change the frame — white outside, where `rotated`
+          // grows the canvas to keep every corner.
           warpAboutCenter(
             self,
             skew,
             scale = 1.0,
-            expandCanvas = false,
-            Interpolation.Linear,
-            BorderType.Constant,
-            Scalar.White,
-            "deskew"
+            Canvas.KeepFrame,
+            interpolation = Interpolation.Linear,
+            border = BorderType.Constant,
+            color = Scalar.White,
+            op = "deskew"
           )
 
   /** Folds a `minAreaRect` angle into the equivalent tilt in `(-45, 45]`. */

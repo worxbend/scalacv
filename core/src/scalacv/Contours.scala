@@ -1,8 +1,10 @@
 package scalacv
 
+import java.util.ArrayList
+
 import scala.jdk.CollectionConverters.ListHasAsScala
 
-import org.opencv.core.{Mat, MatOfInt, MatOfPoint, MatOfPoint2f}
+import org.opencv.core.{Mat, MatOfInt, MatOfPoint, MatOfPoint2f, Point as CvPoint}
 import org.opencv.imgproc.Imgproc
 
 /** One connected outline, copied out of native memory.
@@ -107,29 +109,21 @@ final case class Contour(points: Seq[Point]):
     * measures never pays for it. The native Mats below still cannot be shared — each owns a handle that must
     * be released — but the point conversion feeding them can.
     */
-  private lazy val cvPoints: Seq[org.opencv.core.Point] = points.map(_.toCv)
+  private lazy val cvPoints: Seq[CvPoint] = points.map(_.toCv)
 
   /** Materialises the points as a native integer `MatOfPoint` for the duration of `f`, then frees it. Only
     * for the one call whose Java binding accepts nothing else ([[convexHull]]): the copy truncates every
     * coordinate toward zero.
     */
   private def withPointMat[A](f: MatOfPoint => A): A =
-    Managed(fillNative(MatOfPoint())(m => m.fromArray(cvPoints*))).use(f)
+    Managed(Mats.fillNative(MatOfPoint())(m => m.fromArray(cvPoints*))).use(f)
 
   /** Materialises the points as a native float `MatOfPoint2f` for the duration of `f`, then frees it. The
     * measuring path: a hand-built contour's fractional coordinates survive, where the integer copy would
     * truncate them, and a `findContours` result measures exactly as before since its points are whole.
     */
   private def withPoint2fMat[A](f: MatOfPoint2f => A): A =
-    Managed(fillNative(MatOfPoint2f())(m => m.fromArray(cvPoints*))).use(f)
-
-  /** Empty-allocates, then copies. The varargs constructors call `create` before the copy, so a throw after
-    * that never reaches `Managed`.
-    */
-  private def fillNative[M <: Mat](empty: M)(fill: M => Unit): M =
-    Cleanup.releasingOnFailure(empty.release()):
-      fill(empty)
-      empty
+    Managed(Mats.fillNative(MatOfPoint2f())(m => m.fromArray(cvPoints*))).use(f)
 
 object Contour:
 
@@ -191,7 +185,7 @@ private[scalacv] def decodeContours[A](
   // allocation but every MatOfPoint OpenCV managed to fill in before a failure — precisely when a leak goes
   // unnoticed. One release failure must not skip the contours still in the list.
   Managed.use(Mat()): hierarchy =>
-    val found = java.util.ArrayList[MatOfPoint]()
+    val found = ArrayList[MatOfPoint]()
     Cleanup.releasingEachAfter(found.asScala)(_.release()):
       Cv.orThrow("findContours")(
         Imgproc.findContours(mat, found, hierarchy, retrieval.cvValue, approximation.cvValue)

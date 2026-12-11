@@ -8,6 +8,8 @@ import scala.util.Using
 import org.opencv.core.{CvType, Mat, Point as CvPoint, Scalar as CvScalar}
 import org.opencv.imgproc.Imgproc
 
+import scalacv.TestEither.{leftOrFail, orFail}
+
 /** The fixtures here are drawn, not loaded. The repository ships no test image and must not acquire one by
   * design, and a drawn Mat is a better fixture anyway: the assertions can name the exact pixel values a
   * lossless round trip has to preserve.
@@ -35,13 +37,13 @@ class ImagesTest extends SuiteTempDirectories:
 
   test("encode/decode round-trips a drawn Mat through PNG without losing a pixel"):
     Managed.use(fixture()): src =>
-      val bytes = Images.encode(src, ".png").fold(e => fail(s"encode failed: $e"), identity)
+      val bytes = Images.encode(src, ".png").orFail
       assert(bytes.length > 8, "a PNG of a 48x32 image cannot be 8 bytes")
       // PNG's 8-byte magic. Asserted so a format mix-up cannot hide behind a successful decode.
       assertEquals(bytes.take(4).toSeq, Seq(0x89.toByte, 'P'.toByte, 'N'.toByte, 'G'.toByte))
 
       Images.decode(bytes, ImreadFlags.Unchanged) match
-        case Left(e) => fail(s"decode failed: $e")
+        case Left(e) => fail(s"decode failed: $e", e)
         case Right(decoded) => decoded.use(assertSamePixels(src, _))
 
   test("write/read round-trips through the filesystem"):
@@ -50,14 +52,14 @@ class ImagesTest extends SuiteTempDirectories:
       assertEquals(Images.write(file.toString, src), Right(()))
       assert(Files.exists(file))
       Images.read(file.toString, ImreadFlags.Unchanged) match
-        case Left(e) => fail(s"read failed: $e")
+        case Left(e) => fail(s"read failed: $e", e)
         case Right(back) => back.use(assertSamePixels(src, _))
 
   test("read honours the flags — Grayscale collapses three channels to one"):
     val file = suiteTempDirectory("scalacv-images").resolve("grey.png")
     Managed.use(fixture())(src => assertEquals(Images.write(file.toString, src), Right(())))
     Images.read(file.toString, ImreadFlags.Grayscale) match
-      case Left(e) => fail(s"read failed: $e")
+      case Left(e) => fail(s"read failed: $e", e)
       case Right(m) => assertEquals(m.use(_.channels), 1)
 
   test("read of a nonexistent path is a Left, not an empty Mat"):
@@ -65,19 +67,21 @@ class ImagesTest extends SuiteTempDirectories:
     Images.read(missing) match
       case Right(m) => m.release(); fail("a missing file must not produce a usable Mat")
       case Left(CvError.DecodeFailed(path, _)) => assertEquals(path, missing)
-      case Left(other) => fail(s"expected DecodeFailed, got $other")
+      case Left(other) => fail(s"expected DecodeFailed, got $other", other)
 
   test("read of a directory is a Left"):
     val dir = suiteTempDirectory("scalacv-images").toString
     Images.read(dir) match
       case Right(m) => m.release(); fail("a directory must not produce a usable Mat")
       case Left(CvError.DecodeFailed(path, _)) => assertEquals(path, dir)
-      case Left(other) => fail(s"expected DecodeFailed, got $other")
+      case Left(other) => fail(s"expected DecodeFailed, got $other", other)
 
   test("read of a file that is not an image is a Left"):
     val junk = suiteTempDirectory("scalacv-images").resolve("not-an-image.png")
     Files.write(junk, "this is text, not a PNG".getBytes("UTF-8"))
-    assert(Images.read(junk.toString).isLeft)
+    Images.read(junk.toString).leftOrFail match
+      case CvError.DecodeFailed(path, _) => assertEquals(path, junk.toString)
+      case other => fail(s"expected DecodeFailed, got $other", other)
 
   test("read names which of the three unreadable cases happened"):
     // While read went through imread, all three came back as one empty Mat, so the message had to hedge
@@ -94,7 +98,7 @@ class ImagesTest extends SuiteTempDirectories:
         case Left(e: CvError.DecodeFailed) =>
           assert(e.getMessage.contains(p), e.getMessage)
           e.details
-        case Left(other) => fail(s"expected DecodeFailed, got $other")
+        case Left(other) => fail(s"expected DecodeFailed, got $other", other)
     assertEquals(details.distinct.size, 3, s"the three causes must not share one message: $details")
 
   test("read of an empty file says the file is empty"):
@@ -105,7 +109,7 @@ class ImagesTest extends SuiteTempDirectories:
       case Left(e: CvError.DecodeFailed) =>
         assert(e.details.contains("empty"), e.getMessage)
         assert(e.getMessage.contains(empty.toString), e.getMessage)
-      case Left(other) => fail(s"expected DecodeFailed, got $other")
+      case Left(other) => fail(s"expected DecodeFailed, got $other", other)
 
   test("write/read round-trips through a path containing non-ASCII characters"):
     // The JNI narrows a Java String to modified UTF-8, and OpenCV's imgcodecs passes those bytes to fopen.
@@ -125,7 +129,7 @@ class ImagesTest extends SuiteTempDirectories:
       assertEquals(Images.write(file.toString, src), Right(()))
       assert(Files.exists(file), s"nothing was written to $file")
       Images.read(file.toString, ImreadFlags.Unchanged) match
-        case Left(e) => fail(s"read failed: ${e.getMessage}")
+        case Left(e) => fail(s"read failed: ${e.getMessage}", e)
         case Right(back) => back.use(assertSamePixels(src, _))
 
   test("a path the filesystem cannot represent is an error, not a file under a name nobody asked for"):
@@ -143,11 +147,11 @@ class ImagesTest extends SuiteTempDirectories:
       Images.write(bad, src) match
         case Right(_) => fail("a path containing a NUL byte must not report a successful write")
         case Left(CvError.EncodeFailed(path, _)) => assertEquals(path, bad)
-        case Left(other) => fail(s"expected EncodeFailed, got $other")
+        case Left(other) => fail(s"expected EncodeFailed, got $other", other)
     Images.read(bad) match
       case Right(m) => m.release(); fail("a path containing a NUL byte must not produce a usable Mat")
       case Left(CvError.DecodeFailed(path, _)) => assertEquals(path, bad)
-      case Left(other) => fail(s"expected DecodeFailed, got $other")
+      case Left(other) => fail(s"expected DecodeFailed, got $other", other)
 
   test("encode with an extension OpenCV has no encoder for is EncodeFailed, not a throw"):
     Managed.use(fixture()): src =>
@@ -161,7 +165,7 @@ class ImagesTest extends SuiteTempDirectories:
     Managed.use(fixture()): src =>
       val withDot = Images.encode(src, ".png")
       val without = Images.encode(src, "png")
-      assert(withDot.isRight, s"$withDot")
+      withDot.orFail
       assertEquals(without.map(_.toSeq), withDot.map(_.toSeq))
 
   test("write to an unwritable path is a Left"):
@@ -208,7 +212,7 @@ class ImagesTest extends SuiteTempDirectories:
       assume(Files.size(huge) == (3L << 30), "this filesystem did not produce a 3 GB sparse file")
       Images.read(huge.toString) match
         case Left(e: CvError.DecodeFailed) => assert(e.getMessage.contains("2 GB"), e.getMessage)
-        case Left(other) => fail(s"expected DecodeFailed, got $other")
+        case Left(other) => fail(s"expected DecodeFailed, got $other", other)
         case Right(m) => m.release(); fail("a 3 GB file must not decode to a usable Mat")
     finally Files.deleteIfExists(huge): Unit
 
@@ -219,12 +223,13 @@ class ImagesTest extends SuiteTempDirectories:
       case Left(e) => assert(e.isInstanceOf[CvError.DecodeFailed], s"expected DecodeFailed, got $e")
 
   test("decode of an empty array is a Left"):
-    assert(Images.decode(Array.empty[Byte]).isLeft)
+    val empty = Images.decode(Array.empty[Byte]).leftOrFail
+    assert(empty.isInstanceOf[CvError.DecodeFailed], s"expected DecodeFailed, got $empty")
 
   test("a decoded Mat is caller-owned and releasable"):
     Managed.use(fixture()): src =>
-      val bytes = Images.encode(src).fold(e => fail(s"encode failed: $e"), identity)
-      val decoded = Images.decode(bytes).fold(e => fail(s"decode failed: $e"), identity)
+      val bytes = Images.encode(src).orFail
+      val decoded = Images.decode(bytes).orFail
       assert(decoded.get.dataAddr() != 0L)
       decoded.release()
       assert(decoded.isReleased)

@@ -25,7 +25,10 @@ final class DisparityMeasurement private (
     *   after [[close]].
     */
   def at(x: Int, y: Int): Option[Double] =
-    require(x >= 0 && x < width && y >= 0 && y < height, "sample outside disparity map")
+    require(
+      x >= 0 && x < width && y >= 0 && y < height,
+      s"sample ($x, $y) outside the ${width}x$height disparity map"
+    )
     Option.when(mask.get.get(y, x)(0) != 0)(values.get.get(y, x)(0))
 
   /** Caller-owned copy of the CV_32FC1 pixel disparities (invalid samples are zero). */
@@ -53,7 +56,7 @@ final class DisparityMeasurement private (
   def visualize(maxDisparityPixels: Double): Image =
     require(
       maxDisparityPixels.isFinite && maxDisparityPixels > 0,
-      "display scale must be finite and positive"
+      s"display scale must be finite and positive, got $maxDisparityPixels"
     )
     val out = Managed(Mat())
     Cleanup.releasingOnFailure(out.release()):
@@ -74,7 +77,8 @@ object DisparityMeasurement:
   def fromPixels(pixels: Mat): DisparityMeasurement =
     require(
       pixels.dims() == 2 && !pixels.empty() && pixels.`type`() == CvType.CV_32FC1,
-      "disparity must be nonempty 2-D CV_32FC1 in pixels"
+      s"disparity must be nonempty 2-D CV_32FC1 in pixels, got ${pixels.dims()}-D " +
+        s"${CvType.typeToString(pixels.`type`())}${if pixels.empty() then " (empty)" else ""}"
     )
     val values = Managed(pixels.clone())
     Cleanup.releasingOnFailure(values.release()):

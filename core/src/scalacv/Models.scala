@@ -7,6 +7,7 @@ import java.nio.channels.{ClosedByInterruptException, FileLockInterruptionExcept
 import java.nio.file.{Files, Path, StandardCopyOption}
 import java.security.MessageDigest
 import java.time.Duration
+import java.util.Locale
 import java.util.concurrent.{ExecutionException, TimeUnit, TimeoutException}
 
 import scala.util.Using
@@ -134,7 +135,10 @@ object Models:
           catch
             case e: Exception =>
               Left(
-                CvError.LoadFailed(into.toString, s"could not create the download directory: ${describe(e)}")
+                CvError.LoadFailed(
+                  into.toString,
+                  s"could not create the download directory: ${Causes.describe(e)}"
+                )
               )
         prepared.flatMap(_ => fetchFirst(spec, target, requestTimeout))
 
@@ -159,20 +163,20 @@ object Models:
   def fetchCached(spec: ModelSpec, cacheRoot: Path): Either[CvError, Path] =
     spec.sha256 match
       case Some(digest) if isValidSha256(digest) && isSafeFileName(spec.fileName) =>
-        val key = digest.toLowerCase(java.util.Locale.ROOT)
+        val key = digest.toLowerCase(Locale.ROOT)
         try
           ModelCache.withLock(cacheRoot, key, spec.fileName): target =>
             val result =
               if cacheHit(spec, target) then Right(target) else fetchFirst(spec, target, RequestTimeout)
-            result.map(_ => cacheRoot.resolve("sha256").resolve(key).resolve(spec.fileName))
+            result.map(_ => ModelCache.entry(cacheRoot, key, spec.fileName))
         catch
-          case interrupted: InterruptedException =>
-            Thread.currentThread().interrupt()
-            throw interrupted
+          case interrupted: InterruptedException => Interrupts.rethrow(interrupted)
           case interrupted: FileLockInterruptionException => cancelled(interrupted)
           case interrupted: ClosedByInterruptException => cancelled(interrupted)
           case e: Exception =>
-            Left(CvError.LoadFailed(cacheRoot.toString, s"could not access model cache: ${describe(e)}"))
+            Left(
+              CvError.LoadFailed(cacheRoot.toString, s"could not access model cache: ${Causes.describe(e)}")
+            )
       case _ =>
         Left(
           CvError.LoadFailed(
@@ -193,10 +197,9 @@ object Models:
   private[scalacv] def isValidSha256(digest: String): Boolean = digest.matches("[0-9a-fA-F]{64}")
 
   private def cancelled(cause: IOException): Nothing =
-    Thread.currentThread().interrupt()
     val interrupted = new InterruptedException("model cache operation interrupted")
     interrupted.initCause(cause): Unit
-    throw interrupted
+    Interrupts.rethrow(interrupted)
 
   /** Whether `target` is already the model we want, so nothing needs downloading.
     *
@@ -227,8 +230,14 @@ object Models:
   private def verify(spec: ModelSpec, file: Path): Either[CvError, Unit] =
     ModelCache.checkInterrupted()
     val actualSize = Files.size(file)
-    spec.sizeBytes.filter(_ != actualSize) match
-      case Some(want) =>
+    for
+      _ <- checkSize(spec, file, actualSize)
+      _ <- checkDigest(spec, file)
+    yield ()
+
+  private def checkSize(spec: ModelSpec, file: Path, actualSize: Long): Either[CvError, Unit] =
+    spec.sizeBytes match
+      case Some(want) if want != actualSize =>
         Left(
           CvError.LoadFailed(
             file.toString,
@@ -236,19 +245,23 @@ object Models:
               "or the server answered with something that is not the model"
           )
         )
-      case None =>
-        spec.sha256
-          .map(want => want -> sha256Of(file))
-          .filter((want, got) => !got.equalsIgnoreCase(want)) match
-          case Some((want, got)) =>
-            Left(
-              CvError.LoadFailed(
-                file.toString,
-                s"SHA-256 mismatch for ${spec.fileName}: expected $want, got $got. Refusing to load an " +
-                  "unverified model."
-              )
-            )
-          case None => Right(())
+      case _ => Right(())
+
+  /** Hashes `file` only when a digest is pinned, so an unverified spec never pays for a full read. */
+  private def checkDigest(spec: ModelSpec, file: Path): Either[CvError, Unit] =
+    spec.sha256 match
+      case Some(want) =>
+        val got = sha256Of(file)
+        Either.cond(
+          got.equalsIgnoreCase(want),
+          (),
+          CvError.LoadFailed(
+            file.toString,
+            s"SHA-256 mismatch for ${spec.fileName}: expected $want, got $got. Refusing to load an " +
+              "unverified model."
+          )
+        )
+      case None => Right(())
 
   /** Tries each mirror in turn, keeping the first that downloads and (if pinned) verifies. */
   private def fetchFirst(spec: ModelSpec, target: Path, requestTimeout: Duration): Either[CvError, Path] =
@@ -259,7 +272,7 @@ object Models:
       soFar match
         case Right(path) => Right(path) // already downloaded; do not touch the remaining mirrors
         case Left(failures) =>
-          fetchOne(spec, url, target, requestTimeout).left.map(e => failures :+ describe(e))
+          fetchOne(spec, url, target, requestTimeout).left.map(e => failures :+ Causes.describe(e))
     } match
       case Right(path) => Right(path)
       case Left(failures) =>
@@ -295,21 +308,12 @@ object Models:
         // The mirror, not the temp file, is what the reader has to act on, so `verify`'s message is
         // re-attributed to the URL it came from.
         verify(spec, tmp).left
-          .map(e => CvError.LoadFailed(url, describe(e)))
+          .map(e => CvError.LoadFailed(url, Causes.describe(e)))
           .map(_ => ModelCache.publish(tmp, target))
     catch
-      case interrupted: InterruptedException =>
-        Thread.currentThread().interrupt()
-        throw interrupted
+      case interrupted: InterruptedException => Interrupts.rethrow(interrupted)
       case interrupted: ClosedByInterruptException => cancelled(interrupted)
-      case e: Exception => Left(CvError.LoadFailed(url, describe(e)))
-
-  /** An exception as text a reader can act on. `getMessage` is `null` for several of the exceptions that
-    * reach here — a bare `ConnectException` among them — and "could not be downloaded from any source: null"
-    * names neither the cause nor the mirror.
-    */
-  private def describe(e: Throwable): String =
-    Option(e.getMessage).filter(_.nonEmpty).getOrElse(e.toString)
+      case e: Exception => Left(CvError.LoadFailed(url, Causes.describe(e)))
 
   /** Streams one URL onto `tmp`. `http(s)` goes through a timeout-bounded [[HttpClient]] so a stalled mirror
     * fails fast — surfacing as an exception that lets [[fetchFirst]] try the next mirror rather than hang
@@ -324,7 +328,7 @@ object Models:
     */
   private def download(url: String, tmp: Path, requestTimeout: Duration): Unit =
     val uri = URI.create(url)
-    Option(uri.getScheme).map(_.toLowerCase(java.util.Locale.ROOT)) match
+    Option(uri.getScheme).map(_.toLowerCase(Locale.ROOT)) match
       case Some("http" | "https") =>
         val request = HttpRequest.newBuilder(uri).timeout(requestTimeout).GET().build()
         val pending = httpClient.sendAsync(request, HttpResponse.BodyHandlers.ofFile(tmp))
@@ -360,10 +364,11 @@ object Models:
     val digest = MessageDigest.getInstance("SHA-256")
     val buffer = new Array[Byte](DigestBufferBytes)
     Using.resource(Files.newInputStream(file)): in =>
-      var read = in.read(buffer)
-      while read >= 0 do
-        ModelCache.checkInterrupted()
-        digest.update(buffer, 0, read)
-        read = in.read(buffer)
+      Iterator
+        .continually(in.read(buffer))
+        .takeWhile(_ >= 0)
+        .foreach: read =>
+          ModelCache.checkInterrupted()
+          digest.update(buffer, 0, read)
     ModelCache.checkInterrupted()
     digest.digest().map(b => f"$b%02x").mkString

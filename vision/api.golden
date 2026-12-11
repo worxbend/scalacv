@@ -21,6 +21,11 @@ abstract class scalacv.vision.CascadeName
   implements scala.Product, scala.reflect.Enum
   def <init>(java.lang.String): void
   def fileName(): java.lang.String
+abstract class scalacv.vision.Hand21Finger
+  extends java.lang.Object
+  implements scala.Product, scala.reflect.Enum
+  def <init>(): void
+  def landmarkName(): java.lang.String
 abstract class scalacv.vision.HandGesture
   extends java.lang.Object
   implements scala.Product, scala.reflect.Enum
@@ -718,6 +723,7 @@ object scalacv.vision.Ar
   implements java.io.Serializable
   def cubeCorners(double): scala.collection.immutable.Seq<scalacv.Point3>
   def cubeEdges(): scala.collection.immutable.Seq<scala.Tuple2<java.lang.Object, java.lang.Object>>
+  def drawProjected(scalacv.Image, scalacv.Intrinsics, double, scalacv.vision.ArucoDictionary, scala.collection.immutable.Seq<scalacv.Point3>, scala.Function2<org.opencv.core.Mat, scala.collection.immutable.Seq<scalacv.Point>, scala.runtime.BoxedUnit>): scalacv.Image
   def estimatePose(scalacv.vision.ArucoMarker, double, scalacv.Intrinsics): scala.Option<scalacv.vision.Pose3D>
   def project(scala.collection.immutable.Seq<scalacv.Point3>, scalacv.RigidTransform, scalacv.Intrinsics): scala.collection.immutable.Seq<scalacv.Point>
   def project(scala.collection.immutable.Seq<scalacv.Point3>, scalacv.vision.Pose3D, scalacv.Intrinsics): scala.collection.immutable.Seq<scalacv.Point>
@@ -989,6 +995,18 @@ object scalacv.vision.Guidance
   def fromProduct(scala.Product): scalacv.vision.Guidance
   def toString(): java.lang.String
   def unapply(scalacv.vision.Guidance): scalacv.vision.Guidance
+object scalacv.vision.Hand21Finger
+  extends java.lang.Object
+  implements java.io.Serializable, scala.deriving.Mirror$Sum
+  def fromOrdinal(int): scalacv.vision.Hand21Finger
+  def ordinal(scalacv.vision.Hand21Finger): int
+  def valueOf(java.lang.String): scalacv.vision.Hand21Finger
+  def values(): scalacv.vision.Hand21Finger[]
+  static final val Index: scalacv.vision.Hand21Finger
+  static final val Middle: scalacv.vision.Hand21Finger
+  static final val Pinky: scalacv.vision.Hand21Finger
+  static final val Ring: scalacv.vision.Hand21Finger
+  static final val Thumb: scalacv.vision.Hand21Finger
 object scalacv.vision.HandGesture
   extends java.lang.Object
   implements java.io.Serializable, scala.deriving.Mirror$Sum
@@ -1082,7 +1100,6 @@ object scalacv.vision.MotionDetector
   def frameDifference(int, int, int, double): scalacv.vision.MotionDetector
   def scalacv$vision$MotionDetector$$$closedDetector(): java.lang.IllegalStateException
   def scalacv$vision$MotionDetector$$$measure(org.opencv.core.Mat, int, double): scalacv.vision.Motion
-  def scalacv$vision$MotionDetector$$$prepare(org.opencv.core.Mat, int): scalacv.Managed<org.opencv.core.Mat>
   final def scalacv$vision$MotionDetector$$$given_Releasable_BackgroundSubtractorMOG2(): scalacv.Releasable<org.opencv.video.BackgroundSubtractorMOG2>
 object scalacv.vision.Navigator
   extends java.lang.Object
@@ -1222,8 +1239,8 @@ object scalacv.vision.PoseTopology
   def Hand21Wrist(): int
   def apply(scala.collection.immutable.Seq<java.lang.String>, scala.collection.immutable.Seq<scala.Tuple2<java.lang.Object, java.lang.Object>>): scalacv.vision.PoseTopology
   def fromProduct(scala.Product): scalacv.vision.PoseTopology
-  def hand21Pip(int): int
-  def hand21Tip(int): int
+  def hand21Pip(scalacv.vision.Hand21Finger): int
+  def hand21Tip(scalacv.vision.Hand21Finger): int
   def unapply(scalacv.vision.PoseTopology): scalacv.vision.PoseTopology
 object scalacv.vision.Producing
   extends java.lang.Object
@@ -1314,10 +1331,6 @@ object scalacv.vision.VisualOdometry
   def estimate(scala.collection.immutable.Seq<scalacv.Point>, scala.collection.immutable.Seq<scalacv.Point>, scalacv.Intrinsics): scala.Option<scalacv.vision.CameraMotion>
   def estimateCandidates(scala.collection.immutable.Seq<scalacv.Point>, scala.collection.immutable.Seq<scalacv.Point>, scalacv.Intrinsics): scala.collection.immutable.Seq<scalacv.vision.CameraMotion>
   final def scalacv$vision$VisualOdometry$$$_$rotated$1(double[][], int, double, double): double
-object scalacv.vision.internal.Causes
-  extends java.lang.Object
-  implements java.io.Serializable
-  def describe(java.lang.Throwable): java.lang.String
 object scalacv.vision.internal.ModelLoader
   extends java.lang.Object
   implements java.io.Serializable
@@ -1327,6 +1340,10 @@ object scalacv.vision.internal.ModelOutput
   extends java.lang.Object
   implements java.io.Serializable
   def mismatch(java.lang.String, java.lang.String): scalacv.CvError
+object scalacv.vision.internal.NativeFactory
+  extends java.lang.Object
+  implements java.io.Serializable
+  def create<A>(java.lang.String, scala.Function0<java.lang.String>, scala.Function0<A>): scala.util.Either<scalacv.CvError, A>
 trait scalacv.vision.MotionDetector
   implements java.lang.AutoCloseable
   abstract def detect(scalacv.Image): scalacv.vision.Motion

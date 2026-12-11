@@ -22,7 +22,9 @@ class NativeScopeConcurrencyTest extends munit.FunSuite:
   private val Threads = 4
   private val CopiesPerThread = 5000
 
-  /** Runs `body` on `count` threads, joins them all, and rethrows the first worker failure on this thread. */
+  /** Runs `body` on `count` threads, joins them all, and rethrows the first worker failure on this thread
+    * with every later one attached as suppressed, so a red run shows all of them.
+    */
   private def onThreads(count: Int)(body: Int => Unit): Unit =
     val failures = new ConcurrentLinkedQueue[Throwable]
     val workers = (0 until count).map: i =>
@@ -33,7 +35,11 @@ class NativeScopeConcurrencyTest extends munit.FunSuite:
       worker.start()
       worker
     workers.foreach(_.join())
-    failures.asScala.headOption.foreach(throw _)
+    failures.asScala.toList match
+      case first :: rest =>
+        rest.foreach(first.addSuppressed)
+        throw first
+      case Nil => ()
 
   test("copies made on several threads inside Image.reading are all released when the block returns"):
     val png = Files.createTempFile("scalacv-scope-concurrency-", ".png")

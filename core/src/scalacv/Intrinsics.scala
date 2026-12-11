@@ -1,6 +1,6 @@
 package scalacv
 
-import org.opencv.core.{Mat, MatOfDouble}
+import org.opencv.core.{CvType, Mat, MatOfDouble}
 
 /** A pinhole camera's intrinsics — what turns a pixel measurement into a metric one.
   *
@@ -42,7 +42,7 @@ final case class Intrinsics(
     * ever saw.
     */
   private[scalacv] def cameraMatrix: Mat =
-    val m = Cv.orThrow("Intrinsics.cameraMatrix")(Mat.zeros(3, 3, org.opencv.core.CvType.CV_64F))
+    val m = Cv.orThrow("Intrinsics.cameraMatrix")(Mat.zeros(3, 3, CvType.CV_64F))
     Cleanup.releasingOnFailure(m.release()):
       m.put(0, 0, fx, 0.0, cx, 0.0, fy, cy, 0.0, 0.0, 1.0): Unit
       m

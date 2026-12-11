@@ -35,9 +35,9 @@ whether it is worth carrying a classifier at all.
 #tbl(
   columns: (auto, 1fr),
   [*Spelling*], [*The coordinate*],
-  [Mill's `mvn"…"`], [`org.bytedeco:opencv:4.13.0-1.5.13;classifier=linux-x86_64` --- the attribute follows a semicolon],
-  [coursier's dependency string (scala-cli's `//> using dep`, and anything else that hands the coordinate to coursier verbatim)], [`org.bytedeco:opencv:4.13.0-1.5.13,classifier=linux-x86_64` --- the attribute follows a comma],
-  [No classifier at all], [`org.bytedeco:opencv-platform:4.13.0-1.5.13` --- every platform in one coordinate, openblas included],
+  [Mill's `mvn"…"`], [`org.bytedeco:opencv:4.14.0-1.5.14;classifier=linux-x86_64` --- the attribute follows a semicolon],
+  [coursier's dependency string (scala-cli's `//> using dep`, and anything else that hands the coordinate to coursier verbatim)], [`org.bytedeco:opencv:4.14.0-1.5.14,classifier=linux-x86_64` --- the attribute follows a comma],
+  [No classifier at all], [`org.bytedeco:opencv-platform:4.14.0-1.5.14` --- every platform in one coordinate, openblas included],
 )
 ]
 
@@ -51,7 +51,7 @@ it for the pair --- `linux-x86_64`, `linux-arm64`, `macosx-arm64`, `macosx-x86_6
 #example("The first cell of any scalacv notebook.")[
 ```scala
 import $ivy.`com.worxbend::scalacv:0.4.2`
-import $ivy.`org.bytedeco:opencv-platform:4.13.0-1.5.13`
+import $ivy.`org.bytedeco:opencv-platform:4.14.0-1.5.14`
 
 import scalacv.*
 OpenCv.load()
@@ -197,8 +197,8 @@ declarations live in `using` directives at the top of the file, so the file is t
 ```scala
 //> using scala 3.3.8
 //> using dep com.worxbend::scalacv:0.4.2
-//> using dep org.bytedeco:opencv:4.13.0-1.5.13,classifier=linux-x86_64
-//> using dep org.bytedeco:openblas:0.3.31-1.5.13,classifier=linux-x86_64
+//> using dep org.bytedeco:opencv:4.14.0-1.5.14,classifier=linux-x86_64
+//> using dep org.bytedeco:openblas:0.3.34-1.5.14,classifier=linux-x86_64
 
 import scalacv.*
 

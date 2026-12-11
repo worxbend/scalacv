@@ -168,11 +168,16 @@ final class PictureLayout(val textMeasurer: TextMeasurer):
         points.forall(Rejected.finite),
         s"bounds must be finite, ${Rejected.firstInvalid(points)(Rejected.finite)}"
       )
-      val xs = points.map(_.x)
-      val ys = points.map(_.y)
-      Some(Bounds(xs.min, ys.min, xs.max, ys.max))
+      Some(PictureLayout.enclosing(points))
 
 object PictureLayout:
+  /** The smallest box enclosing every point, in one pass. `points` must not be empty. */
+  private[graphs] def enclosing(points: Seq[Point]): Bounds =
+    require(points.nonEmpty, "enclosing needs at least one point")
+    val first = points.head
+    points.foldLeft(Bounds(first.x, first.y, first.x, first.y)): (b, p) =>
+      Bounds(math.min(b.minX, p.x), math.min(b.minY, p.y), math.max(b.maxX, p.x), math.max(b.maxY, p.y))
+
   /** Convenience layout using the existing OpenCV metrics, only for text-bearing scenes. */
   val openCv: PictureLayout = new PictureLayout(TextMeasurer.openCv)
 

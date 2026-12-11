@@ -5,9 +5,9 @@ import java.nio.file.Files
 import org.bytedeco.javacpp.Loader
 import org.opencv.core.{Core, CvType, Mat, Scalar as CvScalar}
 
-import scalacv.TestEither.orFail
+import scalacv.TestEither.{leftOrFail, orFail}
 
-/** The Track D gate: the examples must produce asserted output, not merely compile.
+/** The examples must produce asserted output, not merely compile.
   *
   * CannyEdges and QrDecode are required by the gate to write real, checkable output in CI; the others are
   * round-trips that would be hollow without a positive assertion, so each detects back exactly what it
@@ -28,16 +28,14 @@ class ExamplesTest extends munit.FunSuite:
     // The edge image must contain white edge pixels — a blank result would also be a valid PNG.
     Images
       .decode(png)
-      .fold(
-        throw _,
-        _.use { edges =>
-          // The decoded PNG is 3-channel; countNonZero needs one channel, so measure on a gray view.
-          edges.cvtColor(ColorConversion.BgrToGray).use { gray =>
-            val nonZero = Core.countNonZero(gray)
-            assert(nonZero > 50, s"expected real edges, found only $nonZero lit pixels")
-          }
+      .orFail
+      .use { edges =>
+        // The decoded PNG is 3-channel; countNonZero needs one channel, so measure on a gray view.
+        edges.cvtColor(ColorConversion.BgrToGray).use { gray =>
+          val nonZero = Core.countNonZero(gray)
+          assert(nonZero > 50, s"expected real edges, found only $nonZero lit pixels")
         }
-      )
+      }
 
   test("CannyEdges.writeTo produces a file on disk"):
     val out = Files.createTempFile("scalacv-canny-", ".png")
@@ -51,9 +49,8 @@ class ExamplesTest extends munit.FunSuite:
     assertEquals(QrDecode.roundTrip(payload), Seq(payload))
 
   test("QrDecode finds nothing in a blank image without throwing"):
-    val blank = Mat(200, 200, CvType.CV_8UC3, CvScalar(255, 255, 255))
-    try assertEquals(QrDecode.run(blank), Seq.empty)
-    finally blank.release()
+    Managed.use(Mat(200, 200, CvType.CV_8UC3, CvScalar(255, 255, 255))): blank =>
+      assertEquals(QrDecode.run(blank), Seq.empty)
 
   test("ArucoMarkers round-trips the marker id it generated"):
     assertEquals(ArucoMarkers.roundTrip(23), Seq(23))
@@ -63,7 +60,7 @@ class ExamplesTest extends munit.FunSuite:
     Fixtures.shapes().use { m =>
       FaceDetectHaar.run(m) match
         case Right(faces) => assert(faces.isEmpty, s"a blank scene produced $faces")
-        case Left(err) if cascadesShipped => fail(s"unexpected cascade failure: ${err.getMessage}")
+        case Left(err) if cascadesShipped => fail(s"unexpected cascade failure: ${err.getMessage}", err)
         case Left(err) => assume(false, s"this platform ships no Haar cascades: ${err.getMessage}")
     }
 
@@ -90,11 +87,48 @@ class ExamplesTest extends munit.FunSuite:
 
   test("FaceDetectHaar reports a native detect failure as a Left, not a throw"):
     // Two channels is neither grey nor BGR, so the cascade's internal grey conversion throws natively.
-    val twoChannel = Mat(64, 64, CvType.CV_8UC2, CvScalar(0, 0))
-    try
+    Managed.use(Mat(64, 64, CvType.CV_8UC2, CvScalar(0, 0))): twoChannel =>
       FaceDetectHaar.run(twoChannel) match
         case Left(err: CvError.NativeCall) =>
           assertEquals(err.operation, "CascadeClassifier.detectMultiScale")
         case Left(err) if !cascadesShipped => assume(false, s"this platform ships no Haar cascades: $err")
         case other => fail(s"expected a NativeCall Left for a 2-channel image, got $other")
-    finally twoChannel.release()
+
+  test("FaceDetectYN.run reports an unusable model directory as a LoadFailed naming it, before any download"):
+    TempDirs.withTempDirectory("scalacv-yunet-"): dir =>
+      val notADirectory = Files.createFile(dir.resolve("not-a-directory"))
+      Fixtures.shapes().use(m => FaceDetectYN.run(m, notADirectory)).leftOrFail match
+        case CvError.LoadFailed(resource, _) => assertEquals(resource, notADirectory.toString)
+        case other => fail(s"expected LoadFailed, got $other", other)
+
+  test("ReadmeSnippets.lowLevelEdges encodes the edges of a real image as a PNG"):
+    TempDirs.withTempDirectory("scalacv-readme-"): dir =>
+      val input = dir.resolve("shapes.png")
+      Fixtures.shapes().use(m => Images.write(input.toString, m)).orFail
+      val png = ReadmeSnippets.lowLevelEdges(input.toString).orFail
+      assertEquals(png.take(4).toSeq, Seq(0x89.toByte, 'P'.toByte, 'N'.toByte, 'G'.toByte))
+
+  test("every README edge snippet answers a missing input with a DecodeFailed naming the path"):
+    val missing = "/no/such/scalacv-readme.png"
+    val snippets = Seq(
+      "scopedEdges" -> (() => ReadmeSnippets.scopedEdges(missing)),
+      "threadedEdges" -> (() => ReadmeSnippets.threadedEdges(missing)),
+      "lowLevelEdges" -> (() => ReadmeSnippets.lowLevelEdges(missing))
+    )
+    snippets.foreach: (name, snippet) =>
+      snippet().leftOrFail match
+        case CvError.DecodeFailed(path, _) => assertEquals(path, missing, name)
+        case other => fail(s"$name: expected DecodeFailed, got $other", other)
+
+  test("Fixtures.arucoMarker pads the marker with a white quiet zone of a fifth of its size"):
+    Fixtures.arucoMarker(23, 200).use { m =>
+      assertEquals((m.rows, m.cols, m.`type`), (280, 280, CvType.CV_8UC3))
+      assertEquals(m.get(0, 0).toSeq, Seq(255.0, 255.0, 255.0))
+    }
+
+  test("Fixtures.qrCode is a square BGR image scaled by a whole factor"):
+    Fixtures.qrCode("x", 12).use { m =>
+      assertEquals(m.`type`, CvType.CV_8UC3)
+      assertEquals(m.rows, m.cols)
+      assertEquals(m.rows % 12, 0)
+    }

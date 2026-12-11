@@ -69,18 +69,13 @@ object StereoDepth:
         Mats
           .grayscale(right.mat)
           .use: r =>
-            // A build without the stereo module makes `create` throw, which `Cv.orThrow` reports as a
-            // CvError.NativeCall. The null check is defensive: wrapping a null in Managed would surface later
-            // as an opaque "already released" at the first `compute`. Both are thrown, not returned, because
-            // this method's contract is Image-or-throw, exactly like the `compute` orThrow below it.
-            val created = Cv.orThrow("StereoSGBM.create")(StereoSGBM.create(0, numDisparities, blockSize))
-            if created == null then
-              throw CvError.NativeCall(
+            // Thrown, not returned: this method's contract is Image-or-throw, like the `compute` below.
+            val created = internal.NativeFactory
+              .create(
                 "StereoSGBM.create",
-                IllegalStateException(
-                  "OpenCV returned no stereo matcher — this build may not include the stereo module"
-                )
-              )
+                "OpenCV returned no stereo matcher — this build may not include the stereo module"
+              )(StereoSGBM.create(0, numDisparities, blockSize))
+              .fold(throw _, identity)
             Managed(created).use: sgbm =>
               Managed.use(Mat()): raw => // CV_16S disparity, fixed-point
                 Cv.orThrow("StereoSGBM.compute")(sgbm.compute(l, r, raw))
@@ -97,6 +92,8 @@ object Obstacles:
     *   how near (`0`…`1`) a region must be to count as an obstacle.
     * @param minArea
     *   ignore blobs smaller than this many pixels.
+    * @throws IllegalArgumentException
+    *   if `minNearness` is outside `[0, 1]` or `minArea` is negative.
     */
   def fromDisparity(disparity: Image, minNearness: Double = 0.5, minArea: Int = 200): Seq[Obstacle] =
     require(minNearness >= 0 && minNearness <= 1, s"minNearness must be in [0, 1], got $minNearness")

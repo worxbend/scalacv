@@ -177,7 +177,8 @@ object Images:
   def decode(bytes: Array[Byte], flags: ImreadFlags = ImreadFlags.Color): Either[CvError, Managed[Mat]] =
     if bytes.isEmpty then Left(CvError.DecodeFailed("<bytes>", "the byte array is empty"))
     else
-      Managed.use(MatOfByte(bytes*)): encoded =>
+      Managed.use(MatOfByte()): encoded =>
+        encoded.fromArray(bytes*)
         Cv.attempt("imdecode")(Imgcodecs.imdecode(encoded, flags.cvValue))
           .flatMap(
             own(_, s"<${bytes.length} bytes>", "the bytes are not an image in a format OpenCV can decode")
@@ -215,7 +216,7 @@ object Images:
   /** Runs one file-system step, reporting an `IOException` as text rather than throwing it. */
   private def io[A](step: => A): Either[String, A] =
     try Right(step)
-    catch case e: IOException => Left(describe(e))
+    catch case e: IOException => Left(Causes.describe(e))
 
   /** Writes `bytes` over `file`, separating the two causes `imwrite` used to merge into one `false`. */
   private def writeAllBytes(file: Path, bytes: Array[Byte]): Either[String, Unit] =
@@ -226,9 +227,4 @@ object Images:
       // Both of these extend IOException, so they have to be matched ahead of it.
       case _: NoSuchFileException => Left("the parent directory does not exist")
       case _: AccessDeniedException => Left("the destination is not writable")
-      case e: IOException => Left(describe(e))
-
-  /** An `IOException`'s message, which for the `java.nio.file` exceptions is often only the path and is
-    * occasionally `null` — in which case the class name is still more use to a reader than the word "null".
-    */
-  private def describe(e: IOException): String = Option(e.getMessage).getOrElse(e.toString)
+      case e: IOException => Left(Causes.describe(e))

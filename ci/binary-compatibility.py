@@ -100,13 +100,20 @@ def outputs(checkout):
     # never use --ignore-missing-classes or a blanket exclusion filter.
     targets = [f"{m}.{t}" for m in MODULES for t in ("jar", "runClasspath")]
     run(checkout / "mill", "--no-server", "-j", "1", *selectors(targets), cwd=checkout)
+    return cached_outputs(checkout)
+
+
+def cached_value(checkout, module, task):
+    """The `value` Mill cached for `<module>.<task>` by the build that just ran."""
+    return json.loads((checkout / "out" / module / f"{task}.json").read_text())["value"]
+
+
+def cached_outputs(checkout):
+    """Map each module to its jar and run classpath, read from Mill's cache rather than a second Mill boot."""
     result = {}
     for module in MODULES:
-        out = checkout / "out" / module
-        jar = pathref(json.loads((out / "jar.json").read_text())["value"])
-        shown = run(checkout / "mill", "--no-server", "-j", "1", "show", f"{module}.runClasspath",
-                    cwd=checkout, capture_output=True, text=True)
-        cp = [pathref(p) for p in json.loads(shown.stdout)]
+        jar = pathref(cached_value(checkout, module, "jar"))
+        cp = [pathref(p) for p in cached_value(checkout, module, "runClasspath")]
         result[module] = (jar, os.pathsep.join(cp))
     return result
 

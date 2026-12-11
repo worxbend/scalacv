@@ -1,6 +1,7 @@
 package scalacv
 
 import java.lang.invoke.{MethodHandle, MethodHandles}
+import java.lang.reflect.Field
 import java.util.concurrent.ConcurrentHashMap
 
 import org.opencv.core.Mat
@@ -144,17 +145,16 @@ private object NativeDelete:
   */
 private object NativeFinalizer:
 
-  private val fields = java.util.concurrent.ConcurrentHashMap[Class[?], java.lang.reflect.Field]()
+  private val fields = ConcurrentHashMap[Class[?], Field]()
 
   /** The address currently in `target`'s `nativeObj`, through the same cached `Field` [[disarm]] uses. Zero
     * once disarmed, which is why callers must read it first.
     */
   def address(target: AnyRef): Long =
-    fields.computeIfAbsent(target.getClass, findNativeObj).getLong(target)
+    field(target).getLong(target)
 
   def disarm(target: AnyRef): Unit =
-    val f = fields.computeIfAbsent(target.getClass, findNativeObj)
-    try f.setLong(target, 0L)
+    try field(target).setLong(target, 0L)
     catch
       case e: IllegalAccessException =>
         throw CvError.NativesMissing(
@@ -163,13 +163,15 @@ private object NativeFinalizer:
           e
         )
 
-  private def findNativeObj(cls: Class[?]): java.lang.reflect.Field =
-    var c: Class[?] | Null = cls
-    var found: Option[java.lang.reflect.Field] = None
-    while c != null && found.isEmpty do
-      val here = c.nn.getDeclaredFields.find(f => f.getName == "nativeObj" && f.getType == classOf[Long])
-      found = here
-      c = c.nn.getSuperclass
+  /** `target`'s `nativeObj` field, looked up once per class. */
+  private def field(target: AnyRef): Field = fields.computeIfAbsent(target.getClass, findNativeObj)
+
+  private def findNativeObj(cls: Class[?]): Field =
+    val found = Iterator
+      .iterate[Class[?] | Null](cls)(_.nn.getSuperclass)
+      .takeWhile(_ != null)
+      .flatMap(_.nn.getDeclaredFields)
+      .find(f => f.getName == "nativeObj" && f.getType == classOf[Long])
     found match
       case Some(f) =>
         try

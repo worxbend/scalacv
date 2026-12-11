@@ -279,6 +279,24 @@ class CoreOwnershipRegressionTest extends munit.FunSuite:
     assertEquals(observed.getSuppressed.toSeq, Seq.empty)
     assertEquals(mat.dataAddr(), 0L)
 
+  test("fillNative releases the allocated Mat when the copy throws and keeps that failure"):
+    val primary = IllegalArgumentException("copy")
+    val target = org.opencv.core.MatOfInt()
+    val observed = intercept[IllegalArgumentException]:
+      Mats.fillNative(target): m =>
+        m.fromArray(1, 2, 3)
+        throw primary
+    assert(observed eq primary)
+    assertEquals(target.dataAddr(), 0L)
+
+  test("fillNative hands back the same Mat, filled, on success"):
+    val target = org.opencv.core.MatOfInt()
+    val filled = Mats.fillNative(target)(_.fromArray(4, 5))
+    try
+      assert(filled eq target)
+      assertEquals(filled.toArray.toSeq, Seq(4, 5))
+    finally filled.release()
+
   test("preferFailure suppresses an ordinary release failure on the fill failure"):
     val primary = IllegalArgumentException("fill")
     val cleanup = RuntimeException("release")

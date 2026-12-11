@@ -2,6 +2,8 @@ package scalacv
 
 import org.opencv.core.{CvType, Mat, Scalar as CvScalar}
 
+import scalacv.TestEither.orFail
+
 /** The shared sync/ZIO source must not enter JNI once its decode buffer has been released. */
 class FrameSourceSafetyTest extends munit.FunSuite:
 
@@ -11,9 +13,9 @@ class FrameSourceSafetyTest extends munit.FunSuite:
     TempDirs.withTempDirectory("scalacv-source-lifetime"): directory =>
       val file = directory.resolve("frame_00.png")
       Managed.use(Mat(16, 16, CvType.CV_8UC3, CvScalar(42, 42, 42))): mat =>
-        assert(Images.write(file.toString, mat).isRight, "could not write the lossless fixture frame")
+        Images.write(file.toString, mat).orFail
       Video.open(file.toString, CaptureOptions(backend = CaptureBackend.ImageSequence)) match
-        case Left(error) => fail(s"could not open the fixture: $error")
+        case Left(error) => fail(s"could not open the fixture: $error", error)
         case Right(capture) =>
           capture.use: native =>
             val source = Video.FrameSource(native, 1)

@@ -39,7 +39,10 @@ object GrayBlurCloneBench:
       Managed.scope: own =>
         val g = own(BenchImages.gray(w, h))
         val Seq(cloned, direct) = Shapes.map((_, run) => own.adopt(run(g))): @unchecked
-        println(f"${w}x$h%-9s cloned=${PixelHash.of(cloned)}  direct=${PixelHash.of(direct)}")
+        val clonedHash = PixelHash.of(cloned)
+        val directHash = PixelHash.of(direct)
+        println(f"${w}x$h%-9s cloned=$clonedHash  direct=$directHash")
+        require(clonedHash == directHash, s"clone+blur and blur outputs differ at ${w}x$h")
 
     val results =
       for

@@ -6,7 +6,7 @@ import org.w3c.dom.{Element, Node}
 
 /** Guards the published dependency set of every publishable module.
   *
-  * This exists because the failure it catches is invisible from inside the build. Mill 1.1.7's publish model
+  * This exists because the failure it catches is invisible from inside the build. Mill 1.1.x's publish model
   * has no classifier field at all, so a `;classifier=` dependency is silently dropped from the generated POM.
   * Our own CI compiles from source, where the classifier *does* apply, so everything stays green while
   * consumers resolve an artifact with no natives and die at their first `OpenCv.load()`.
@@ -26,7 +26,7 @@ import org.w3c.dom.{Element, Node}
   * declaring it.
   *
   * Parsed with the JDK's own parser rather than scala-xml on purpose: scala-xml 2.4.0 for Scala 3 drags
-  * scala3-library 3.7.4 onto the classpath, and a library whose whole version argument (D2) is about not
+  * scala3-library 3.7.4 onto the classpath, and a library published on the Scala 3 LTS precisely to avoid
   * mixing TASTy versions should not do that in its own test suite.
   */
 class PublishedPomTest extends munit.FunSuite:
@@ -58,7 +58,7 @@ class PublishedPomTest extends munit.FunSuite:
       assertEquals(keys.distinct.size, keys.size, s"duplicate dependencies in $id POM: $keys")
 
     test(s"$id: POM carries no dependency classifier"):
-      // Mill 1.1.7's POM model has no classifier field, so a `;classifier=` dep is silently stripped.
+      // Mill 1.1.x's POM model has no classifier field, so a `;classifier=` dep is silently stripped.
       // Asserting none survives guards every module against a host-specific classifier (e.g. linux-x86_64)
       // leaking in and resolving to an artifact with no natives.
       val classified = pom.deps.filter(_.classifier.isDefined)

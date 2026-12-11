@@ -168,7 +168,7 @@ bytes without moving anything a human could see. The suite goes red for somethin
 defect, someone regenerates to make it green, and the regeneration absorbs a real regression
 sitting in the same diff. Two things prevent that: compare goldens with `psnr` rather than
 equality, and pin the OpenCV version --- which this build does in one place, `Deps.opencv` in
-`build.mill`, at `4.13.0-1.5.13`.
+`build.mill`, at `4.14.0-1.5.14`.
 
 #sidebar("The golden this repository does keep")[
   There is no golden image here, but there are three golden #emph[files]:

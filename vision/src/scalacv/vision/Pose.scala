@@ -17,12 +17,18 @@ final case class Keypoint(name: String, point: Point, score: Float)
   *   the keypoint names, in the model's output order.
   * @param edges
   *   index pairs that form the skeleton's bones (for drawing).
+  * @throws IllegalArgumentException
+  *   if an edge references an index outside `names`.
   */
 final case class PoseTopology(names: Seq[String], edges: Seq[(Int, Int)]):
   require(
-    edges.forall((a, b) => a >= 0 && a < names.size && b >= 0 && b < names.size),
-    "every edge must reference valid keypoint indices"
+    edges.forall(isValidEdge),
+    s"every edge must reference valid keypoint indices in [0, ${names.size}), got " +
+      edges.filterNot(isValidEdge).mkString(", ")
   )
+
+  private def isValidEdge(edge: (Int, Int)): Boolean =
+    edge._1 >= 0 && edge._1 < names.size && edge._2 >= 0 && edge._2 < names.size
 
   /** The number of keypoints this topology expects. */
   def size: Int = names.size
@@ -73,25 +79,32 @@ object PoseTopology:
   /** [[Hand21]]'s wrist landmark index. */
   private[vision] val Hand21Wrist: Int = 0
 
-  /** The tip landmark index of `finger` (0 = thumb … 4 = pinky) in [[Hand21]]. */
-  private[vision] def hand21Tip(finger: Int): Int = hand21FingerBase(finger) + 3
+  /** The tip landmark index of `finger` in [[Hand21]]. */
+  private[vision] def hand21Tip(finger: Hand21Finger): Int = hand21FingerBase(finger) + 3
 
-  /** The middle (thumb IP / finger PIP) joint index of `finger` (0 = thumb … 4 = pinky) in [[Hand21]]. */
-  private[vision] def hand21Pip(finger: Int): Int = hand21FingerBase(finger) + 1
+  /** The joint two landmarks below the tip of `finger` in [[Hand21]]: the thumb's MCP, or a finger's PIP. */
+  private[vision] def hand21Pip(finger: Hand21Finger): Int = hand21FingerBase(finger) + 1
 
   /** Each finger's four landmarks follow the wrist, base joint first. */
-  private def hand21FingerBase(finger: Int): Int = 1 + finger * 4
+  private def hand21FingerBase(finger: Hand21Finger): Int = 1 + finger.ordinal * 4
 
   /** The 21-landmark hand layout used by MediaPipe Hands: wrist, then thumb→pinky, four points each. */
   val Hand21: PoseTopology =
-    val fingers = Seq("thumb", "index", "middle", "ring", "pinky")
+    val fingers = Hand21Finger.values.toSeq
     val joints = Seq("cmc", "mcp", "ip", "tip") // thumb naming; the others read mcp/pip/dip/tip but the
     // count is what matters for the skeleton, so a uniform four-per-finger naming keeps it simple.
-    val names = "wrist" +: fingers.flatMap(f => joints.map(j => s"${f}_$j"))
-    val edges = fingers.indices.flatMap: fi =>
-      val base = hand21FingerBase(fi)
+    val names = "wrist" +: fingers.flatMap(f => joints.map(j => s"${f.landmarkName}_$j"))
+    val edges = fingers.flatMap: finger =>
+      val base = hand21FingerBase(finger)
       Seq((Hand21Wrist, base)) ++ (0 until 3).map(k => (base + k, base + k + 1))
     PoseTopology(names, edges)
+
+/** The five fingers of a [[PoseTopology.Hand21]] hand, in landmark order (thumb first). */
+private[vision] enum Hand21Finger:
+  case Thumb, Index, Middle, Ring, Pinky
+
+  /** The lowercase prefix of this finger's landmark names, e.g. `thumb` in `thumb_tip`. */
+  def landmarkName: String = toString.toLowerCase(java.util.Locale.ROOT)
 
 /** A detected pose — an ordered set of [[Keypoint]]s for a known [[PoseTopology]], as plain immutable data
   * that stays valid after the frame and the network output are freed.

@@ -14,9 +14,9 @@ import org.opencv.videoio.{VideoCapture, VideoWriter}
 
 import scalacv.*
 
-/** Track C's gate. Every native object here is acquired into a scope, so the specs also serve as evidence
-  * that scope release actually fires — a leak would not fail an assertion, but the finalizer-disarm and
-  * release paths are exercised under ZIO's acquisition semantics.
+/** The ZIO module's integration specs. Every native object here is acquired into a scope, so the specs also
+  * serve as evidence that scope release actually fires — a leak would not fail an assertion, but the
+  * finalizer-disarm and release paths are exercised under ZIO's acquisition semantics.
   */
 object ScalacvZioSpec extends ZIOSpecDefault:
   import ZioFixtures.*
@@ -29,8 +29,7 @@ object ScalacvZioSpec extends ZIOSpecDefault:
 
   /** Writes a short MJPG/AVI whose frames are individually identifiable: a grey level that steps per frame,
     * and a white marker whose x-position tracks the frame index. A dropped, repeated or reordered frame
-    * cannot survive either signal. MJPG is the one writer always built in to bytedeco's OpenCV, per B9's
-    * findings.
+    * cannot survive either signal. MJPG is the one writer always built in to bytedeco's OpenCV.
     */
   private def writeSample(): ZIO[Scope, Throwable, Path] =
     tempFile("scalacv-zio-", ".avi").flatMap(path => ZIO.attemptBlocking(writeFrames(path)))
@@ -235,7 +234,7 @@ object ScalacvZioSpec extends ZIOSpecDefault:
           // Typed, not a bare Throwable: the caller can tell "this source never opened" from a decode error.
           assertTrue(exit.causeOption.exists(_.failures.exists(_.isInstanceOf[CvError.LoadFailed]))) &&
           // framesCopied delegates to frameStream, so it must inherit the check rather than the defect.
-          assertTrue(copiedExit.isFailure)
+          assert(copiedExit)(fails(isSubtype[CvError.LoadFailed](anything)))
     ,
 
     test("captureScoped streams a real source, closes it with the scope, and types a missing one"):
@@ -373,14 +372,15 @@ object ScalacvZioSpec extends ZIOSpecDefault:
           // Early exit by the consumer, not by EOF: the stream's finalizer must still run.
           taken <- frameStream(cap).take(2).runCount
           afterTake <- ZIO.succeed(cap.getExceptionMode)
-          failed <- frameStream(cap).mapZIO(_ => ZIO.fail(RuntimeException("consumer"))).runDrain.exit
+          consumer = RuntimeException("consumer")
+          failed <- frameStream(cap).mapZIO(_ => ZIO.fail(consumer)).runDrain.exit
           afterFailure <- ZIO.succeed(cap.getExceptionMode)
           // The stream is pull-based, so the two early exits consumed exactly two frames plus the one the
           // failing consumer was handed; a finalizer that released the capture would yield zero here.
           remaining <- frameStream(cap).runCount
         yield assertTrue(taken == 2L) &&
           assertTrue(afterTake) &&
-          assertTrue(failed.isFailure) &&
+          assert(failed)(fails(equalTo(consumer))) &&
           assertTrue(afterFailure) &&
           assertTrue(remaining == FrameCount - 3L)
     ,

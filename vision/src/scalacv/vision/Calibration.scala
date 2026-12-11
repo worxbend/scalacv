@@ -23,10 +23,12 @@ import scalacv.*
   *   inner corners down (squares-down − 1).
   * @param squareSize
   *   the physical side length of one square.
+  * @throws IllegalArgumentException
+  *   if the inner grid is smaller than 2×2, or `squareSize` is not finite and positive.
   */
 final case class ChessboardPattern(columns: Int, rows: Int, squareSize: Double = 1.0):
   require(columns >= 2 && rows >= 2, s"a chessboard needs at least a 2×2 inner grid, got $columns×$rows")
-  require(squareSize > 0, s"squareSize must be positive, got $squareSize")
+  require(squareSize.isFinite && squareSize > 0, s"squareSize must be finite and positive, got $squareSize")
 
   /** Total inner corners the detector should find — `columns × rows`. */
   def corners: Int = columns * rows
@@ -109,8 +111,7 @@ object Calibration:
       .grayscale(image.mat)
       .use: g =>
         detect(g, pattern).map: corners =>
-          try corners.toArray.map(Point.from).toSeq
-          finally corners.release()
+          Cleanup.releasingAfter(corners.release())(corners.toArray.map(Point.from).toSeq)
 
   /** Calibrates a pinhole camera from several `views` of the same chessboard `pattern`. The views are
     * **borrowed** (read only), not consumed — closing them stays the caller's job.
@@ -126,6 +127,8 @@ object Calibration:
     * @param minViews
     *   how many good views to require. Three is the practical floor; ten-plus from varied angles is where the
     *   numbers get trustworthy.
+    * @throws IllegalArgumentException
+    *   if `minViews` is below 1.
     */
   def fromChessboard(
       views: Seq[Image],
@@ -201,7 +204,7 @@ object Calibration:
           case Left(CvError.NativeCall(_, cause)) =>
             Left(
               CvError
-                .CalibrationFailed(s"calibrateCamera failed: ${internal.Causes.describe(cause)}")
+                .CalibrationFailed(s"calibrateCamera failed: ${Causes.describe(cause)}")
                 .tap(_.addSuppressed(cause))
             )
           case Left(other) => Left(other)
@@ -228,7 +231,7 @@ object Calibration:
           Left(
             CvError
               .CalibrationFailed(
-                s"the solver produced an unusable camera model: ${internal.Causes.describe(e)}"
+                s"the solver produced an unusable camera model: ${Causes.describe(e)}"
               )
               .tap(_.addSuppressed(e))
           )

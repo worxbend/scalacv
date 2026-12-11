@@ -14,7 +14,7 @@ final case class RigidTransform(rotation: Seq[Seq[Double]], translation: Seq[Dou
   RigidTransform.validate(rotation, translation)
 
   /** Length of the translation in its own units, using a norm that avoids squaring overflow/underflow. */
-  def translationNorm: Double = math.hypot(math.hypot(translation(0), translation(1)), translation(2))
+  def translationNorm: Double = RigidTransform.norm(translation(0), translation(1), translation(2))
 
   /** The principal Rodrigues rotation vector, with length in `[0, pi]` radians.
     *
@@ -37,7 +37,7 @@ final case class RigidTransform(rotation: Seq[Seq[Double]], translation: Seq[Dou
       else
         val s = 2.0 * math.sqrt(1.0 + r(2)(2) - r(0)(0) - r(1)(1))
         ((r(1)(0) - r(0)(1)) / s, (r(0)(2) + r(2)(0)) / s, (r(1)(2) + r(2)(1)) / s, s / 4.0)
-    val sineHalf = math.hypot(math.hypot(x, y), z)
+    val sineHalf = RigidTransform.norm(x, y, z)
     if sineHalf == 0.0 then Vector(0.0, 0.0, 0.0)
     else
       val sign = if w < 0.0 then -1.0 else 1.0
@@ -89,6 +89,9 @@ object RigidTransform:
   private[scalacv] def cross(a: Seq[Double], b: Seq[Double]): Vector[Double] =
     Vector(a(1) * b(2) - a(2) * b(1), a(2) * b(0) - a(0) * b(2), a(0) * b(1) - a(1) * b(0))
 
+  /** The Euclidean length of `(x, y, z)`, through `hypot` so squaring cannot overflow or underflow. */
+  private def norm(x: Double, y: Double, z: Double): Double = math.hypot(math.hypot(x, y), z)
+
   /** Builds and validates a transform, copying both sequences so later edits to the caller's storage cannot
     * bypass the construction-time checks. `Vector.toVector` is the identity, so the common path allocates
     * nothing.
@@ -102,8 +105,8 @@ object RigidTransform:
     */
   private def orthonormalized(rotation: Seq[Seq[Double]]): Seq[Seq[Double]] =
     def normalized(row: Seq[Double]): Seq[Double] =
-      val norm = math.hypot(math.hypot(row(0), row(1)), row(2))
-      row.map(_ / norm)
+      val length = norm(row(0), row(1), row(2))
+      row.map(_ / length)
     val first = normalized(rotation(0))
     val projection = first.zip(rotation(1)).map(_ * _).sum
     val second = normalized(rotation(1).zip(first).map((value, axis) => value - projection * axis))
@@ -115,17 +118,15 @@ object RigidTransform:
     require(translation.sizeIs == 3, "translation must contain three values")
     require(rotation.forall(_.forall(_.isFinite)), "rotation values must be finite")
     require(translation.forall(_.isFinite), "translation values must be finite")
-    var i = 0
-    while i < 3 do
-      var j = i
-      while j < 3 do
-        val expected = if i == j then 1.0 else 0.0
-        require(
-          math.abs(dot(rotation(i), rotation(j)) - expected) <= RotationTolerance,
-          "rotation must be orthonormal"
-        )
-        j += 1
-      i += 1
+    for
+      i <- 0 until 3
+      j <- i until 3
+    do
+      val expected = if i == j then 1.0 else 0.0
+      require(
+        math.abs(dot(rotation(i), rotation(j)) - expected) <= RotationTolerance,
+        "rotation must be orthonormal"
+      )
     val determinant =
       rotation(0)(0) * (rotation(1)(1) * rotation(2)(2) - rotation(1)(2) * rotation(2)(1)) -
         rotation(0)(1) * (rotation(1)(0) * rotation(2)(2) - rotation(1)(2) * rotation(2)(0)) +
@@ -140,7 +141,7 @@ object RigidTransform:
   def fromRotationVector(rvec: Seq[Double], translation: Seq[Double]): RigidTransform =
     require(rvec.sizeIs == 3, "a rotation vector must contain three values")
     require(rvec.forall(_.isFinite), "rotation vector values must be finite")
-    val angle = math.hypot(math.hypot(rvec(0), rvec(1)), rvec(2))
+    val angle = norm(rvec(0), rvec(1), rvec(2))
     require(angle.isFinite, "rotation vector length must be finite")
     if angle == 0.0 then RigidTransform(identity.rotation, translation)
     else

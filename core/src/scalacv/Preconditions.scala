@@ -21,9 +21,43 @@ private[scalacv] object Preconditions:
   /** The largest radius whose odd kernel side `radius * 2 + 1` still fits an `Int`. */
   val MaxKernelRadius: Int = (Int.MaxValue - 1) / 2
 
-  /** `op` needs a `radius` whose kernel side `radius * 2 + 1` does not wrap negative. */
-  def requireKernelRadius(op: String, radius: Int): Unit =
-    require(radius <= MaxKernelRadius, s"$op radius $radius is too large")
+  /** `op` needs a `radius` whose kernel side `radius * 2 + 1` does not wrap negative. `name` is the parameter
+    * as the caller spelled it, so the message names what they actually passed.
+    */
+  def requireKernelRadius(op: String, radius: Int, name: String = "radius"): Unit =
+    require(radius <= MaxKernelRadius, s"$op $name $radius is too large")
+
+  /** The odd kernel side `radius * 2 + 1`, after [[requireKernelRadius]] has checked it cannot wrap. Lower
+    * bounds stay with the caller: they differ per operation (a blur allows 0, morphology needs 1).
+    */
+  def kernelSide(op: String, radius: Int, name: String = "radius"): Int =
+    requireKernelRadius(op, radius, name)
+    radius * 2 + 1
+
+  /** Shared kernel validation. OpenCV's own check lives in native code and aborts with a `CvException`
+    * quoting a C++ expression; failing here names the parameter the caller actually passed.
+    */
+  def requireKernel(op: String, kernel: Size, allowZero: Boolean): Unit =
+    val w = kernel.width.toInt
+    val h = kernel.height.toInt
+    val zero = allowZero && w == 0 && h == 0
+    val hint = if allowZero then " (or Size(0, 0) to derive it from sigma)" else ""
+    require(
+      zero || (w > 0 && h > 0 && w % 2 == 1 && h % 2 == 1),
+      s"$op needs an odd, positive kernel$hint, got $kernel"
+    )
+
+  /** The 8-bit 3-channel (`CV_8UC3`) input contract of the photo/stylisation and tone ops, as a named
+    * precondition. Without it a grey or float input reaches the native call and dies as
+    * [[CvError.NativeCall]] — an unchecked, data-looking failure for what is really a programmer error,
+    * exactly the split the ops' scaladoc promises to enforce with [[IllegalArgumentException]].
+    */
+  def require8Bit3Channel(op: String, mat: Mat): Unit =
+    require(
+      mat.`type`() == CvType.CV_8UC3,
+      s"$op needs an 8-bit 3-channel image (CV_8UC3), got ${mat.channels()} channel(s), " +
+        s"depth ${mat.depth()}"
+    )
 
   /** `op` needs a Mat with data behind it.
     *

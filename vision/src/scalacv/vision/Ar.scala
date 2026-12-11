@@ -1,7 +1,7 @@
 package scalacv.vision
 
 import org.opencv.calib3d.Calib3d
-import org.opencv.core.{MatOfPoint2f, MatOfPoint3f}
+import org.opencv.core.{Mat, MatOfPoint2f, MatOfPoint3f}
 
 import scalacv.*
 
@@ -59,7 +59,7 @@ object Ar:
     * escapes and the caller has nothing to release.
     *
     * @throws IllegalArgumentException
-    *   if the marker does not have four corners or `markerLength` is not positive.
+    *   if the marker does not have four corners or `markerLength` is not finite and positive.
     * @throws CvError.NativeCall
     *   if OpenCV's `solvePnP` fails natively.
     */
@@ -67,7 +67,10 @@ object Ar:
     // The two preconditions stay above the first acquisition, so a rejected marker throws while there is
     // still nothing native to free.
     require(marker.corners.size == 4, s"a marker pose needs four corners, got ${marker.corners.size}")
-    require(markerLength > 0, s"markerLength must be positive, got $markerLength")
+    require(
+      markerLength.isFinite && markerLength > 0,
+      s"markerLength must be finite and positive, got $markerLength"
+    )
     // A native failure is rethrown as a CvError here, where HeadPose.estimate folds it to None:
     // IPPE_SQUARE on four coplanar corners has no degenerate-input trap worth hiding.
     Pnp
@@ -118,6 +121,20 @@ object Ar:
         // scope releases it.
         out.toArray.map(Point.from).toSeq
 
+  /** The shared marker-overlay skeleton: detects every marker pose in `image`, then paints `model` projected
+    * through each pose, handing `draw` the target and the projected points in model order. Consumes `image`.
+    */
+  private[vision] def drawProjected(
+      image: Image,
+      intrinsics: Intrinsics,
+      markerLength: Double,
+      dictionary: ArucoDictionary,
+      model: Seq[Point3]
+  )(draw: (Mat, Seq[Point]) => Unit): Image =
+    val poses = image.arMarkers(intrinsics, markerLength, dictionary)
+    image.paint: m =>
+      poses.foreach(mp => draw(m, project(model, mp.pose, intrinsics)))
+
   /** The eight corners of a `size`-sided cube resting on the marker plane (base on `z = 0`, rising toward the
     * camera), ordered base 0–3 then top 4–7 above them. Feed to [[project]] to draw a wireframe.
     */
@@ -165,6 +182,8 @@ extension (img: Image)
     * axes are drawn at `axisLength`, or at half the side when it is `None`. Markers the solver declines are
     * dropped.
     *
+    * @throws IllegalArgumentException
+    *   if `axisLength` is not finite, or a marker is found and `markerLength` is not finite and positive.
     * @throws CvError.NativeCall
     *   if `solvePnP` fails natively for any marker (see [[Ar.estimatePose]]).
     */
@@ -174,23 +193,20 @@ extension (img: Image)
       dictionary: ArucoDictionary = ArucoDictionary.Dict4x4_50,
       axisLength: Option[Double] = None
   ): Image =
+    require(axisLength.forall(_.isFinite), s"axisLength must be finite, got $axisLength")
     val len = axisLength.getOrElse(markerLength / 2.0)
-    val poses = img.arMarkers(intrinsics, markerLength, dictionary)
-    img.paint: m =>
-      poses.foreach: mp =>
-        val pts = Ar.project(
-          Seq(Point3(0, 0, 0), Point3(len, 0, 0), Point3(0, len, 0), Point3(0, 0, len)),
-          mp.pose,
-          intrinsics
-        )
-        m.drawLine(pts(0), pts(1), Scalar.Red, Thickness.Stroke(2)) // X
-        m.drawLine(pts(0), pts(2), Scalar.Green, Thickness.Stroke(2)) // Y
-        m.drawLine(pts(0), pts(3), Scalar.Blue, Thickness.Stroke(2)) // Z
+    val axes = Seq(Point3(0, 0, 0), Point3(len, 0, 0), Point3(0, len, 0), Point3(0, 0, len))
+    Ar.drawProjected(img, intrinsics, markerLength, dictionary, axes): (m, pts) =>
+      m.drawLine(pts(0), pts(1), Scalar.Red, Thickness.Stroke(2)) // X
+      m.drawLine(pts(0), pts(2), Scalar.Green, Thickness.Stroke(2)) // Y
+      m.drawLine(pts(0), pts(3), Scalar.Blue, Thickness.Stroke(2)) // Z
 
   /** Draws a wireframe cube standing on every marker, sized to the marker's side when `size` is `None` — the
     * "hello world" of marker AR. Consumes this image and returns the annotated one. Markers the solver
     * declines are dropped.
     *
+    * @throws IllegalArgumentException
+    *   if `size` is not finite, or a marker is found and `markerLength` is not finite and positive.
     * @throws CvError.NativeCall
     *   if `solvePnP` fails natively for any marker (see [[Ar.estimatePose]]).
     */
@@ -201,9 +217,7 @@ extension (img: Image)
       color: Scalar = Scalar.Green,
       size: Option[Double] = None
   ): Image =
+    require(size.forall(_.isFinite), s"size must be finite, got $size")
     val cube = size.getOrElse(markerLength)
-    val poses = img.arMarkers(intrinsics, markerLength, dictionary)
-    img.paint: m =>
-      poses.foreach: mp =>
-        val pts = Ar.project(Ar.cubeCorners(cube), mp.pose, intrinsics)
-        Ar.cubeEdges.foreach((a, b) => m.drawLine(pts(a), pts(b), color, Thickness.Stroke(2)))
+    Ar.drawProjected(img, intrinsics, markerLength, dictionary, Ar.cubeCorners(cube)): (m, pts) =>
+      Ar.cubeEdges.foreach((a, b) => m.drawLine(pts(a), pts(b), color, Thickness.Stroke(2)))

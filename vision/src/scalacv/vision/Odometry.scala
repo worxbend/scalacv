@@ -22,11 +22,11 @@ import scalacv.*
   */
 final class Odometry private (intrinsics: Intrinsics) extends AutoCloseable:
 
-  private var previous: Image | Null = null
+  private var previous: Option[Image] = None
   private var previousPoints: Seq[Point] = Seq.empty
   private var frames = 0
 
-  // Without this flag a closed pipeline re-armed on the next frame: `previous` was null again, so `update`
+  // Without this flag a closed pipeline re-armed on the next frame: `previous` was empty again, so `update`
   // copied the frame as a new reference — a full-frame Image retained until GC, the leak `close` exists to
   // prevent.
   private var closed = false
@@ -47,13 +47,13 @@ final class Odometry private (intrinsics: Intrinsics) extends AutoCloseable:
       )
     val step =
       previous match
-        case null =>
+        case None =>
           // Build both new fields before touching either, so a throw leaves the (empty) state consistent.
           val (baseline, points) = snapshot(frame)
-          previous = baseline
+          previous = Some(baseline)
           previousPoints = points
           None
-        case prev =>
+        case Some(prev) =>
           // The frame is converted to grey once and that grey Mat serves tracking, re-seeding and, as the
           // next baseline, the following step. A throw before the swap releases it.
           val gray = greyBaseline(frame)
@@ -66,7 +66,7 @@ final class Odometry private (intrinsics: Intrinsics) extends AutoCloseable:
             (estimated, OpticalFlow.goodFeaturesGray(gray.mat))
           // Swap the new baseline in as a pair (prev still valid, no field mutated until here), and only then
           // close the old frame, so a throwing close cannot leave `previous` on a spent handle.
-          previous = gray
+          previous = Some(gray)
           previousPoints = points
           prev.close()
           motion
@@ -95,10 +95,10 @@ final class Odometry private (intrinsics: Intrinsics) extends AutoCloseable:
     */
   def close(): Unit =
     closed = true
-    val p = previous
-    previous = null
+    val retained = previous
+    previous = None
     previousPoints = Seq.empty
-    if p != null then p.close()
+    retained.foreach(_.close())
 
 object Odometry:
 

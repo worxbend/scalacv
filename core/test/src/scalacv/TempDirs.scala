@@ -1,7 +1,7 @@
 package scalacv
 
-import java.nio.file.{Files, Path}
-import java.util.Comparator
+import java.nio.file.{FileSystemException, Files, Path}
+import java.util.{Comparator, Locale}
 
 import scala.util.Using
 
@@ -20,6 +20,25 @@ object TempDirs:
     val dir = Files.createTempDirectory(prefix)
     try body(dir)
     finally deleteRecursively(dir)
+
+  /** Creates `link` pointing at `target`, or skips the calling test where the filesystem or the account
+    * cannot make symbolic links (FAT, Windows without the privilege). Any other failure is a real error and
+    * propagates.
+    */
+  def symbolicLink(link: Path, target: Path)(using munit.Location): Path =
+    try Files.createSymbolicLink(link, target)
+    catch
+      case _: UnsupportedOperationException =>
+        munit.Assertions.assume(false, "symbolic links are unsupported by this filesystem")
+        link
+      case error: FileSystemException if symlinksUnavailable(error) =>
+        munit.Assertions.assume(false, s"symbolic links are unavailable: ${error.getReason}")
+        link
+
+  private def symlinksUnavailable(error: FileSystemException): Boolean =
+    Option(error.getReason).exists: reason =>
+      val lower = reason.toLowerCase(Locale.ROOT)
+      lower.contains("not supported") || lower.contains("privilege is not held")
 
   /** Deletes `dir` and everything under it. */
   def deleteRecursively(dir: Path): Unit =

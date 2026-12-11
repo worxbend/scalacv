@@ -21,6 +21,10 @@ abstract class scalacv.BorderType
   implements scala.Product, scala.reflect.Enum
   def <init>(int): void
   def cvValue(): int
+abstract class scalacv.Canvas
+  extends java.lang.Object
+  implements scala.Product, scala.reflect.Enum
+  def <init>(): void
 abstract class scalacv.CaptureBackend
   extends java.lang.Object
   implements scala.Product, scala.reflect.Enum
@@ -1012,6 +1016,15 @@ object scalacv.Camera
   def using<A>(int, scalacv.CaptureOptions, scala.Function1<scalacv.Camera, A>): scala.util.Either<scalacv.CvError, A>
   def usingFile$default$2<A>(): scalacv.CaptureOptions
   def usingFile<A>(java.lang.String, scalacv.CaptureOptions, scala.Function1<scalacv.Camera, A>): scala.util.Either<scalacv.CvError, A>
+object scalacv.Canvas
+  extends java.lang.Object
+  implements java.io.Serializable, scala.deriving.Mirror$Sum
+  def fromOrdinal(int): scalacv.Canvas
+  def ordinal(scalacv.Canvas): int
+  def valueOf(java.lang.String): scalacv.Canvas
+  def values(): scalacv.Canvas[]
+  static final val Expand: scalacv.Canvas
+  static final val KeepFrame: scalacv.Canvas
 object scalacv.CaptureBackend
   extends java.lang.Object
   implements java.io.Serializable, scala.deriving.Mirror$Sum
@@ -1048,6 +1061,10 @@ object scalacv.CaptureOptions
   def unapply(scalacv.CaptureOptions): scalacv.CaptureOptions
   def withTimeout$default$2(): scalacv.CaptureBackend
   def withTimeout(scala.concurrent.duration.FiniteDuration, scalacv.CaptureBackend): scalacv.CaptureOptions
+object scalacv.Causes
+  extends java.lang.Object
+  implements java.io.Serializable
+  def describe(java.lang.Throwable): java.lang.String
 object scalacv.Cleanup
   extends java.lang.Object
   implements java.io.Serializable
@@ -1146,6 +1163,7 @@ object scalacv.Cv
   extends java.lang.Object
   implements java.io.Serializable
   def attempt<A>(java.lang.String, scala.Function0<A>): scala.util.Either<scalacv.CvError, A>
+  def isNativeFailure(java.lang.Throwable): boolean
   def orThrow<A>(java.lang.String, scala.Function0<A>): A
 object scalacv.CvError
   extends java.lang.Object
@@ -1451,6 +1469,10 @@ object scalacv.Interpolation
   static final val Lanczos4: scalacv.Interpolation
   static final val Linear: scalacv.Interpolation
   static final val Nearest: scalacv.Interpolation
+object scalacv.Interrupts
+  extends java.lang.Object
+  implements java.io.Serializable
+  def rethrow(java.lang.Exception): scala.runtime.Nothing$
 object scalacv.Intrinsics
   extends java.lang.Object
   implements java.io.Serializable, scala.deriving.Mirror$Product
@@ -1487,17 +1509,17 @@ object scalacv.Mats
   def blobs(org.opencv.core.Mat, int): scala.collection.immutable.Seq<scalacv.Rect>
   def chain(org.opencv.core.Mat, scala.collection.immutable.Seq<scala.Function1<org.opencv.core.Mat, scalacv.Managed<org.opencv.core.Mat>>>): scalacv.Managed<org.opencv.core.Mat>
   def column(scala.collection.immutable.Seq<java.lang.Object>): org.opencv.core.Mat
+  def fillNative<M extends org.opencv.core.Mat>(M, scala.Function1<M, scala.runtime.BoxedUnit>): M
   def grayscale(org.opencv.core.Mat): scalacv.Managed<org.opencv.core.Mat>
   def produce(java.lang.String, scala.Function1<org.opencv.core.Mat, scala.runtime.BoxedUnit>): scalacv.Managed<org.opencv.core.Mat>
   def readColumn(org.opencv.core.Mat, int): scala.collection.immutable.Seq<java.lang.Object>
   def readMatrix(org.opencv.core.Mat, int, int): scala.collection.immutable.Seq<scala.collection.immutable.Seq<java.lang.Object>>
-  def require8Bit3Channel(java.lang.String, org.opencv.core.Mat): void
-  def requireKernel(java.lang.String, scalacv.Size, boolean): void
 object scalacv.ModelCache
   extends java.lang.Object
   implements java.io.Serializable
   def StripeCount(): int
   def checkInterrupted(): void
+  def entry(java.nio.file.Path, java.lang.String, java.lang.String): java.nio.file.Path
   def publish(java.nio.file.Path, java.nio.file.Path): java.nio.file.Path
   def withLock<A>(java.nio.file.Path, java.lang.String, java.lang.String, scala.Function1<java.nio.file.Path, A>): A
 object scalacv.ModelSpec
@@ -1643,7 +1665,7 @@ object scalacv.Ops.package
   def threshold$default$4(org.opencv.core.Mat): scalacv.Threshold
   def threshold(org.opencv.core.Mat, double, double, scalacv.Threshold): scalacv.Thresholded
   def undistorted(org.opencv.core.Mat, scalacv.Intrinsics): scalacv.Managed<org.opencv.core.Mat>
-  def warpAboutCenter(org.opencv.core.Mat, double, double, boolean, scalacv.Interpolation, scalacv.BorderType, scalacv.Scalar, java.lang.String): scalacv.Managed<org.opencv.core.Mat>
+  def warpAboutCenter(org.opencv.core.Mat, double, double, scalacv.Canvas, scalacv.Interpolation, scalacv.BorderType, scalacv.Scalar, java.lang.String): scalacv.Managed<org.opencv.core.Mat>
   def withStructuringElement(org.opencv.core.Mat, java.lang.String, int, scalacv.MorphShape, int, scala.Function2<org.opencv.core.Mat, java.lang.Object, scalacv.Managed<org.opencv.core.Mat>>): scalacv.Managed<org.opencv.core.Mat>
 object scalacv.OutputDepth
   extends java.lang.Object
@@ -1715,9 +1737,14 @@ object scalacv.Preconditions
   extends java.lang.Object
   implements java.io.Serializable
   def MaxKernelRadius(): int
+  def kernelSide$default$3(): java.lang.String
+  def kernelSide(java.lang.String, int, java.lang.String): int
+  def require8Bit3Channel(java.lang.String, org.opencv.core.Mat): void
   def requireGray8(java.lang.String, org.opencv.core.Mat): void
   def requireInside(java.lang.String, scalacv.Rect, org.opencv.core.Mat): void
-  def requireKernelRadius(java.lang.String, int): void
+  def requireKernel(java.lang.String, scalacv.Size, boolean): void
+  def requireKernelRadius$default$3(): java.lang.String
+  def requireKernelRadius(java.lang.String, int, java.lang.String): void
   def requireNonEmpty(java.lang.String, org.opencv.core.Mat): void
 object scalacv.Recorder
   extends java.lang.Object
@@ -1758,6 +1785,7 @@ object scalacv.RigidTransform
   def fromProduct(scala.Product): scalacv.RigidTransform
   def fromRotationVector(scala.collection.immutable.Seq<java.lang.Object>, scala.collection.immutable.Seq<java.lang.Object>): scalacv.RigidTransform
   def identity(): scalacv.RigidTransform
+  def scalacv$RigidTransform$$$norm(double, double, double): double
   def scalacv$RigidTransform$$$orthonormalized(scala.collection.immutable.Seq<scala.collection.immutable.Seq<java.lang.Object>>): scala.collection.immutable.Seq<scala.collection.immutable.Seq<java.lang.Object>>
   def scalacv$RigidTransform$$$validate(scala.collection.immutable.Seq<scala.collection.immutable.Seq<java.lang.Object>>, scala.collection.immutable.Seq<java.lang.Object>): void
   def unapply(scalacv.RigidTransform): scalacv.RigidTransform

@@ -53,7 +53,7 @@ object LeakAssertions:
       i += 1
 
   /** Runs `workload` `warmup` times (amortising one-time init/JIT/arena warmup), then `n` measured times, and
-    * asserts RSS grew by less than `toleranceMB`. The tolerance is bounded-not-zero on purpose: RSS never
+    * asserts RSS grew by at most `toleranceMB` MiB. The tolerance is bounded-not-zero on purpose: RSS never
     * returns exactly to baseline (allocator arenas, code cache). A per-iteration native leak of even a modest
     * Mat clears this bound over a few hundred iterations, while a leak-free workload stays flat.
     *
@@ -88,6 +88,6 @@ object LeakAssertions:
     val grewMB = mib(rssBytes() - before)
     assert(
       grewMB <= toleranceMB,
-      s"$name: RSS grew ${grewMB}MB over $n iterations (tolerance ${toleranceMB}MB) — likely a native leak. " +
+      s"$name: RSS grew $grewMB MiB over $n iterations (tolerance $toleranceMB MiB) — likely a native leak. " +
         "Note: Pointer.totalBytes() is blind to org.opencv.core.Mat, so RSS is the signal here."
     )

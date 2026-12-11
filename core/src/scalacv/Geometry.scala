@@ -2,14 +2,15 @@ package scalacv
 
 import org.opencv.core as cv
 
-/** Value types for the geometry OpenCV passes around.
-  *
-  * These are Scala case classes, copied across the native boundary rather than wrapping a pointer.
-  * `org.opencv.core.Rect` and friends are mutable Java objects with public fields; a `Seq[cv.Rect]` handed
-  * back from a detector is a set of live handles whose contents can change underneath you. Copying is cheap
-  * here — four ints — and it makes the results ordinary immutable Scala data that is safe to keep after the
-  * Mat it came from is released.
-  */
+/* Value types for the geometry OpenCV passes around.
+ *
+ * These are Scala case classes, copied across the native boundary rather than wrapping a pointer.
+ * `org.opencv.core.Rect` and friends are mutable Java objects with public fields; a `Seq[cv.Rect]` handed
+ * back from a detector is a set of live handles whose contents can change underneath you. Copying is cheap
+ * here — four ints — and it makes the results ordinary immutable Scala data that is safe to keep after the
+ * Mat it came from is released.
+ */
+
 /** A 2D point in pixel coordinates, origin top-left, `x` right and `y` down — the sub-pixel form OpenCV uses
   * for feature and contour work, so both fields are `Double`.
   */

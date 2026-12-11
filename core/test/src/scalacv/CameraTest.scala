@@ -8,7 +8,7 @@ import org.opencv.core as cv
 import org.opencv.core.{CvType, Mat}
 import org.opencv.videoio.{VideoCapture, VideoWriter}
 
-import scalacv.TestEither.orFail
+import scalacv.TestEither.{leftOrFail, orFail}
 
 /** The high-level [[Camera]] and [[Recorder]]. Exercised entirely on the filesystem — record synthetic frames
   * with the built-in MJPG/AVI codec, then read them back — so it needs no camera and runs headless. A real
@@ -22,12 +22,13 @@ class CameraTest extends SuiteTempDirectories:
   private val Height = 64
   private val FrameCount = 8
   private val FrameSize = Size(Width.toDouble, Height.toDouble)
+  private val GreyStep = 20
 
   /** Frame `i`: a grey that steps per frame, with a white square that tracks `i` — two ways to tell frames
     * apart, so nothing passes on a coincidence.
     */
   private def frame(i: Int): Image =
-    Image.wrap(Managed(CoreScenes.identifiableFrame(i, greyStep = 20)))
+    Image.wrap(Managed(CoreScenes.identifiableFrame(i, GreyStep)))
 
   /** Records [[FrameCount]] synthetic frames to a fresh temp `.avi` (MJPG, the built-in codec) and returns
     * the path.
@@ -41,7 +42,7 @@ class CameraTest extends SuiteTempDirectories:
           val f = frame(i)
           try rec.write(f).orFail
           finally f.close()
-      .fold(e => fail(s"could not open the recorder: ${e.getMessage}"), identity)
+      .orFail
     assert(Files.size(file) > 0, "the fixture video is empty")
     file
 
@@ -124,7 +125,7 @@ class CameraTest extends SuiteTempDirectories:
     // Deliberately no `codec` argument. Every other case here passes Codec.Mjpg explicitly, which is exactly
     // how a default that no OpenCV build can open stayed unnoticed: nothing exercised it.
     Recorder.open(out.toString, FrameSize) match
-      case Left(e) => fail(s"the default codec must open a writer: ${e.getMessage}")
+      case Left(e) => fail(s"the default codec must open a writer: ${e.getMessage}", e)
       case Right(rec) => rec.close()
 
   test("writing a frame that is not 8-bit is a rejected precondition"):
@@ -254,7 +255,12 @@ class CameraTest extends SuiteTempDirectories:
     val missing = Camera.usingFile("/no/such/scalacv.avi"): _ =>
       ran = true
       0
-    assert(missing.isLeft, "a missing source must be a Left")
+    // OpenCV's open itself throws for a file it cannot open, so the Left is the NativeCall wrapping it.
+    val notOpened = missing.leftOrFail
+    assert(
+      notOpened.isInstanceOf[CvError.NativeCall],
+      s"a missing source must be a NativeCall from the open, got $notOpened"
+    )
     assert(!ran, "the body must not run for a source that did not open")
 
   test("take rejects a negative count and take(0) is Nil"):
@@ -276,7 +282,8 @@ class CameraTest extends SuiteTempDirectories:
           // their own. Sampled below the marker row, within the tolerance VideoTest uses for MJPG.
           for (img, i) <- two.zipWithIndex do
             val grey = img.mat.get(40, 8)(0)
-            assert(math.abs(grey - (20 + i * 20)) < 8, s"frame $i reads $grey, expected about ${20 + i * 20}")
+            val expected = CoreScenes.identifiableGrey(i, GreyStep)
+            assert(math.abs(grey - expected) < 8, s"frame $i reads $grey, expected about $expected")
         finally two.foreach(_.close())
       .orFail
 
@@ -301,7 +308,7 @@ class CameraTest extends SuiteTempDirectories:
               e.getMessage.contains(file.toString),
               s"the error should name the exhausted file, not the bare word 'camera': ${e.getMessage}"
             )
-          case Left(other) => fail(s"expected an EndOfStream, got $other")
+          case Left(other) => fail(s"expected an EndOfStream, got $other", other)
           case Right(img) => img.close(); fail("an exhausted source must not snapshot")
       .orFail
 
@@ -322,7 +329,7 @@ class CameraTest extends SuiteTempDirectories:
       .using(out.toString, FrameSize, codec = Codec.Mjpg): rec =>
         val img = frame(0)
         try
-          assert(rec.write(img).isRight, "a matching frame should write")
+          rec.write(img).orFail
           assertEquals((img.width, img.height), (Width, Height), "write must borrow, not consume")
         finally img.close()
       .orFail
@@ -332,7 +339,7 @@ class CameraTest extends SuiteTempDirectories:
     val rec = Recorder.open(out.toString, FrameSize, codec = Codec.Mjpg).orFail
     try
       val img = frame(0)
-      try assert(rec.write(img).isRight, "a matching frame should write")
+      try rec.write(img).orFail
       finally img.close()
     finally rec.close()
     rec.close()
@@ -395,11 +402,13 @@ class CameraTest extends SuiteTempDirectories:
         assert(capture.getExceptionMode, "the caller's exception mode must be restored")
 
         var escaped: Option[Iterator[BorrowedMat]] = None
-        intercept[RuntimeException]:
+        val boom = RuntimeException("boom")
+        val thrown = intercept[RuntimeException]:
           Video.frames(capture): it =>
             escaped = Some(it)
             it.next()
-            throw RuntimeException("boom")
+            throw boom
+        assert(thrown eq boom, s"frames must rethrow the block's own exception, got $thrown")
         assert(capture.getExceptionMode, "restored on the throw path too")
         assert(!escaped.get.hasNext, "an iterator whose block threw must be retired")
 

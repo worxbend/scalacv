@@ -1,6 +1,10 @@
 package scalacv
 
-import java.io.File
+import java.io.{File, IOException, InterruptedIOException}
+import java.nio.channels.ClosedByInterruptException
+
+import scala.annotation.tailrec
+import scala.collection.mutable
 
 import org.bytedeco.javacpp.Loader
 
@@ -98,7 +102,7 @@ object OpenCv:
     // Named for what it holds — the dependency files already loaded on this path — rather than `loaded`,
     // which is the object's own load-completion flag a few lines up. Two different things under one name in
     // one file is a trap for the next reader even though the scopes never actually collide.
-    val dependenciesLoaded = scala.collection.mutable.Set.empty[String]
+    val dependenciesLoaded = mutable.Set.empty[String]
     var bulkTried = false
 
     // `lastMissing` is threaded as a parameter, not shared: each retry chain carries its own last-missing
@@ -170,24 +174,21 @@ object OpenCv:
     * cancellation is not reported later as a missing native library.
     */
   private def bulkLoad(libs: Iterable[File]): Unit =
-    var remaining = libs.toList
-    var progress = true
-    while remaining.nonEmpty && progress do
-      val before = remaining.size
-      remaining = remaining.filter: f =>
-        try
-          Loader.loadGlobal(f.getAbsolutePath)
-          false
-        catch case thrown: Throwable => keepForLinkRetry(thrown)
-      progress = remaining.size < before
+    @tailrec def pass(remaining: List[File]): Unit =
+      if remaining.nonEmpty then
+        val stillMissing = remaining.filter: f =>
+          try
+            Loader.loadGlobal(f.getAbsolutePath)
+            false
+          catch case thrown: Throwable => keepForLinkRetry(thrown)
+        if stillMissing.size < remaining.size then pass(stillMissing)
+    pass(libs.toList)
 
   /** `true` only for a missing dependency, which a later pass may satisfy. Everything else is rethrown. */
   private def keepForLinkRetry(thrown: Throwable): Boolean =
     thrown match
       case _: UnsatisfiedLinkError => true
-      case interrupted: InterruptedException =>
-        Thread.currentThread().interrupt()
-        throw interrupted
+      case interrupted: InterruptedException => Interrupts.rethrow(interrupted)
       case other => throw other
 
   /** Pulls the missing library's name out of a linker error, on any of the three platforms.
@@ -237,14 +238,11 @@ object OpenCv:
     root match
       case null => true
       case r =>
-        def restore(interrupted: java.io.IOException): Nothing =
-          Thread.currentThread().interrupt()
-          throw interrupted
         try f.getCanonicalPath.startsWith(r.getCanonicalPath + File.separator)
         catch
-          case interrupted: java.io.InterruptedIOException => restore(interrupted)
-          case interrupted: java.nio.channels.ClosedByInterruptException => restore(interrupted)
-          case _: java.io.IOException => false
+          case interrupted: InterruptedIOException => Interrupts.rethrow(interrupted)
+          case interrupted: ClosedByInterruptException => Interrupts.rethrow(interrupted)
+          case _: IOException => false
 
   /** The library-name prefix comes from javacpp rather than being hardcoded, because Windows has none: module
     * libraries are `libopencv_core.so.413` on Linux, `libopencv_core.413.dylib` on macOS and

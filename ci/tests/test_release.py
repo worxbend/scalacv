@@ -1,5 +1,7 @@
+import json
 import os
 from pathlib import Path
+import tempfile
 import unittest
 from unittest.mock import patch
 
@@ -74,6 +76,26 @@ class BinaryCompatibilityTest(unittest.TestCase):
             ["core.jar", "+", "core.runClasspath", "+", "zio.jar"],
             compatibility.selectors(["core.jar", "core.runClasspath", "zio.jar"]),
         )
+
+    def test_cached_outputs_reads_jar_and_run_classpath_from_mill_out_tree(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            checkout = Path(tmp)
+            for module in compatibility.MODULES:
+                out = checkout / "out" / module
+                out.mkdir(parents=True)
+                (out / "jar.json").write_text(json.dumps({"value": f"ref:v0:1a2b:/out/{module}.jar"}))
+                (out / "runClasspath.json").write_text(json.dumps(
+                    {"value": [f"qref:v1:3c4d:/cache/{module}-dep.jar", "ref:v0:5e6f:/out/classes"]}))
+            self.assertEqual(
+                {m: (f"/out/{m}.jar", os.pathsep.join((f"/cache/{m}-dep.jar", "/out/classes")))
+                 for m in compatibility.MODULES},
+                compatibility.cached_outputs(checkout),
+            )
+
+    def test_cached_outputs_fails_when_a_module_was_not_built(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            with self.assertRaises(FileNotFoundError):
+                compatibility.cached_outputs(Path(tmp))
 
 
 if __name__ == "__main__":

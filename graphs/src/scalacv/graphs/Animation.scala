@@ -66,8 +66,8 @@ object Animation:
     * @throws IllegalArgumentException
     *   if `frames` is negative, if `fps` is not positive and finite, if the canvas is not positive on both
     *   sides, or if a `frame(i)` picture is invalid (a non-finite transform or text scale). The partial file
-    *   is deleted first. Render and encode failures that are a [[CvError]] come back as a `Left` here, unlike
-    *   [[gif]], which throws a render-time `CvError`.
+    *   is deleted first. Render, encode and close failures that are a [[CvError]] come back as a `Left` here,
+    *   and the partial file is deleted for them too, unlike [[gif]], which throws a render-time `CvError`.
     */
   def record(
       path: String,
@@ -91,21 +91,20 @@ object Animation:
             try
               (0 until frames).foreach: i =>
                 val canvas = frame(i).render(width, height, background)
-                try recorder.write(canvas).fold(e => throw e, _ => written += 1)
-                finally canvas.close()
+                Cleanup.releasingAfter(canvas.close()):
+                  recorder.write(canvas).fold(e => throw e, identity)
+                  written += 1
               None
-            catch case e => Some(e)
-          failure match
-            case None =>
-              recorder.close()
-              Right(written)
-            case Some(primary) =>
-              // A close failure is ranked against the loop's failure by the shared policy, so a fatal close
-              // error wins over a recorded CvError instead of being lost.
-              val ranked = Cleanup.releaseEach(Seq(recorder), Some(primary))(_.close()).getOrElse(primary)
+            catch
+              case e => Some(e)
+          // A close failure is ranked against the loop's failure by the shared policy, so a fatal close error
+          // wins over a recorded CvError instead of being lost.
+          Cleanup.releaseEach(Seq(recorder), failure)(_.close()) match
+            case None => Right(written)
+            case Some(ranked) =>
               deletePartial(path, ranked)
-              // A CvError (a failed encode) becomes a Left; a bad Picture's IllegalArgumentException stays a
-              // throw.
+              // A CvError (a failed encode or close) becomes a Left; a bad Picture's IllegalArgumentException
+              // stays a throw.
               ranked match
                 case cv: CvError => Left(cv)
                 case other => throw other
@@ -196,11 +195,11 @@ object Animation:
     if frames == 0 then Right(0L)
     else
       val images = renderAll(frames, width, height, background)(frame)
-      val result = Cleanup.releasingOnFailure(closeAll(images))(encodeGif(path, images, fps, loop))
-      closeAll(images)
-      // A returned-false or CvException encode can still leave a half-written GIF behind; drop it.
-      result.left.foreach(deletePartial(path, _))
-      result
+      Cleanup.releasingAfter(closeAll(images)):
+        val result = encodeGif(path, images, fps, loop)
+        // A returned-false or CvException encode can still leave a half-written GIF behind; drop it.
+        result.left.foreach(deletePartial(path, _))
+        result
 
   /** Hands every canvas to `imwriteanimation` in one call. The caller owns and closes `images`. */
   private def encodeGif(
@@ -215,7 +214,8 @@ object Animation:
       images.foreach(img => list.add(img.mat))
       anim.set_frames(list)
       val durationMs = math.max(1L, math.min(Int.MaxValue.toLong, math.round(1000.0 / fps))).toInt
-      Managed.use(MatOfInt(Array.fill(images.size)(durationMs)*)): durations =>
+      Managed.use(MatOfInt()): durations =>
+        durations.fromArray(Array.fill(images.size)(durationMs)*)
         anim.set_durations(durations)
         Cv.attempt(s"imwriteanimation('$path')")(Imgcodecs.imwriteanimation(path, anim)).flatMap {
           case true => Right(images.size.toLong)

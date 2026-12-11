@@ -5,6 +5,7 @@ import org.opencv.core as cv
 import org.opencv.core.{Core, CvType, Mat}
 import org.opencv.imgproc.Imgproc
 
+import scalacv.TestEither.leftOrFail
 import scalacv.vision.*
 
 /** Camera calibration from chessboard captures.
@@ -159,7 +160,7 @@ class CalibrationTest extends munit.FunSuite:
     val vs = views()
     try
       Calibration.fromChessboard(vs, board, minViews = 5) match
-        case Left(err) => fail(s"calibration should succeed on 7 synthetic views: ${err.getMessage}")
+        case Left(err) => fail(s"calibration should succeed on 7 synthetic views: ${err.getMessage}", err)
         case Right(calib) =>
           assertEquals(calib.imageSize, Size(imgW.toDouble, imgH.toDouble))
           val i = calib.intrinsics
@@ -184,7 +185,8 @@ class CalibrationTest extends munit.FunSuite:
         case Left(_: CvError.CalibrationFailed) => ()
         case other => fail(s"expected CalibrationFailed, got $other")
       // Empty input is also a clean Left, not a throw.
-      assert(Calibration.fromChessboard(Seq.empty, board).isLeft)
+      val noViews = Calibration.fromChessboard(Seq.empty, board).leftOrFail
+      assert(noViews.isInstanceOf[CvError.CalibrationFailed], s"expected CalibrationFailed, got $noViews")
     finally
       flat.close()
       blank.close()

@@ -26,7 +26,12 @@ final case class Track(from: Point, to: Point, found: Boolean):
   */
 object OpticalFlow:
 
-  /** Good corners to track (Shi–Tomasi) — the usual seeds for [[track]]. */
+  /** Good corners to track (Shi–Tomasi) — the usual seeds for [[track]].
+    *
+    * @throws IllegalArgumentException
+    *   if `maxPoints` is not positive, `quality` is not finite and positive, or `minDistance` is not finite
+    *   and non-negative.
+    */
   def goodFeatures(
       image: Image,
       maxPoints: Int = 200,
@@ -34,7 +39,11 @@ object OpticalFlow:
       minDistance: Double = 7.0
   ): Seq[Point] =
     require(maxPoints > 0, s"maxPoints must be positive, got $maxPoints")
-    require(quality > 0, s"quality must be positive, got $quality")
+    require(quality.isFinite && quality > 0, s"quality must be finite and positive, got $quality")
+    require(
+      minDistance.isFinite && minDistance >= 0,
+      s"minDistance must be finite and non-negative, got $minDistance"
+    )
     Mats.grayscale(image.mat).use(gray => goodFeaturesGray(gray, maxPoints, quality, minDistance))
 
   /** [[goodFeatures]] on an already-grey `gray` (borrowed, `CV_8UC1`), with arguments already validated. */

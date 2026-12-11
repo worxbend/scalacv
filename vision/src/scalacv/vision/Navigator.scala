@@ -53,7 +53,7 @@ object Navigator:
   def steerMeasured(disparity: DisparityMeasurement, dangerPixels: Double, blockedPixels: Double): Guidance =
     require(
       dangerPixels.isFinite && dangerPixels > 0 && blockedPixels.isFinite && blockedPixels >= dangerPixels,
-      "pixel thresholds must be finite, positive and ordered"
+      s"pixel thresholds must be finite, positive and ordered, got danger $dangerPixels and blocked $blockedPixels"
     )
     // The measurement's own buffers are only read: the float map converts into a fresh owned Mat, so no
     // clone of either buffer is needed per frame.

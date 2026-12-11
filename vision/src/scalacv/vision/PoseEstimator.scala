@@ -79,12 +79,14 @@ object PoseEstimator:
     // CvException about total-size mismatch. Name it instead, the way FaceDetect names a wrong column count.
     val expected = k * 3
     if output.total() != expected then
-      throw internal.ModelOutput.mismatch(
-        "decoding the pose regression output",
-        s"expected $expected values (K=$k keypoints × (y, x, score)) but the model produced ${output.total()}. " +
-          "This is not the regression pose model this topology decodes."
+      throw layoutMismatch(
+        KeypointLayout.Regression,
+        s"expected $expected values (K=$k keypoints × (y, x, score)) but the model produced ${output.total()}."
       )
-    require(shape == Vector(k, 3) || shape == Vector(1, 1, k, 3), "regression requires [K,3] or [1,1,K,3]")
+    require(
+      shape == Vector(k, 3) || shape == Vector(1, 1, k, 3),
+      s"regression requires [K,3] or [1,1,K,3], got ${shape.mkString("[", ",", "]")}"
+    )
     Managed.use(output.reshape(1, k)): flat => // k rows x 3 cols (y, x, score)
       val row = Array.ofDim[Float](3)
       val kps = (0 until k).map: i =>
@@ -97,40 +99,27 @@ object PoseEstimator:
     // `size(1..3)` reads dimensions that only exist on a 4-D [1, K, H, W] tensor; on anything else it throws a
     // raw CvException. Name the shape mismatch up front, mirroring FaceDetect's wrong-column-count error.
     if output.dims() != 4 then
-      throw internal.ModelOutput.mismatch(
-        "decoding the pose heatmap output",
-        s"expected a 4-D [1, K, H, W] heatmap tensor but the model produced a ${output.dims()}-D output. " +
-          "This is not the heatmap pose model this topology decodes."
+      throw layoutMismatch(
+        KeypointLayout.Heatmap,
+        s"expected a 4-D [1, K, H, W] heatmap tensor but the model produced a ${output.dims()}-D output."
       )
     val shape = TensorShape.validate(output, imageSize)
-    require(shape.head == 1, "heatmap batch size must be one")
+    require(shape.head == 1, s"heatmap batch size must be one, got ${shape.head}")
     val k = output.size(1)
     val h = output.size(2)
     val w = output.size(3)
     // A plane count that disagrees with the topology is a malformed model output, the same failure class as
     // the dims check above — so it is the same NativeCall, not a programmer-error IllegalArgumentException.
     if k != topology.size then
-      throw internal.ModelOutput.mismatch(
-        "decoding the pose heatmap output",
-        s"the model has $k keypoints but ${topology.names.size} were named. " +
-          "This is not the heatmap pose model this topology decodes."
+      throw layoutMismatch(
+        KeypointLayout.Heatmap,
+        s"the model has $k keypoints but ${topology.names.size} were named."
       )
     Managed.use(output.reshape(1, k)): flat => // k rows x (h*w) cols
       val plane = Array.ofDim[Float](h * w)
       val kps = (0 until k).map: c =>
         flat.get(c, 0, plane)
-        // Seeded below every real score so a NaN in cell 0 cannot win: NaN compares false both ways, so a
-        // NaN seed would never be beaten.
-        var best = 0
-        var bestVal = Float.NegativeInfinity
-        var idx = 0
-        while idx < plane.length do
-          if plane(idx) > bestVal then
-            bestVal = plane(idx)
-            best = idx
-          idx += 1
-        // Nothing beat the seed (an all-NaN or all -Infinity plane): report cell 0's own score, as before.
-        val score = if bestVal == Float.NegativeInfinity then plane(best) else bestVal
+        val (best, score) = argMax(plane)
         val py = best / w
         val px = best % w
         Keypoint(
@@ -139,6 +128,32 @@ object PoseEstimator:
           score
         )
       Pose(kps.toSeq, topology)
+
+  /** The index of the highest score in `plane` and that score, NaN-safe. */
+  private def argMax(plane: Array[Float]): (Int, Float) =
+    // Seeded below every real score so a NaN in cell 0 cannot win: NaN compares false both ways, so a
+    // NaN seed would never be beaten.
+    var best = 0
+    var bestVal = Float.NegativeInfinity
+    var idx = 0
+    while idx < plane.length do
+      if plane(idx) > bestVal then
+        bestVal = plane(idx)
+        best = idx
+      idx += 1
+    // Nothing beat the seed (an all-NaN or all -Infinity plane): report cell 0's own score, as before.
+    val score = if bestVal == Float.NegativeInfinity then plane(best) else bestVal
+    (best, score)
+
+  /** The malformed-output error for a tensor that is not the `layout` model a topology decodes. */
+  private def layoutMismatch(layout: KeypointLayout, detail: String): CvError =
+    val name = layout match
+      case KeypointLayout.Regression => "regression"
+      case KeypointLayout.Heatmap => "heatmap"
+    internal.ModelOutput.mismatch(
+      s"decoding the pose $name output",
+      s"$detail This is not the $name pose model this topology decodes."
+    )
 
 /** The one-call pose pipeline on [[Image]] — an extension method so it lives beside the estimator rather than
   * in the image class. `import scalacv.vision.*` gives `image.estimatePose(net, ...)`.

@@ -17,6 +17,7 @@ object scalacv.zio.package.package
   def acquireRelease<A>(scala.Function0<A>, scalacv.Releasable<A>): zio.ZIO<zio.Scope, java.lang.Throwable, A>
   def captureScoped$default$2(): scalacv.CaptureOptions
   def captureScoped(java.lang.String, scalacv.CaptureOptions): zio.ZIO<zio.Scope, scalacv.CvError, org.opencv.videoio.VideoCapture>
+  def cloneFrame(scalacv.BorrowedMat, scalacv.Releasable<org.opencv.core.Mat>): scalacv.Managed<org.opencv.core.Mat>
   def frameStream$default$2(): int
   def frameStream(org.opencv.videoio.VideoCapture, int): zio.stream.ZStream<java.lang.Object, java.lang.Throwable, scalacv.BorrowedMat>
   def framesCopied$default$2(): int

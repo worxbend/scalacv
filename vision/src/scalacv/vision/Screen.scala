@@ -32,6 +32,11 @@ object Screen:
   /** Finds the single best occurrence of `template` in `image`, or `None` if nothing matches at or above
     * `minScore`. Both images are borrowed. `minScore` is a normalised correlation in `[-1, 1]`; `0.8`+ is a
     * confident match.
+    *
+    * @throws IllegalArgumentException
+    *   if `template` is larger than `image` or `minScore` is outside `[-1, 1]`.
+    * @throws CvError.NativeCall
+    *   if OpenCV's `matchTemplate` rejects the pair (for example, mismatched types).
     */
   def locate(image: Image, template: Image, minScore: Double = 0.8): Option[TemplateMatch] =
     findAll(image, template, minScore, maxMatches = 1).headOption
@@ -58,7 +63,7 @@ object Screen:
     )
     require(maxMatches >= 1, s"maxMatches must be at least 1, got $maxMatches")
     val (tw, th) = (tmpl.cols, tmpl.rows)
-    require(minScore >= -1 && minScore <= 1, "minScore must be in [-1, 1]")
+    require(minScore >= -1 && minScore <= 1, s"minScore must be in [-1, 1], got $minScore")
     Managed.scope: own =>
       val result = own(Mat())
       Cv.orThrow("matchTemplate")(Imgproc.matchTemplate(img, tmpl, result, Imgproc.TM_CCOEFF_NORMED))

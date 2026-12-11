@@ -7,6 +7,8 @@ import scala.concurrent.duration.DurationInt
 import org.opencv.core.{CvType, Mat, Scalar as CvScalar, Size as CvSize}
 import org.opencv.videoio.{VideoCapture, VideoWriter}
 
+import scalacv.TestEither.orFail
+
 /** The video under test is written here, frame by frame, so that every assertion can name the exact content
   * the round trip has to preserve. No asset ships with this repository and none may.
   *
@@ -28,11 +30,13 @@ class VideoTest extends SuiteTempDirectories:
   /** Frame `i`: a uniform grey that steps by 25 per frame, plus an 8x8 white square whose x position tracks
     * `i`. Two independent ways to identify a frame, so an assertion cannot pass on a coincidence.
     */
-  private def frameFixture(i: Int): Mat =
-    CoreScenes.identifiableFrame(i, greyStep = 25)
+  private val GreyStep = 25
 
-  private def squareX(i: Int): Int = 4 + i * 8
-  private def expectedGrey(i: Int): Double = (20 + i * 25).toDouble
+  private def frameFixture(i: Int): Mat =
+    CoreScenes.identifiableFrame(i, GreyStep)
+
+  private def squareX(i: Int): Int = CoreScenes.identifiableSquareX(i)
+  private def expectedGrey(i: Int): Double = CoreScenes.identifiableGrey(i, GreyStep)
 
   /** The centre of frame `i`'s white square. */
   private def markerPixel(m: Mat, i: Int): Double = m.get(8, squareX(i) + 4)(0)
@@ -75,7 +79,7 @@ class VideoTest extends SuiteTempDirectories:
   /** Opens the fixture video and hands the capture to `f`, releasing it afterwards. */
   private def withFixtureCapture[A](file: Path)(f: VideoCapture => A): A =
     Video.open(file.toString) match
-      case Left(e) => fail(s"could not open the fixture video: $e")
+      case Left(e) => fail(s"could not open the fixture video: $e", e)
       case Right(capture) => capture.use(f)
 
   test("a written video round-trips: every frame comes back, in order, with its content intact"):
@@ -143,9 +147,8 @@ class VideoTest extends SuiteTempDirectories:
       Recorder.using(out.toString, Size(Width.toDouble, Height.toDouble), Fps, Codec.Mjpg): recorder =>
         Video.frames(capture): frames =>
           frames.foreach: frame =>
-            val written = recorder.write(frame.mat)
-            assert(written.isRight, s"a borrowed frame should record: $written")
-    assert(result.isRight, s"recorder should have opened: $result")
+            recorder.write(frame.mat).orFail
+    result.orFail
     assert(Files.size(out) > 0, "the recording is empty")
 
   test("hasNext is idempotent — asking twice does not swallow a frame"):
@@ -237,7 +240,7 @@ class VideoTest extends SuiteTempDirectories:
     // happens rather than the options turning a working open into a failure.
     val file = writeFixtureVideo()
     Video.open(file.toString, CaptureOptions.withTimeout(2.seconds)) match
-      case Left(e) => fail(s"timeout options broke a local open: $e")
+      case Left(e) => fail(s"timeout options broke a local open: $e", e)
       case Right(capture) =>
         capture.use: c =>
           val count = Video.frames(c)(_.size)
@@ -257,7 +260,7 @@ class VideoTest extends SuiteTempDirectories:
     val file = writeFixtureVideo()
     val Warmup = 3
     Video.open(file.toString, CaptureOptions(warmupFrames = Some(Warmup))) match
-      case Left(e) => fail(s"warmupFrames broke a local open: $e")
+      case Left(e) => fail(s"warmupFrames broke a local open: $e", e)
       case Right(capture) =>
         capture.use: c =>
           Video.frames(c): frames =>
@@ -270,7 +273,7 @@ class VideoTest extends SuiteTempDirectories:
     // count, or a short source would cost `warmup` pointless native calls.
     val file = writeFixtureVideo()
     Video.open(file.toString, CaptureOptions(warmupFrames = Some(FrameCount * 10))) match
-      case Left(e) => fail(s"an over-long warm-up should not fail the open: $e")
+      case Left(e) => fail(s"an over-long warm-up should not fail the open: $e", e)
       case Right(capture) => capture.use(c => assertEquals(Video.frames(c)(_.size), 0))
 
   test("a negative warmupFrames is a programmer error"):
@@ -293,12 +296,10 @@ class VideoTest extends SuiteTempDirectories:
     val result = Recorder.using(out.toString, Size(Width.toDouble, Height.toDouble), Fps, Codec.Mjpg):
       recorder =>
         // The borrowing overload: a raw video frame writes with no Image wrapping and no clone.
-        Managed.use(frameFixture(0))(m =>
-          assert(recorder.write(m).isRight, "a correctly-sized Mat should write")
-        )
+        Managed.use(frameFixture(0))(m => recorder.write(m).orFail)
         Managed.use(Mat(Height + 4, Width, CvType.CV_8UC3, CvScalar(0, 0, 0))): wrong =>
           intercept[IllegalArgumentException](recorder.write(wrong))
-    assert(result.isRight, s"recorder should have opened: $result")
+    result.orFail
     assert(Files.size(out) > 0, "the recording is empty")
 
   test("Camera.taking yields a batch and closes every frame when the block returns"):
@@ -309,7 +310,7 @@ class VideoTest extends SuiteTempDirectories:
         assert(imgs.forall(img => !img.mat.empty()), "frames should be live inside the block")
         imgs
     taken match
-      case Left(e) => fail(s"could not open the fixture as a Camera: $e")
+      case Left(e) => fail(s"could not open the fixture as a Camera: $e", e)
       case Right(imgs) =>
         // The block handed the images back out; taking has since closed them all, so touching one now throws
         // the same use-after-release Managed guards against — proof the batch was released.
