@@ -2,6 +2,7 @@ package scalacv
 
 import java.util.concurrent.{Callable, CountDownLatch, Executors, TimeUnit}
 
+import scalacv.BoundsAssertions.assertBoundsNear
 import scalacv.Pixels.assertIdentical
 import scalacv.TestEither.orFail
 import scalacv.graphs.*
@@ -173,15 +174,6 @@ class GraphicsCachingTest extends munit.FunSuite:
       assertEquals(layout.bounds(arrange(Seq(empty, shape, Picture.empty))), layout.bounds(shape))
     assertEquals(backend.calls, 0)
 
-  private def closeBounds(actual: Option[Bounds], expected: Option[Bounds]): Unit =
-    assertEquals(actual.isDefined, expected.isDefined)
-    actual.zip(expected).foreach { (a, b) =>
-      assertEqualsDouble(a.minX, b.minX, 1e-9)
-      assertEqualsDouble(a.minY, b.minY, 1e-9)
-      assertEqualsDouble(a.maxX, b.maxX, 1e-9)
-      assertEqualsDouble(a.maxY, b.maxY, 1e-9)
-    }
-
   test("rotated geometry and backend text metrics preserve alignment with zero and negative gaps"):
     val layout = new PictureLayout(new CountingMeasurer)
     val pictures = Seq(
@@ -197,8 +189,8 @@ class GraphicsCachingTest extends munit.FunSuite:
       val column = layout.column(pictures, gap)
       val beside = pictures.foldLeft(Picture.empty)((a, b) => layout.beside(a, b, gap))
       val above = pictures.foldLeft(Picture.empty)((a, b) => layout.above(a, b, gap))
-      closeBounds(layout.bounds(row), layout.bounds(beside))
-      closeBounds(layout.bounds(column), layout.bounds(above))
+      assertBoundsNear(layout.bounds(row), layout.bounds(beside))
+      assertBoundsNear(layout.bounds(column), layout.bounds(above))
       // Compare every item's placement, not only the outer box that can hide a misplaced inner item.
       def primitiveBounds(picture: Picture): Vector[Bounds] =
         val result = Vector.newBuilder[Bounds]
@@ -218,7 +210,7 @@ class GraphicsCachingTest extends munit.FunSuite:
         val a = primitiveBounds(actual)
         val b = primitiveBounds(expected)
         assertEquals(a.size, b.size)
-        a.zip(b).foreach((x, y) => closeBounds(Some(x), Some(y)))
+        a.zip(b).foreach((x, y) => assertBoundsNear(x, y))
 
   test("batch placements exactly match folds through nested affine and text measurement contexts"):
     val layout = new PictureLayout(new CountingMeasurer)

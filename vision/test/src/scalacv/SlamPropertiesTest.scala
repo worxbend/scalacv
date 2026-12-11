@@ -5,6 +5,7 @@ import scala.util.Using
 import org.scalacheck.Gen
 import org.scalacheck.Prop.{forAll, propBoolean}
 
+import scalacv.SyntheticScenes.{disparity, steering}
 import scalacv.vision.*
 
 /** Invariant/property-style checks for the algorithm-heavy SLAM stack, complementing the example-based
@@ -156,15 +157,6 @@ class SlamPropertiesTest extends munit.ScalaCheckSuite:
 
   // -- Navigator: the reactive steering logic ---------------------------------
 
-  /** A single-channel disparity image with three flat vertical bands (brighter = nearer), each 0…255. */
-  private def disparity(left: Int, centre: Int, right: Int, w: Int = 300, h: Int = 120): Image =
-    val third = w / 3
-    Image
-      .blank(w, h, Scalar(0), channels = 1)
-      .drawRects(Seq(Rect(0, 0, third, h)), Scalar(left.toDouble), Thickness.Filled)
-      .drawRects(Seq(Rect(third, 0, third, h)), Scalar(centre.toDouble), Thickness.Filled)
-      .drawRects(Seq(Rect(third * 2, 0, w - third * 2, h)), Scalar(right.toDouble), Thickness.Filled)
-
   test("steer reports every band nearness in [0, 1] and clearanceAhead as its complement"):
     val rnd = new scala.util.Random(11)
     for _ <- 0 until 200 do
@@ -177,26 +169,16 @@ class SlamPropertiesTest extends munit.ScalaCheckSuite:
       finally g.close()
 
   test("a clear path ahead is Straight; a wall dead ahead with clear sides turns"):
-    val clear = disparity(0, 0, 0)
-    try assertEquals(Navigator.steer(clear).steering, Steering.Straight)
-    finally clear.close()
-    val wallAhead = disparity(0, 255, 0)
-    try assertNotEquals(Navigator.steer(wallAhead).steering, Steering.Straight)
-    finally wallAhead.close()
+    assertEquals(steering(0, 0, 0), Steering.Straight)
+    assertNotEquals(steering(0, 255, 0), Steering.Straight)
 
   test("steer turns toward the clearer side"):
     // Obstacle centre, and the right band is nearer than the left → turn Left (toward the clear left).
-    val clearLeft = disparity(left = 0, centre = 255, right = 160)
-    try assertEquals(Navigator.steer(clearLeft).steering, Steering.Left)
-    finally clearLeft.close()
-    val clearRight = disparity(left = 160, centre = 255, right = 0)
-    try assertEquals(Navigator.steer(clearRight).steering, Steering.Right)
-    finally clearRight.close()
+    assertEquals(steering(left = 0, centre = 255, right = 160), Steering.Left)
+    assertEquals(steering(left = 160, centre = 255, right = 0), Steering.Right)
 
   test("boxed in on all three thirds is Stop"):
-    val boxed = disparity(255, 255, 255)
-    try assertEquals(Navigator.steer(boxed).steering, Steering.Stop)
-    finally boxed.close()
+    assertEquals(steering(255, 255, 255), Steering.Stop)
 
   test("steer rejects out-of-range thresholds"):
     val g = disparity(0, 0, 0)
@@ -206,9 +188,7 @@ class SlamPropertiesTest extends munit.ScalaCheckSuite:
     finally g.close()
 
   test("steer breaks a left/right tie to the Right"):
-    val tied = disparity(left = 0, centre = 255, right = 0)
-    try assertEquals(Navigator.steer(tied).steering, Steering.Right)
-    finally tied.close()
+    assertEquals(steering(left = 0, centre = 255, right = 0), Steering.Right)
 
   test("steer treats centre nearness exactly at dangerNearness as a threat, not as clear"):
     val atThreshold = disparity(0, 255, 0) // centre nearness is exactly 1.0
@@ -289,12 +269,7 @@ class SlamPropertiesTest extends munit.ScalaCheckSuite:
 
   // -- LoopDetector: detect vs. add, and the exclusion window --------------------------------------
 
-  private def place(seed: Int): Image =
-    val rnd = new scala.util.Random(seed)
-    val blocks = Seq.fill(8)(
-      Rect(10 + rnd.nextInt(170), 10 + rnd.nextInt(130), 18 + rnd.nextInt(16), 18 + rnd.nextInt(16))
-    )
-    Image.blank(220, 180, Scalar(30, 30, 30)).drawRects(blocks, Scalar.White, Thickness.Filled)
+  private def place(seed: Int): Image = SyntheticScenes.place(seed, blocks = 8)
 
   test("detect never mutates the keyframe store; process always appends exactly one"):
     val d = LoopDetector(minMatches = 25, recentExclusion = 2)

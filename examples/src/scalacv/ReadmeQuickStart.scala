@@ -4,7 +4,8 @@ import org.opencv.objdetect.FaceDetectorYN
 
 import scalacv.vision.*
 
-/** Runs README.md's quick-start snippets against the image at `path`.
+/** Runs README.md's `scopedEdges` and `lowLevelEdges` quick-start snippets against the image at `path`.
+  * `threadedEdges` is run by ExamplesTest; `annotated` is compile-checked only.
   *
   * A README that does not compile is a bug report waiting to happen. The docs microsite type-checks its own
   * snippets through mdoc; [[ReadmeSnippets]] keeps the front page honest the same way.

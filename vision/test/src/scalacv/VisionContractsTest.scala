@@ -5,13 +5,14 @@ import org.opencv.core.{CvType, Mat}
 import org.scalacheck.Gen
 import org.scalacheck.Prop.forAll
 
+import scalacv.VisionFixtures.embedding
 import scalacv.vision.*
+import scalacv.vision.Hand21Finger.{Index, Middle, Pinky, Ring, Thumb}
 
 /** Model-free contracts and laws of the vision layer — embedding metrics, [[Gallery]] lookup, gesture rules,
   * pinhole projection, the pose decoders' guards and ArUco corner order. Everything runs on hand-built data:
   * no model file, no asset, and the only native work is `projectPoints`, a few synthetic tensors and one
-  * marker round-trip. Property laws sit here rather than in the per-feature example suites so only this one
-  * file needs to be a ScalaCheck suite.
+  * marker round-trip.
   */
 class VisionContractsTest extends munit.ScalaCheckSuite:
 
@@ -19,8 +20,6 @@ class VisionContractsTest extends munit.ScalaCheckSuite:
 
   override def scalaCheckTestParameters =
     super.scalaCheckTestParameters.withMinSuccessfulTests(50)
-
-  private def emb(xs: Float*): FaceEmbedding = FaceEmbedding(xs.toVector)
 
   /** Three same-length embeddings, so every pairwise law and the triangle inequality can be checked at once.
     */
@@ -31,25 +30,6 @@ class VisionContractsTest extends munit.ScalaCheckSuite:
         val vec = Gen.listOfN(n, Gen.choose(-10f, 10f)).map(l => FaceEmbedding(l.toVector))
         Gen.zip(vec, vec, vec)
 
-  /** Builds a Hand21 pose. `fingers` = (thumb, index, middle, ring, pinky) extended flags; every keypoint
-    * carries `tipScore`. An extended finger's tip sits far from the wrist (up the frame); a curled one's tip
-    * sits close.
-    */
-  private def hand(fingers: (Boolean, Boolean, Boolean, Boolean, Boolean), tipScore: Float = 0.9f): Pose =
-    val (t, i, m, r, p) = fingers
-    val wrist = Point(50, 100)
-    val pts = Array.fill(21)(wrist)
-    def finger(tip: Int, extended: Boolean, x: Double): Unit =
-      pts(tip - 2) = Point(x, if extended then 60 else 55)
-      pts(tip) = Point(x, if extended then 20 else 82)
-    finger(4, t, 30)
-    finger(8, i, 42)
-    finger(12, m, 50)
-    finger(16, r, 58)
-    finger(20, p, 66)
-    val names = PoseTopology.Hand21.names
-    Pose(names.indices.map(idx => Keypoint(names(idx), pts(idx), tipScore)).toSeq, PoseTopology.Hand21)
-
   /** Every landmark rotated by `angle` about the origin, scaled by `s` and shifted by `(dx, dy)` — a
     * similarity transform, which preserves every distance ratio the gesture rules compare.
     */
@@ -59,17 +39,7 @@ class VisionContractsTest extends munit.ScalaCheckSuite:
       val Point(x, y) = kp.point
       kp.copy(point = Point(s * (x * cos - y * sin) + dx, s * (x * sin + y * cos) + dy)))
 
-  private val genFlags: Gen[(Boolean, Boolean, Boolean, Boolean, Boolean)] =
-    Gen.listOfN(5, Gen.oneOf(true, false)).map(l => (l(0), l(1), l(2), l(3), l(4)))
-
-  /** Arm after finite constructor validation to detect any later coefficient read. */
-  private final class ExplodingDistortion extends scala.collection.immutable.Seq[Double]:
-    var armed = false
-    def length: Int = 4
-    override def isEmpty: Boolean = false
-    def apply(i: Int): Double =
-      if !armed then 0.0 else throw IllegalStateException(s"distortion($i) was read")
-    def iterator: Iterator[Double] = Iterator.range(0, length).map(i => apply(i))
+  private val genExtended: Gen[Set[Hand21Finger]] = Gen.someOf(Hand21Finger.values.toSeq).map(_.toSet)
 
   private val quad = Seq(Point(0, 0), Point(1, 0), Point(1, 1), Point(0, 1))
 
@@ -89,44 +59,47 @@ class VisionContractsTest extends munit.ScalaCheckSuite:
       a.l2Distance(c) <= a.l2Distance(b) + b.l2Distance(c) + 1e-9
 
   test("an empty embedding is rejected, a zero vector has no direction, and l2Distance needs equal lengths"):
-    assertEquals(emb(0, 0, 0).cosineSimilarity(emb(1, 2, 3)), 0.0)
+    assertEquals(embedding(0, 0, 0).cosineSimilarity(embedding(1, 2, 3)), 0.0)
     intercept[IllegalArgumentException](FaceEmbedding(Vector.empty))
-    intercept[IllegalArgumentException](emb(1, 2).l2Distance(emb(1, 2, 3)))
+    intercept[IllegalArgumentException](embedding(1, 2).l2Distance(embedding(1, 2, 3)))
 
   test(
     "Gallery.identify picks the best of duplicate enrolments, honours an explicit inclusive threshold, " +
       "and answers None on an empty gallery"
   ):
-    assertEquals(Gallery.empty.identify(emb(1, 0)), None)
-    val g = Gallery.empty.enroll("ada", emb(1, 0, 0)).enroll("ada", emb(0, 1, 0))
+    assertEquals(Gallery.empty.identify(embedding(1, 0)), None)
+    val g = Gallery.empty.enroll("ada", embedding(1, 0, 0)).enroll("ada", embedding(0, 1, 0))
     assertEquals(g.names, Seq("ada", "ada"))
     assertEquals(g.size, 2)
-    g.identify(emb(0, 0.9f, 0.1f)) match
+    g.identify(embedding(0, 0.9f, 0.1f)) match
       case Some(FaceMatch("ada", s)) => assertEqualsDouble(s, 0.9 / math.sqrt(0.82), 1e-6)
       case other => fail(s"expected ada via the (0, 1, 0) enrolment, got $other")
-    assertEquals(g.identify(emb(0, 0, 1), threshold = 0.0), Some(FaceMatch("ada", 0.0)))
-    assertEquals(g.identify(emb(0, 0, 1)), None)
+    assertEquals(g.identify(embedding(0, 0, 1), threshold = 0.0), Some(FaceMatch("ada", 0.0)))
+    assertEquals(g.identify(embedding(0, 0, 1)), None)
 
   // -- GestureRecognizer -------------------------------------------------------------------------------
 
   test("gesture rules cover Unknown and four-finger palms, and gate on tip score"):
-    assertEquals(GestureRecognizer.recognize(hand((true, true, false, false, false))), HandGesture.Unknown)
-    assertEquals(GestureRecognizer.recognize(hand((false, true, true, true, true))), HandGesture.OpenPalm)
+    assertEquals(GestureRecognizer.recognize(Hands.pose(Set(Thumb, Index))), HandGesture.Unknown)
     assertEquals(
-      GestureRecognizer.recognize(hand((true, true, true, true, true), tipScore = 0.1f), minScore = 0.3f),
+      GestureRecognizer.recognize(Hands.pose(Set(Index, Middle, Ring, Pinky))),
+      HandGesture.OpenPalm
+    )
+    assertEquals(
+      GestureRecognizer.recognize(Hands.pose(Hand21Finger.values.toSet, tipScore = 0.1f), minScore = 0.3f),
       HandGesture.Fist
     )
 
   property("gesture recognition is invariant under rotation, translation and scale"):
     forAll(
-      genFlags,
+      genExtended,
       Gen.choose(0.0, 2 * math.Pi),
       Gen.choose(-500.0, 500.0),
       Gen.choose(-500.0, 500.0),
       Gen.choose(0.5, 3.0)
-    ): (flags, angle, dx, dy, s) =>
-      val expected = GestureRecognizer.recognize(hand(flags))
-      GestureRecognizer.recognize(transform(hand(flags), angle, dx, dy, s)) == expected
+    ): (extended, angle, dx, dy, s) =>
+      val expected = GestureRecognizer.recognize(Hands.pose(extended))
+      GestureRecognizer.recognize(transform(Hands.pose(extended), angle, dx, dy, s)) == expected
 
   // -- Ar / Pose3D / Intrinsics ------------------------------------------------------------------------
 
@@ -141,7 +114,7 @@ class VisionContractsTest extends munit.ScalaCheckSuite:
     assertEqualsDouble(p.y, 85.0, 1e-6)
 
   test("project of an empty point list needs no natives and never reads the intrinsics"):
-    val coefficients = ExplodingDistortion()
+    val coefficients = ExplodingDistortion(index => IllegalStateException(s"distortion($index) was read"))
     val intr = Intrinsics(100, 200, 50, 60).copy(distortion = coefficients)
     coefficients.armed = true
     assertEquals(Ar.project(Seq.empty, Pose3D(Seq(0, 0, 0), Seq(0, 0, 2)), intr), Seq.empty)
@@ -159,24 +132,13 @@ class VisionContractsTest extends munit.ScalaCheckSuite:
 
   // -- PoseEstimator / Pose ----------------------------------------------------------------------------
 
-  test("PoseEstimator.decode names a wrong-shaped tensor and borrows it"):
-    Managed.scope: own =>
-      val reg = own(Mat(10, 3, CvType.CV_32F))
-      val twoD = own(Mat(17, 20, CvType.CV_32F))
-      val five = own(Mat(Array(1, 5, 4, 5), CvType.CV_32F))
-      val e1 =
+  test("PoseEstimator.decode names a wrong-shaped regression tensor and borrows it"):
+    Managed.use(Mat(10, 3, CvType.CV_32F)): reg =>
+      val e =
         intercept[CvError.NativeCall](PoseEstimator.decode(reg, Size(100, 80), KeypointLayout.Regression))
-      assert(e1.getMessage.contains("expected 51 values"), e1.getMessage)
-      assert(e1.getMessage.contains("produced 30"), e1.getMessage)
+      assert(e.getMessage.contains("expected 51 values"), e.getMessage)
+      assert(e.getMessage.contains("produced 30"), e.getMessage)
       assertEquals(reg.total(), 30L)
-      val e2 =
-        intercept[CvError.NativeCall](PoseEstimator.decode(twoD, Size(100, 80), KeypointLayout.Heatmap))
-      assert(e2.getMessage.contains("4-D"), e2.getMessage)
-      assert(e2.getMessage.contains("2-D"), e2.getMessage)
-      val e3 =
-        intercept[CvError.NativeCall](PoseEstimator.decode(five, Size(100, 80), KeypointLayout.Heatmap))
-      assert(e3.getMessage.contains("5 keypoints"), e3.getMessage)
-      assertEquals(five.total(), 100L)
 
   test("a flat heatmap resolves to the first cell with score 0"):
     val k = PoseTopology.CocoBody17.size

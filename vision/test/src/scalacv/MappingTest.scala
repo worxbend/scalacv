@@ -7,15 +7,7 @@ class MappingTest extends munit.FunSuite:
 
   override def beforeAll(): Unit = OpenCv.load()
 
-  /** A distinct textured "place" per seed — a deterministic random block layout, so the same seed renders the
-    * same scene (a revisit) and different seeds render different ones.
-    */
-  private def place(seed: Int): Image =
-    val rnd = new scala.util.Random(seed)
-    val blocks = Seq.fill(7)(
-      Rect(10 + rnd.nextInt(170), 10 + rnd.nextInt(130), 18 + rnd.nextInt(16), 18 + rnd.nextInt(16))
-    )
-    Image.blank(220, 180, Scalar(30, 30, 30)).drawRects(blocks, Scalar.White, Thickness.Filled)
+  private def place(seed: Int): Image = SyntheticScenes.place(seed, blocks = 7)
 
   test("loop detector recognises a revisited place and ignores a novel one"):
     val detector = LoopDetector(minMatches = 25, recentExclusion = 2)

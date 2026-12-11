@@ -184,6 +184,9 @@ object Chart:
     * **Magnitude semantics:** each slice's share is `math.abs(v)` over the summed magnitudes — a negative
     * value buys the same wedge as its absolute value, never a negative or missing slice.
     *
+    * An empty `palette`, an empty `values`, or values whose magnitudes are all zero draws nothing and returns
+    * `Picture.empty`; it does not throw. The box and finiteness checks below still run first.
+    *
     * @throws IllegalArgumentException
     *   if the box is not positive on both sides, or a value is not finite.
     */

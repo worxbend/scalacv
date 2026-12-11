@@ -3,6 +3,8 @@ package scalacv
 import java.io.File
 import java.nio.file.{Files, Path}
 
+import scalacv.Rejects.interceptAny
+
 /** The loader's decision logic, tested as pure string/filename functions — no natives loaded.
   *
   * [[OpenCv.missingSoname]] and [[OpenCv.isNativeLib]] are the platform-specific, fragile parts of native
@@ -120,39 +122,23 @@ class OpenCvLoaderTest extends munit.FunSuite:
   test("keepForLinkRetry retries only an UnsatisfiedLinkError"):
     assert(OpenCv.keepForLinkRetry(new UnsatisfiedLinkError("missing")))
     val link = new LinkageError("not a missing library")
-    val linked =
-      try
-        OpenCv.keepForLinkRetry(link)
-        fail("a LinkageError must not be swallowed as a link-order miss")
-      catch case error: LinkageError => error
+    val linked = interceptAny[LinkageError](OpenCv.keepForLinkRetry(link))
     assert(linked eq link)
     val runtime = new RuntimeException("boom")
-    val escaped =
-      try
-        OpenCv.keepForLinkRetry(runtime)
-        fail("a runtime failure must not be swallowed as a link-order miss")
-      catch case error: RuntimeException => error
+    val escaped = intercept[RuntimeException](OpenCv.keepForLinkRetry(runtime))
     assert(escaped eq runtime)
 
   test("keepForLinkRetry restores the interrupt flag and rethrows InterruptedException"):
     val interrupted = new InterruptedException("stop")
     try
-      val observed =
-        try
-          OpenCv.keepForLinkRetry(interrupted)
-          fail("interruption must not be treated as a missing library")
-        catch case error: InterruptedException => error
+      val observed = interceptAny[InterruptedException](OpenCv.keepForLinkRetry(interrupted))
       assert(observed eq interrupted)
       assert(Thread.currentThread().isInterrupted)
     finally Thread.interrupted(): Unit
 
   test("keepForLinkRetry rethrows an Error instead of retrying the library"):
     val oom = new OutOfMemoryError("bulk")
-    val observed =
-      try
-        OpenCv.keepForLinkRetry(oom)
-        fail("an Error must not be swallowed as a link-order miss")
-      catch case error: OutOfMemoryError => error
+    val observed = interceptAny[OutOfMemoryError](OpenCv.keepForLinkRetry(oom))
     assert(observed eq oom)
 
   test("bulkLoadIsSafe fails closed on an unknown or absent platform"):
@@ -199,19 +185,13 @@ class OpenCvLoaderTest extends munit.FunSuite:
     val closed = new java.nio.channels.ClosedByInterruptException
     val blocked = new java.io.InterruptedIOException("blocked")
     try
-      val closedObserved =
-        try
-          OpenCv.withinRoot(new File("scalacv-root"), new CanonicalFailure("libopencv_core.so", closed))
-          fail("a closed-by-interrupt failure must not be reported as outside the root")
-        catch case error: java.nio.channels.ClosedByInterruptException => error
+      val closedObserved = intercept[java.nio.channels.ClosedByInterruptException]:
+        OpenCv.withinRoot(new File("scalacv-root"), new CanonicalFailure("libopencv_core.so", closed))
       assert(closedObserved eq closed)
       assert(Thread.currentThread().isInterrupted)
       Thread.interrupted(): Unit
-      val blockedObserved =
-        try
-          OpenCv.withinRoot(new File("scalacv-root"), new CanonicalFailure("libopencv_core.so", blocked))
-          fail("an interrupted read must not be reported as outside the root")
-        catch case error: java.io.InterruptedIOException => error
+      val blockedObserved = intercept[java.io.InterruptedIOException]:
+        OpenCv.withinRoot(new File("scalacv-root"), new CanonicalFailure("libopencv_core.so", blocked))
       assert(blockedObserved eq blocked)
       assert(Thread.currentThread().isInterrupted)
     finally Thread.interrupted(): Unit
@@ -221,11 +201,7 @@ class OpenCvLoaderTest extends munit.FunSuite:
     val root = new File("scalacv-extraction-root")
     val lib = new CanonicalFailure(new File(root, "libopencv_core.so").getPath, closed)
     try
-      val observed =
-        try
-          OpenCv.collectLibs(root, lib)
-          fail("cancellation must not be reported as an empty payload")
-        catch case error: java.nio.channels.ClosedByInterruptException => error
+      val observed = intercept[java.nio.channels.ClosedByInterruptException](OpenCv.collectLibs(root, lib))
       assert(observed eq closed)
       assert(Thread.currentThread().isInterrupted)
     finally Thread.interrupted(): Unit

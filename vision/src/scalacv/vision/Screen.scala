@@ -108,7 +108,7 @@ object Screen:
     *   changed blobs whose bounding box covers fewer than this many pixels are ignored.
     * @throws IllegalArgumentException
     *   if `threshold` is outside `[0, 255]`, `minArea` is negative, the two captures differ in size, channel
-    *   count or depth, or they have 2 channels (neither grey nor convertible to grey).
+    *   count or depth, they are not 8-bit, or they have 2 channels (neither grey nor convertible to grey).
     * @throws CvError.NativeCall
     *   if a native differencing, thresholding or contour step fails.
     */
@@ -128,6 +128,7 @@ object Screen:
       s"the two captures must have the same type, got ${CvType.typeToString(a.`type`())} and " +
         s"${CvType.typeToString(b.`type`())}"
     )
+    ChangeMask.requireEightBit(a, "the captures")
     a.absdiff(b)
       .use: d =>
         Mats

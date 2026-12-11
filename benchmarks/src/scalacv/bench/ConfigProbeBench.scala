@@ -31,7 +31,7 @@ object ConfigProbeBench:
     println("buildInfo (parallel/IPP lines):")
     Core.getBuildInformation.linesIterator
       .filter(l => l.contains("Parallel") || l.contains("IPP") || l.contains("OpenCL"))
-      .foreach(l => println("  " + l.trim))
+      .foreach(l => println(s"  ${l.trim}"))
 
     // Bilateral filter is compute-heavy and internally parallel — a good probe for thread scaling.
     // Restored, as the other thread-pinning benches do: a throwing measurement must not leave the process on

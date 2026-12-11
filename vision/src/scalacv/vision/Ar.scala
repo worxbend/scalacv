@@ -11,6 +11,9 @@ import scalacv.*
   * metre-sized marker). The constructor/accessors stay in OpenCV's familiar vector representation;
   * [[transform]] supplies shared immutable geometry math without allocating native resources.
   *
+  * Construction copies both vectors, so a `Seq` over mutable storage cannot be edited after validation;
+  * `copy` stores its arguments by reference.
+  *
   * @throws IllegalArgumentException
   *   if `rvec` or `tvec` is not exactly three finite components.
   */
@@ -23,6 +26,11 @@ final case class Pose3D(rvec: Seq[Double], tvec: Seq[Double]):
   def distance: Double = transform.translationNorm
 
 object Pose3D:
+
+  /** Builds and validates a pose, copying both vectors so later edits to the caller's storage cannot bypass
+    * the construction-time checks. `Vector.toVector` is the identity, so the common path allocates nothing.
+    */
+  def apply(rvec: Seq[Double], tvec: Seq[Double]): Pose3D = new Pose3D(rvec.toVector, tvec.toVector)
 
   /** Wraps an object-to-camera transform; Rodrigues vectors use the principal angle in `[0, pi]`. */
   def fromTransform(transform: RigidTransform): Pose3D =

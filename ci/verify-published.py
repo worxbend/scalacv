@@ -6,14 +6,14 @@ import base64
 import hashlib
 import http.client
 import json
-import os
 from pathlib import Path
 import re
 import time
 import urllib.error
 import urllib.request
 
-from release_modules import ARTIFACTS, CENTRAL, mill, pathref, release_tag_from_env, release_version
+from release_modules import (ARTIFACTS, CENTRAL, mill, pathref, release_tag_from_env, release_version,
+                             required_env)
 GROUP = "com.worxbend"
 # The POM, binary, source and javadoc jar every published module must carry, as file-name suffixes.
 RELEASE_SUFFIXES = (".pom", ".jar", "-sources.jar", "-javadoc.jar")
@@ -24,7 +24,9 @@ def request_headers(repository: str) -> dict[str, str]:
         return {}
     if not re.fullmatch(r"https://maven\.pkg\.github\.com/[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+", repository):
         raise ValueError("expected the Maven Central or GitHub Packages HTTPS repository")
-    credentials = f"{os.environ['GITHUB_PACKAGES_USERNAME']}:{os.environ['GITHUB_PACKAGES_PASSWORD']}"
+    username = required_env("GITHUB_PACKAGES_USERNAME", "the GitHub Packages user that reads the release")
+    password = required_env("GITHUB_PACKAGES_PASSWORD", "the GitHub Packages token that reads the release")
+    credentials = f"{username}:{password}"
     return {"Authorization": "Basic " + base64.b64encode(credentials.encode()).decode()}
 
 

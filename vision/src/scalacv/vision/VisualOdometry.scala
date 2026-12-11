@@ -10,6 +10,9 @@ import scalacv.*
   * From a single camera the translation is only known **up to scale** (you cannot tell a small nearby motion
   * from a large distant one), so `translation` is a unit direction, not metres. Fuse it with wheel odometry,
   * IMU, or a known baseline to recover scale.
+  *
+  * Construction copies both sequences, so a `Seq` over mutable storage cannot be edited after validation;
+  * `copy` stores its arguments by reference.
   */
 final case class CameraMotion(rotation: Seq[Seq[Double]], translation: Seq[Double], inliers: Int):
 
@@ -21,6 +24,19 @@ final case class CameraMotion(rotation: Seq[Seq[Double]], translation: Seq[Doubl
     * changed by this wrapper.
     */
   val transform: RigidTransform = RigidTransform(rotation, translation)
+
+object CameraMotion:
+
+  /** Builds and validates a motion, copying both sequences so later edits to the caller's storage cannot
+    * bypass the construction-time checks. `Vector.toVector` is the identity, so the common path allocates
+    * nothing.
+    */
+  def apply(rotation: Seq[Seq[Double]], translation: Seq[Double], inliers: Int): CameraMotion =
+    new CameraMotion(rotation.map(_.toVector).toVector, translation.toVector, inliers)
+
+  // An explicit companion drops the compiler's synthetic `toString`; restated so `CameraMotion.toString` still
+  // answers the bare type name, as it did before `apply` was written out.
+  override def toString: String = "CameraMotion"
 
 /** Monocular visual odometry — estimating how the camera moved between two frames from matched point
   * correspondences, via the essential matrix and `recoverPose`.

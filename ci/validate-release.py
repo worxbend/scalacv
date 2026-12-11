@@ -2,11 +2,10 @@
 """Require an exact release tag, changelog entry and matching versions for every published artifact."""
 
 import json
-import os
 import re
 import subprocess
 
-from release_modules import MODULES, ROOT, is_release_tag, mill, release_tag_from_env, release_version
+from release_modules import MODULES, ROOT, is_release_tag, mill, release_tag_from_env, release_version, required_env
 
 
 def validate_tag(tag: str) -> str:
@@ -40,7 +39,7 @@ def main() -> None:
     subprocess.run(["git", "diff", "--exit-code", "HEAD"], cwd=ROOT, check=True)
     head = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=ROOT, text=True).strip()
     tagged = subprocess.check_output(["git", "rev-parse", f"refs/tags/{tag}^{{commit}}"], cwd=ROOT, text=True).strip()
-    if head != tagged or head != os.environ["GITHUB_SHA"]:
+    if head != tagged or head != required_env("GITHUB_SHA", "the commit the release event fired on"):
         raise ValueError("checkout must be the exact event tag commit")
     modules = {line.removesuffix(".publishArtifacts") for line in
                mill("resolve", "__:PublishModule.publishArtifacts").splitlines()}

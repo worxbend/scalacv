@@ -84,10 +84,34 @@ class TrackingTest extends munit.ScalaCheckSuite:
         val f0 = use(frame(50))
         tracker.init(f0, Rect(35, 85, 30, 30))
         val f1 = use(frame(90))
-        val box = tracker.update(f1)
-        assert(box.isDefined, "the tracker should still have the object")
-        val centreX = box.get.x + box.get.width / 2
+        val box = tracker.update(f1).orFail("the tracker should still have the object")
+        val centreX = box.x + box.width / 2
         assert(centreX > 65, s"the box should have followed the square rightward, centre x=$centreX")
+      .get
+
+  test("a second init re-seeds a CSRT tracker on the new box"):
+    // CSRT only: KCF on this OpenCV build throws a native size mismatch from the update after a re-init.
+    Using
+      .Manager: use =>
+        val tracker = use(Tracker.create(TrackerKind.Csrt).orFail)
+        val first = use(frame(50))
+        tracker.init(first, Rect(35, 85, 30, 30))
+        tracker.update(first): Unit
+        val moved = use(frame(150))
+        val reseeded = Rect(135, 85, 30, 30)
+        tracker.init(moved, reseeded)
+        val box = tracker.update(moved).orFail("CSRT should track the re-seeded object")
+        assert(ObjectTracker.iou(box, reseeded) > 0.5, s"CSRT stayed on the old seed: $box")
+      .get
+
+  test("a CSRT tracker reports None once the object is gone from the frame"):
+    Using
+      .Manager: use =>
+        val tracker = use(Tracker.create(TrackerKind.Csrt).orFail)
+        val seeded = use(frame(50))
+        tracker.init(seeded, Rect(35, 85, 30, 30))
+        val empty = use(Image.blank(200, 200, Scalar.Black))
+        assertEquals(tracker.update(empty), None)
       .get
 
   test("update on a closed tracker that was never initialised throws IllegalStateException"):
@@ -132,6 +156,21 @@ class TrackingTest extends munit.ScalaCheckSuite:
       assertNotEquals(second.map(_.id), first.map(_.id))
       assertEquals(t.count, 2)
     finally t.close()
+
+  test("ObjectTracker spawns a new track when the overlap is below iouThreshold"):
+    // Rect(0, 0, 10, 10) and Rect(5, 0, 10, 10) overlap with IoU 1/3.
+    Using.resource(ObjectTracker.create(iouThreshold = 0.5)): t =>
+      val first = t.update(Seq(Rect(0, 0, 10, 10)))
+      val second = t.update(Seq(Rect(5, 0, 10, 10)))
+      assertNotEquals(second.map(_.id), first.map(_.id))
+      assertEquals(t.count, 2)
+
+  test("ObjectTracker keeps the id when the overlap clears iouThreshold"):
+    Using.resource(ObjectTracker.create(iouThreshold = 0.3)): t =>
+      val first = t.update(Seq(Rect(0, 0, 10, 10)))
+      val second = t.update(Seq(Rect(5, 0, 10, 10)))
+      assertEquals(second.map(_.id), first.map(_.id))
+      assertEquals(t.count, 1)
 
   test("ObjectTracker breaks equal-IoU ties by track then detection order"):
     val tracker = ObjectTracker.create()
@@ -244,6 +283,8 @@ class TrackingTest extends munit.ScalaCheckSuite:
 
   test("ObjectTracker.create rejects an IoU threshold outside [0, 1] and a negative maxAge"):
     rejects("iouThreshold must be in [0, 1]")(ObjectTracker.create(iouThreshold = 1.5))
+    rejects("iouThreshold must be in [0, 1], got -0.1")(ObjectTracker.create(iouThreshold = -0.1))
+    rejects("iouThreshold must be in [0, 1], got NaN")(ObjectTracker.create(iouThreshold = Double.NaN))
     rejects("maxAge cannot be negative")(ObjectTracker.create(maxAge = -1))
 
   test("ObjectTracker.create rejects a minHits below 1 — a track must be hit before it confirms"):
@@ -332,9 +373,8 @@ class TrackingTest extends munit.ScalaCheckSuite:
           val f0 = use(frame(50))
           val f1 = use(frame(50))
           tr.init(f0, box)
-          val out = tr.update(f1)
-          assert(out.isDefined, s"$kind lost an unchanged object")
-          assert(ObjectTracker.iou(out.get, box) > 0.5, s"$kind drifted to ${out.get}")
+          val out = tr.update(f1).orFail(s"$kind lost an unchanged object")
+          assert(ObjectTracker.iou(out, box) > 0.5, s"$kind drifted to $out")
         .get
 
   test("Tracker.init rejects a box whose far edge overflows Int instead of handing it to native code"):

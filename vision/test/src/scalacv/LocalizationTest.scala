@@ -233,18 +233,8 @@ class LocalizationTest extends munit.FunSuite:
 
   // -- Navigator -----------------------------------------------------------------------------------
 
-  /** A disparity map whose left/centre/right thirds have the given near-ness (0..255). */
-  private def disparity(left: Int, centre: Int, right: Int): Image =
-    Image
-      .blank(300, 150, Scalar.Black, channels = 1)
-      .drawRect(Rect(0, 0, 100, 150), Scalar(left.toDouble), Thickness.Filled)
-      .drawRect(Rect(100, 0, 100, 150), Scalar(centre.toDouble), Thickness.Filled)
-      .drawRect(Rect(200, 0, 100, 150), Scalar(right.toDouble), Thickness.Filled)
-
-  private def steer(l: Int, c: Int, r: Int): Steering =
-    val d = disparity(l, c, r)
-    try Navigator.steer(d).steering
-    finally d.close()
+  private def steer(left: Int, centre: Int, right: Int): Steering =
+    Using.resource(SyntheticScenes.disparity(left, centre, right, height = 150))(Navigator.steer(_).steering)
 
   test("navigator goes straight when the way ahead is clear"):
     assertEquals(steer(0, 0, 0), Steering.Straight)

@@ -33,9 +33,10 @@ private[scalacv] object Interop:
     // defensive clone. `get` reads a contiguous run, so it needs a continuous Mat — a 1/3-channel Mat
     // usually already is one (so the common path is a single copy), and only the rare non-continuous
     // submat is cloned to continue it. A 4-channel image is converted to BGR, which continues it too.
-    if mat.channels == 4 then mat.cvtColor(ColorConversion.BgraToBgr).use(_.get(0, 0, target)): Unit
-    else if mat.isContinuous then mat.get(0, 0, target): Unit
-    else Mats.cloneOwned("toBufferedImage", mat).use(_.get(0, 0, target)): Unit
+    Cv.orThrow("toBufferedImage"):
+      if mat.channels == 4 then mat.cvtColor(ColorConversion.BgraToBgr).use(_.get(0, 0, target)): Unit
+      else if mat.isContinuous then mat.get(0, 0, target): Unit
+      else Mats.cloneOwned("toBufferedImage", mat).use(_.get(0, 0, target)): Unit
     image
 
   /** Copies any `BufferedImage` into a fresh 3-channel BGR `Mat` (caller-owned). */

@@ -84,8 +84,8 @@ trait MotionDetector extends AutoCloseable:
     *   if a native step fails. For [[MotionDetector.frameDifference]] that includes a frame whose size or
     *   type differs from the retained baseline; the baseline is kept, so a matching frame can follow.
     * @throws IllegalArgumentException
-    *   for [[MotionDetector.frameDifference]], if the frame has 2 channels — it is neither grey nor
-    *   convertible to grey.
+    *   for [[MotionDetector.frameDifference]], if the frame is not 8-bit, or has 2 channels — it is neither
+    *   grey nor convertible to grey. Either way the frame is not installed as the baseline.
     */
   def detect(image: Image): Motion
 
@@ -235,6 +235,7 @@ object MotionDetector:
 
     def detect(image: Image): Motion =
       gate.locked(rejectIfClosed())
+      ChangeMask.requireEightBit(image.mat, "the frame")
       val current = prepare(image.mat)
       // Every path that installs `current` as the baseline does so as its last step, so any failure here
       // means this call still owns the frame.

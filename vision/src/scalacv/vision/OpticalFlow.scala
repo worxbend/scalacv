@@ -111,7 +111,8 @@ object OpticalFlow:
   /** Seeds good features on `previous` and tracks them into `current` — the one-call form.
     *
     * @throws IllegalArgumentException
-    *   if either frame has 2 channels (neither grey nor convertible to grey).
+    *   if `previous` has 2 channels, or seeds are found in `previous` and `current` has 2 channels (neither
+    *   grey nor convertible to grey).
     * @throws CvError.NativeCall
     *   if corner detection or the optical-flow step fails natively.
     */

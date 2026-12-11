@@ -1,6 +1,6 @@
 package scalacv.vision
 
-import org.opencv.core.Mat
+import org.opencv.core.{CvType, Mat}
 
 import scalacv.*
 
@@ -20,6 +20,12 @@ private[vision] object ChangeMask:
   /** Checks a blob noise gate, in pixels: it cannot be negative. */
   def requireMinArea(minArea: Int): Unit =
     require(minArea >= 0, s"minArea cannot be negative, got $minArea")
+
+  /** Checks `mat` is 8-bit: the change threshold is an 8-bit intensity delta, and the contour step that reads
+    * the mask accepts nothing wider. `what` names the frame in the message.
+    */
+  def requireEightBit(mat: Mat, what: String): Unit =
+    require(mat.depth() == CvType.CV_8U, s"$what must be 8-bit, got ${CvType.typeToString(mat.`type`())}")
 
   /** Builds the change mask of `greyDiff` (borrowed) and lends it to `f`. Both intermediate Mats are released
     * when `f` returns or throws, the merged mask first.

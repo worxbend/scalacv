@@ -33,9 +33,9 @@ import scalacv.vision.Dnn.given
     require(m.rows == 8 && m.cols == 8, s"expected an 8x8 Mat, got ${m.rows}x${m.cols}")
     require(!m.empty, "the Mat should not be empty")
 
-    // Construct one of each detector to prove its module linked, then release it immediately.
-    def reachable[A <: AnyRef](make: => A)(using Releasable[A]): Boolean =
-      Managed.use(make)(_ ne null)
+    // Constructing and releasing proves the module linked; a link failure throws.
+    def reachable[A](make: => A)(using Releasable[A]): Boolean =
+      Managed.use(make)(_ => true)
 
     println(s"headless      = ${GraphicsEnvironment.isHeadless}")
     println(s"DISPLAY       = ${Option(System.getenv("DISPLAY")).getOrElse("<unset>")}")

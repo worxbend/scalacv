@@ -2,7 +2,6 @@ package scalacv.zio
 
 import java.nio.charset.StandardCharsets.UTF_8
 import java.nio.file.{Files, Path}
-import java.util.concurrent.atomic.AtomicInteger
 
 import _root_.zio.*
 import _root_.zio.test.*
@@ -74,11 +73,6 @@ object ScalacvZioSpec extends ZIOSpecDefault:
   /** A `CvError.DecodeFailed` for exactly `path`. */
   private def decodeFailedFor(path: String): Assertion[CvError] =
     isSubtype[CvError.DecodeFailed](hasField("path", _.path, equalTo(path)))
-
-  /** A `Releasable[Mat]` that counts its releases into `count`. */
-  private def countingReleases(count: AtomicInteger): Releasable[Mat] = mat =>
-    count.incrementAndGet()
-    mat.release()
 
   /** The module source. The build passes its path as `-Dscalacv.zio.source` (see `zio.test.forkArgs`);
     * without the property, or if it points nowhere, the file is located by walking up from the test's working
@@ -459,25 +453,27 @@ object ScalacvZioSpec extends ZIOSpecDefault:
     ,
 
     test("processFrames on a capture that never opened fails with LoadFailed and clones nothing"):
-      val releases = new AtomicInteger
-      given Releasable[Mat] = countingReleases(releases)
+      val releases = new ZioFixtures.CountingMatReleases
+      given Releasable[Mat] = releases
       ZIO.scoped:
         for
           _ <- loadNatives
           cap <- acquireRelease(VideoCapture(MissingVideo))
           exit <- processFrames(cap)(frame => ZIO.succeed(frame.rows())).runCount.exit
-        yield assert(exit)(fails(isSubtype[CvError.LoadFailed](anything))) && assertTrue(releases.get == 0)
+        yield assert(exit)(fails(isSubtype[CvError.LoadFailed](anything))) && assertTrue(
+          releases.count.get == 0
+        )
     ,
 
     test("useZIO on a released Managed dies with IllegalStateException and does not release again"):
-      val releases = new AtomicInteger
+      val releases = new ZioFixtures.CountingMatReleases
       for
         _ <- loadNatives
-        owner <- ZIO.attemptBlocking(Managed(Mat(8, 8, CvType.CV_8UC1))(using countingReleases(releases)))
+        owner <- ZIO.attemptBlocking(Managed(Mat(8, 8, CvType.CV_8UC1))(using releases))
         _ <- ZIO.attemptBlocking(owner.release())
         exit <- owner.useZIO(m => ZIO.succeed(m.rows())).exit
       yield assertTrue(
         exit.causeOption.exists(_.defects.exists(_.isInstanceOf[IllegalStateException])),
-        releases.get == 1
+        releases.count.get == 1
       )
   )

@@ -40,6 +40,10 @@ object GraphicsCachingBench:
   private val MetricWarmup = 1000
   private val MetricIterations = 3000
 
+  /** Text-metric measurements per timed call, cycling through [[DistinctLabels]] distinct labels. */
+  private val MetricTextCount = 256
+  private val DistinctLabels = 16
+
   /** Margin, in pixels, around a picture rendered for hashing. */
   private val Pad = 8
 
@@ -116,7 +120,7 @@ object GraphicsCachingBench:
     * then clears the cache and asserts it retained nothing.
     */
   private def metricResults(cache: TextMetricCache): Seq[Bench.Result] =
-    val texts = (0 until 256).map(i => s"session-label-${i % 16}")
+    val texts = (0 until MetricTextCount).map(i => s"session-label-${i % DistinctLabels}")
     cache.clear()
     texts.foreach { text =>
       val memoized = cache.measure(text, MetricFont, MetricScale)
@@ -124,10 +128,18 @@ object GraphicsCachingBench:
       require(memoized == direct, s"cached metrics for '$text' differ: $memoized != $direct")
     }
     val uncached =
-      Bench.measure("256 uncached text metrics", warmup = MetricWarmup, iterations = MetricIterations):
+      Bench.measure(
+        s"$MetricTextCount uncached text metrics",
+        warmup = MetricWarmup,
+        iterations = MetricIterations
+      ):
         texts.foreach(text => Bench.blackhole(TextMeasurer.openCv.measure(text, MetricFont, MetricScale)))
     val reused =
-      Bench.measure("256 session-cached text metrics", warmup = MetricWarmup, iterations = MetricIterations):
+      Bench.measure(
+        s"$MetricTextCount session-cached text metrics",
+        warmup = MetricWarmup,
+        iterations = MetricIterations
+      ):
         texts.foreach(text => Bench.blackhole(cache.measure(text, MetricFont, MetricScale)))
     reportDelta(uncached, reused)
     println(s"Session retention: ${cache.entryCount} entries, ${cache.retainedChars} UTF-16 code units")
@@ -148,7 +160,7 @@ object GraphicsCachingBench:
       ),
       Scene(
         "text",
-        (0 until 200).map(i => Picture.text(s"label-${i % 16}", Point(20, 20)).fontScale(0.5)),
+        (0 until 200).map(i => Picture.text(s"label-${i % DistinctLabels}", Point(20, 20)).fontScale(0.5)),
         measuresMetricCache = true
       )
     )

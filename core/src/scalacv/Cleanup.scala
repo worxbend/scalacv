@@ -29,12 +29,24 @@ private[scalacv] object Cleanup:
     result
 
   /** Runs `body` and calls `release` unless it returned a `Right`: on a throw (ranked as in
-    * [[releasingOnFailure]]) and on a `Left`. A `Right` hands the resource to its new owner.
+    * [[releasingOnFailure]]) and on a `Left`. A `Right` hands the resource to its new owner. A release that
+    * throws after a `Left` propagates, carrying the `Left`'s error as suppressed when that error is a
+    * `Throwable`, so the reason the body refused is not lost.
     */
   def releasingUnlessRight[E, A](release: => Unit)(body: => Either[E, A]): Either[E, A] =
     val outcome = releasingOnFailure(release)(body)
-    if outcome.isLeft then release
+    outcome.left.foreach(releaseAfterLeft(_)(release))
     outcome
+
+  private def releaseAfterLeft[E](error: E)(release: => Unit): Unit =
+    try release
+    catch
+      case failure: Throwable =>
+        // `E` is unconstrained, so it is widened to `Matchable` for the type test; no value is converted.
+        error.asInstanceOf[Matchable] match
+          case lost: Throwable if lost ne failure => failure.addSuppressed(lost)
+          case _ => ()
+        throw failure
 
   /** Runs `body`, handing it a `keep` callback for the owned value it produces. When `body` throws after a
     * value was kept — the cleanup that follows producing it failed — that value is released too, ranked by

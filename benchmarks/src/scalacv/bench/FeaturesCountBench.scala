@@ -2,7 +2,7 @@ package scalacv.bench
 
 import java.lang.management.ManagementFactory
 
-import scala.util.{Random, Using}
+import scala.util.Random
 
 import com.sun.management.ThreadMXBean as SunThreadMXBean
 import org.opencv.core.Core
@@ -52,12 +52,7 @@ object FeaturesCountBench:
 
   /** Runs `body` on the unshifted scene and the scene shifted by `(ShiftX, ShiftY)`, closing both after. */
   private def withShiftedScenes[A](body: (Image, Image) => A): A =
-    Using
-      .Manager: use =>
-        val aImage = use(scene(0, 0))
-        val bImage = use(scene(ShiftX, ShiftY))
-        body(aImage, bImage)
-      .get
+    Managed.scope(own => body(own(scene(0, 0)), own(scene(ShiftX, ShiftY))))
 
   /** FNV-1a 64-bit offset basis and prime. */
   private val FnvOffsetBasis = 0xcbf29ce484222325L
@@ -163,12 +158,8 @@ object FeaturesCountBench:
   private def withDescriptors[A](aImage: Image, bImage: Image, features: Int)(
       body: (Descriptors, Descriptors) => A
   ): A =
-    Using
-      .Manager: descriptors =>
-        val a = descriptors(Features.detect(aImage, features))
-        val b = descriptors(Features.detect(bImage, features))
-        body(a, b)
-      .get
+    Managed.scope: own =>
+      body(own.closing(Features.detect(aImage, features)), own.closing(Features.detect(bImage, features)))
 
   /** Proves the count-only path agrees with `matches(...).size` on the benchmark's shifted scenes at an ORB
     * budget of `features`, outside any timing.

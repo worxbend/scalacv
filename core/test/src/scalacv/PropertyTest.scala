@@ -187,29 +187,6 @@ class PropertyTest extends munit.ScalaCheckSuite:
   test("Intrinsics.approx rejects an empty image"):
     rejects("imageSize must be positive")(Intrinsics.approx(Size(0, 480)))
 
-  private val genBox: Gen[Rect] =
-    for
-      x <- Gen.choose(-15, 15)
-      y <- Gen.choose(-15, 15)
-      w <- Gen.choose(0, 20)
-      h <- Gen.choose(0, 20)
-    yield Rect(x, y, w, h)
-
-  // `clippedBox` admits a zero-sized frame, so the generator does too.
-  private val genFrame: Gen[(Int, Int)] =
-    for
-      w <- Gen.choose(0, 12)
-      h <- Gen.choose(0, 12)
-    yield (w, h)
-
-  property("Face.clippedBox is the pixel intersection of box and frame, or None when that set is empty"):
-    forAll(genBox, genFrame): (box, frame) =>
-      val (w, h) = frame
-      val expected = Rects.pixels(box).intersect(Rects.pixels(Rect(0, 0, w, h)))
-      Faces.at(box).clippedBox(w, h) match
-        case None => expected.isEmpty
-        case Some(r) => r.width > 0 && r.height > 0 && Rects.pixels(r) == expected
-
   /** Whether every point of `p`'s bounding box lies within the `w`×`h` chart box (an empty picture does). */
   private def inside(p: Picture, w: Int, h: Int): Boolean =
     p.bounds.forall(b => b.minX >= -1e-9 && b.minY >= -1e-9 && b.maxX <= w + 1e-9 && b.maxY <= h + 1e-9)

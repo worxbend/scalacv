@@ -5,6 +5,7 @@ import scala.util.Using
 import org.opencv.core.{CvType, Mat, Point as CvPoint, Scalar as CvScalar}
 import org.opencv.imgproc.Imgproc
 
+import scalacv.Rejects.rejects
 import scalacv.vision.*
 
 /** Stereo depth and obstacle detection. `Obstacles.fromDisparity` is exercised on a hand-built disparity map
@@ -60,6 +61,22 @@ class DepthTest extends munit.FunSuite:
       intercept[IllegalArgumentException](Obstacles.fromDisparity(disparity, minNearness = 1.5))
       intercept[IllegalArgumentException](Obstacles.fromDisparity(disparity, minArea = -1))
     finally disparity.close()
+
+  test("a thin diagonal obstacle reads its own nearness, not that of its mostly empty bounding box"):
+    // The line's bounding box is the whole 100x100 map, of which the line is 1%: averaged over the box the
+    // obstacle read as ~0.01, below the very minNearness that let it through.
+    val disparity = Image.wrap(Managed(Mat.zeros(100, 100, CvType.CV_8UC1)))
+    try
+      Imgproc.line(disparity.mat, CvPoint(0, 0), CvPoint(99, 99), CvScalar(255))
+      val obstacles = Obstacles.fromDisparity(disparity, minNearness = 0.5, minArea = 200)
+      assert(obstacles.nonEmpty, "the diagonal line's bounding box clears minArea")
+      assert(obstacles.forall(_.nearness >= 0.5), s"every obstacle must be at least minNearness: $obstacles")
+    finally disparity.close()
+
+  test("fromDisparity rejects a disparity map that is not 8-bit single-channel"):
+    val wide = Image.wrap(Managed(Mat.zeros(rows, cols, CvType.CV_16UC1)))
+    try rejects("must be CV_8UC1, got CV_16UC1")(Obstacles.fromDisparity(wide))
+    finally wide.close()
 
   test("disparity of a rectified pair is an 8-bit single-channel map of the same size"):
     Using.Manager { use =>

@@ -7,6 +7,7 @@ import scala.util.Using
 import org.opencv.core as cv
 import org.opencv.core.{Core, CvType, Mat}
 
+import scalacv.Rejects.rejects
 import scalacv.vision.*
 
 /** Video-conferencing background effects and the segmentation-mask decode. Verified by construction — a
@@ -215,15 +216,31 @@ class BackgroundEffectTest extends munit.FunSuite:
       assertEquals((bg.width, bg.height), (10, 8), "the background is resized into a copy, not in place")
     }.get
 
-  test("a BGRA image handed to blurBackground fails as a NativeCall named alphaBlend and is consumed"):
-    // The mask matches in size, so the require passes and the failure is OpenCV refusing to multiply a
-    // 4-channel float by the 3-channel alpha — surfaced under scalacv's operation name, not swallowed.
+  test("a BGRA image handed to blurBackground is rejected as not CV_8UC3 and is consumed"):
+    // It used to reach OpenCV's 4-channel by 3-channel multiply and fail there as a NativeCall.
     Using.Manager { use =>
       val img = use(Image.blank(W, H, Scalar(0, 0, 255, 255), channels = 4))
       val mask = use(leftMask())
-      val e = intercept[CvError.NativeCall](img.blurBackground(mask).close())
-      assert(e.getMessage.contains("alphaBlend"), e.getMessage)
+      rejects("the image must be CV_8UC3, got CV_8UC4")(img.blurBackground(mask))
       intercept[IllegalStateException](img.width): Unit
+    }.get
+
+  test("a 16-bit image is rejected as not CV_8UC3 instead of being saturated to 8 bits, and is consumed"):
+    Using.Manager { use =>
+      val img = use(Image.wrap(Managed(Mat(H, W, CvType.CV_16UC3, cv.Scalar.all(1000)))))
+      val mask = use(leftMask())
+      rejects("the image must be CV_8UC3, got CV_16UC3")(img.blurBackground(mask))
+      intercept[IllegalStateException](img.width): Unit
+    }.get
+
+  test("a grey background is rejected as not CV_8UC3, borrowing the background and consuming the image"):
+    Using.Manager { use =>
+      val img = use(scene())
+      val mask = use(leftMask())
+      val greyBg = use(Image.blank(W, H, Scalar.Black, channels = 1))
+      rejects("the background must be CV_8UC3, got CV_8UC1")(img.replaceBackground(mask, greyBg))
+      intercept[IllegalStateException](img.width)
+      assertEquals(greyBg.channels, 1, "the background is borrowed, so it is still alive")
     }.get
 
   /** A deterministic textured BGR frame, so every blend weight meets a distinct pixel value. */

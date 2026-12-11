@@ -17,8 +17,11 @@ import scala.util.{Random, Try, Using}
   *
   * An API review that is not a command cannot fail. This turns it into one: the rendered surface of each
   * published module is committed as `<module>/api.golden`, the tests below compare against it, and
-  * `git diff --exit-code` catches a reviewed-and-forgotten change. Any addition, removal or signature change
-  * to a publicly reachable member shows up as a diff a human has to look at.
+  * `git diff --exit-code` catches a reviewed-and-forgotten change. Any addition or removal of a publicly
+  * reachable member, or a change to its erased JVM signature, shows up as a diff a human has to look at. The
+  * golden is built from JVM reflection, so it cannot see variance, sealed versus open, default-argument
+  * values, or inline and opaque-type bodies; [[ScalaContractTest]] pins variance and sealedness at compile
+  * time.
   *
   * ==One golden per published module==
   *

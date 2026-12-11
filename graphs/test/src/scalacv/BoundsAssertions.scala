@@ -13,3 +13,10 @@ object BoundsAssertions:
     munit.Assertions.assertEqualsDouble(actual.minY, expected.minY, tolerance, "minY")
     munit.Assertions.assertEqualsDouble(actual.maxX, expected.maxX, tolerance, "maxX")
     munit.Assertions.assertEqualsDouble(actual.maxY, expected.maxY, tolerance, "maxY")
+
+  /** Asserts `actual` and `expected` are both empty, or both defined with every edge within the default
+    * tolerance of [[assertBoundsNear]].
+    */
+  def assertBoundsNear(actual: Option[Bounds], expected: Option[Bounds])(using munit.Location): Unit =
+    munit.Assertions.assertEquals(actual.isDefined, expected.isDefined, s"bounds $actual vs $expected")
+    actual.zip(expected).foreach((a, b) => assertBoundsNear(a, b))

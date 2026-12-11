@@ -9,6 +9,7 @@ import org.opencv.core.{CvException, CvType, Mat, MatOfInt}
 import org.opencv.objdetect.CascadeClassifier
 import org.opencv.videoio.VideoCapture
 
+import scalacv.Rejects.interceptAny
 import scalacv.TestEither.orFail
 
 private final class FailingBatchCapture extends VideoCapture:
@@ -228,9 +229,7 @@ class CoreOwnershipRegressionTest extends munit.FunSuite:
     val primary = IllegalArgumentException("body")
     val fatal = LinkageError("cleanup")
     val handle = Managed("value")(using _ => throw fatal)
-    val observed =
-      try handle.use(_ => throw primary)
-      catch case error: Throwable => error
+    val observed = interceptAny[LinkageError](handle.use(_ => throw primary))
     assert(observed eq fatal)
     assertEquals(fatal.getSuppressed.toSeq, Seq(primary))
     assert(handle.isReleased)

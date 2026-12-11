@@ -1,11 +1,12 @@
 package scalacv
 
-import scala.util.{Failure, Success, Try, Using}
+import scala.util.Using
 
 import org.opencv.core as cv
 import org.opencv.core.{CvType, Mat}
 import org.opencv.imgproc.Imgproc
 
+import scalacv.Rejects.rejects
 import scalacv.TestEither.{leftOrFail, orFail}
 import scalacv.vision.*
 
@@ -39,16 +40,6 @@ class MotionTest extends munit.FunSuite:
     // bytes consumes and closes the frame, so there is nothing left to release here
     frameWith(squareX).bytes(".jpg").orFail
 
-  /** Asserts that `build` throws IllegalArgumentException; a detector built by mistake is closed first. */
-  private def assertRejected(label: String)(build: => AutoCloseable): Unit =
-    Try(build) match
-      case Failure(_: IllegalArgumentException) => ()
-      case Failure(other) =>
-        fail(s"$label threw ${other.getClass.getName}, not IllegalArgumentException", other)
-      case Success(built) =>
-        built.close()
-        fail(s"$label should be rejected")
-
   test("frame differencing: first frame is a baseline, a still scene stays still, a moved object is motion"):
     val d = MotionDetector.frameDifference(minArea = 50)
     try
@@ -63,7 +54,7 @@ class MotionTest extends munit.FunSuite:
   test("detect decodes JPEG bytes straight off a stream"):
     val d = MotionDetector.frameDifference(minArea = 50)
     try
-      assert(d.detect(jpegOf(20)).fold(e => fail(e.getMessage), !_.moving), "first JPEG is the baseline")
+      assert(!d.detect(jpegOf(20)).orFail.moving, "first JPEG is the baseline")
       val moved = d.detect(jpegOf(90)).orFail
       assert(moved.moving, s"a moved object in JPEG should register motion, ratio=${moved.ratio}")
     finally d.close()
@@ -83,6 +74,20 @@ class MotionTest extends munit.FunSuite:
       assert(motionOf(d, 90).moving) // motion vs the baseline
       d.reset()
       assert(!motionOf(d, 90).moving, "after reset, the next frame is a fresh baseline")
+    finally d.close()
+
+  test("frame differencing rejects a 16-bit frame without installing it as the baseline"):
+    val d = MotionDetector.frameDifference(minArea = 50)
+    try
+      Using
+        .Manager: use =>
+          val first = use(Image.wrap(Managed(Mat(Height, Width, CvType.CV_16UC1, cv.Scalar.all(0)))))
+          val second = use(Image.wrap(Managed(Mat(Height, Width, CvType.CV_16UC1, cv.Scalar.all(9000)))))
+          rejects("the frame must be 8-bit, got CV_16UC1")(d.detect(first))
+          rejects("the frame must be 8-bit, got CV_16UC1")(d.detect(second))
+        .get
+      // Had the 16-bit frame become the baseline, this 8-bit one would fail absdiff's type check instead.
+      assert(!motionOf(d, 90).moving, "with no baseline installed, the next 8-bit frame is the baseline")
     finally d.close()
 
   test("background subtraction warms up on a static scene, then flags a new object"):
@@ -105,13 +110,13 @@ class MotionTest extends munit.FunSuite:
       assert(moved.moving, s"after reset, a new foreground object is motion, ratio=${moved.ratio}")
     finally d.close()
 
-  test("a size mismatch throws without wedging the detector (H1: no leak, no stale baseline)"):
+  test("a frame of another size throws NativeCall and keeps the previous baseline"):
     val d = MotionDetector.frameDifference(minArea = 50)
     try
       assert(!motionOf(d, 20).moving, "the first frame is the baseline")
       // A differently sized frame cannot be diffed against the baseline: absdiff throws (surfaced as the
-      // boundary CvError.NativeCall), and the leaked `current` bug (H1) would have both stranded that
-      // frame and left the detector wedged.
+      // boundary CvError.NativeCall), and leaking `current` there would have both stranded that frame and
+      // left the detector wedged.
       val odd = frameSized(Width + 40, Height + 40, 20)
       try intercept[CvError.NativeCall](d.detect(odd))
       finally odd.close()
@@ -161,38 +166,37 @@ class MotionTest extends munit.FunSuite:
   test("frameDifference rejects a blur radius whose kernel side would overflow Int"):
     // `radius * 2 + 1` wraps negative past (Int.MaxValue - 1) / 2; without the guard the factory accepts the
     // radius and the first `detect` fails with a misleading "a Size cannot be negative".
-    val e = intercept[IllegalArgumentException](MotionDetector.frameDifference(blurRadius = 1 << 30))
-    assert(e.getMessage.contains("1073741824"), e.getMessage)
+    rejects("1073741824")(MotionDetector.frameDifference(blurRadius = 1 << 30))
     MotionDetector.frameDifference(blurRadius = (Int.MaxValue - 1) / 2).close() // the largest legal radius
 
   test("frame differencing rejects a 2-channel frame with IllegalArgumentException, not a native error"):
     Using.Manager { use =>
       val d = use(MotionDetector.frameDifference())
       val twoChannel = use(Image.wrap(Managed(Mat(Height, Width, CvType.CV_8UC2, cv.Scalar(0, 0)))))
-      val e = intercept[IllegalArgumentException](d.detect(twoChannel))
-      assert(e.getMessage.contains("2 channels"), e.getMessage)
+      rejects("2 channels")(d.detect(twoChannel))
     }.get
 
   test("frameDifference rejects out-of-range parameters and accepts the boundaries"):
     val rejected = Seq[(String, () => MotionDetector)](
-      "threshold -1" -> (() => MotionDetector.frameDifference(threshold = -1)),
-      "threshold 256" -> (() => MotionDetector.frameDifference(threshold = 256)),
-      "minArea -1" -> (() => MotionDetector.frameDifference(minArea = -1)),
-      "motionRatio -0.1" -> (() => MotionDetector.frameDifference(motionRatio = -0.1)),
-      "motionRatio 1.1" -> (() => MotionDetector.frameDifference(motionRatio = 1.1)),
-      "motionRatio NaN" -> (() => MotionDetector.frameDifference(motionRatio = Double.NaN))
+      "threshold must be in [0, 255]" -> (() => MotionDetector.frameDifference(threshold = -1)),
+      "threshold must be in [0, 255]" -> (() => MotionDetector.frameDifference(threshold = 256)),
+      "minArea cannot be negative" -> (() => MotionDetector.frameDifference(minArea = -1)),
+      "motionRatio must be in [0, 1]" -> (() => MotionDetector.frameDifference(motionRatio = -0.1)),
+      "motionRatio must be in [0, 1]" -> (() => MotionDetector.frameDifference(motionRatio = 1.1)),
+      "motionRatio must be in [0, 1]" -> (() => MotionDetector.frameDifference(motionRatio = Double.NaN)),
+      "blurRadius cannot be negative" -> (() => MotionDetector.frameDifference(blurRadius = -1))
     )
-    for (label, build) <- rejected do assertRejected(label)(build())
+    for (fragment, build) <- rejected do rejects(fragment)(build())
     MotionDetector.frameDifference(threshold = 0, minArea = 0, motionRatio = 0).close()
     MotionDetector.frameDifference(threshold = 255, motionRatio = 1).close()
 
   test("backgroundSubtraction rejects out-of-range parameters and accepts the boundaries"):
     val rejected = Seq[(String, () => MotionDetector)](
-      "history 0" -> (() => MotionDetector.backgroundSubtraction(history = 0)),
-      "minArea -1" -> (() => MotionDetector.backgroundSubtraction(minArea = -1)),
-      "motionRatio 2" -> (() => MotionDetector.backgroundSubtraction(motionRatio = 2))
+      "history must be at least 1" -> (() => MotionDetector.backgroundSubtraction(history = 0)),
+      "minArea cannot be negative" -> (() => MotionDetector.backgroundSubtraction(minArea = -1)),
+      "motionRatio must be in [0, 1]" -> (() => MotionDetector.backgroundSubtraction(motionRatio = 2))
     )
-    for (label, build) <- rejected do assertRejected(label)(build())
+    for (fragment, build) <- rejected do rejects(fragment)(build())
     MotionDetector.backgroundSubtraction(history = 1, minArea = 0, motionRatio = 1).close()
 
   test("Motion.still is no motion"):

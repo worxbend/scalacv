@@ -34,8 +34,9 @@ def checker(work):
     run("curl", "--fail", "--location", "--retry", "3", "--output", jar,
         f"{CENTRAL}/com/github/siom79/japicmp/japicmp/{VERSION}/"
         f"japicmp-{VERSION}-jar-with-dependencies.jar")
-    if hashlib.sha256(jar.read_bytes()).hexdigest() != SHA256:
-        raise RuntimeError("japicmp checksum mismatch")
+    actual = hashlib.sha256(jar.read_bytes()).hexdigest()
+    if actual != SHA256:
+        raise RuntimeError(f"japicmp {VERSION} checksum mismatch for {jar}: expected {SHA256}, got {actual}")
     return jar
 
 
@@ -114,7 +115,7 @@ def cached_outputs(checkout):
 
 def checkout_baseline(tag, expected, work):
     """A fresh local clone of `tag` at its pinned commit `expected`, under `work`."""
-    actual = run("git", "rev-parse", f"{tag}^{{commit}}", capture_output=True, text=True).stdout.strip()
+    actual = run("git", "rev-parse", f"{tag}^{{commit}}", stdout=subprocess.PIPE, text=True).stdout.strip()
     if actual != expected:
         raise RuntimeError(f"baseline {tag}: expected {expected}, got {actual}")
     checkout = work / tag

@@ -36,6 +36,14 @@ def release_tag_from_env(message: str) -> str:
     return tag
 
 
+def required_env(name: str, purpose: str) -> str:
+    """The value of environment variable `name`, or a ValueError naming it and its `purpose` when unset or empty."""
+    value = os.environ.get(name, "")
+    if not value:
+        raise ValueError(f"{name} must be set: {purpose}")
+    return value
+
+
 def pathref(value: str) -> str:
     """The path of a Mill `ref:`/`qref:` value: everything after its third colon."""
     return value.split(":", 3)[3]

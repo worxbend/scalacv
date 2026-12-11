@@ -20,17 +20,21 @@ import scalacv.vision.*
   val curledPipY = 55.0
   val curledTipY = 82.0
 
+  val keypointConfidence = 0.9f
+  val wrist = Point(50, 100)
+
   def hand(extended: Set[Hand21Finger]): Pose =
-    val names = PoseTopology.Hand21.names
-    val wrist = Point(50, 100)
-    val pts = Array.fill(names.size)(wrist)
-    for finger <- Hand21Finger.values do
+    val fingerPoints: Map[Int, Point] = Hand21Finger.values.toSeq.flatMap { finger =>
       val isExtended = extended(finger)
       val x = fingerX(finger)
-      pts(PoseTopology.hand21Pip(finger)) = Point(x, if isExtended then extendedPipY else curledPipY)
-      pts(PoseTopology.hand21Tip(finger)) = Point(x, if isExtended then extendedTipY else curledTipY)
-    val keypoints = names.lazyZip(pts).map((name, point) => Keypoint(name, point, 0.9f))
-    Pose(keypoints.toSeq, PoseTopology.Hand21)
+      Seq(
+        PoseTopology.hand21Pip(finger) -> Point(x, if isExtended then extendedPipY else curledPipY),
+        PoseTopology.hand21Tip(finger) -> Point(x, if isExtended then extendedTipY else curledTipY)
+      )
+    }.toMap
+    val keypoints = PoseTopology.Hand21.names.zipWithIndex.map: (name, index) =>
+      Keypoint(name, fingerPoints.getOrElse(index, wrist), keypointConfidence)
+    Pose(keypoints, PoseTopology.Hand21)
 
   import Hand21Finger.*
   val samples = Seq(

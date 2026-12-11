@@ -1,12 +1,18 @@
 package scalacv.zio
 
 import java.nio.file.{Files, Path}
+import java.util.concurrent.ConcurrentLinkedQueue
+import java.util.concurrent.atomic.AtomicInteger
+
+import scala.jdk.CollectionConverters.*
 
 import _root_.zio.*
+import org.opencv.core.Mat
 
 import scalacv.*
 
-/** Scope-owned files the zio specs share, so every spec creates and deletes fixtures one way. */
+/** Scope-owned files and a counting release fake the zio specs share, so every spec builds fixtures one way.
+  */
 object ZioFixtures:
 
   /** A temp file owned by the current scope: deleted when the scope closes, pass or fail. */
@@ -19,3 +25,19 @@ object ZioFixtures:
   def blankPng(prefix: String): ZIO[Scope, Throwable, Path] =
     tempFile(prefix, ".png").flatMap: path =>
       ZIO.attemptBlocking(Image.blank(8, 8, Scalar.White).write(path.toString)).flatMap(fromCv(_)).as(path)
+
+  /** A `Releasable[Mat]` fake that releases each Mat and records it, the releasing thread and the count. */
+  final class CountingMatReleases extends Releasable[Mat]:
+    val mats = new ConcurrentLinkedQueue[Mat]()
+    val threads = new ConcurrentLinkedQueue[String]()
+    val count = new AtomicInteger()
+    def release(mat: Mat): Unit =
+      mats.add(mat)
+      threads.add(Thread.currentThread().getName)
+      count.incrementAndGet()
+      mat.release()
+    def allFreed: Boolean =
+      mats.asScala.forall(_.empty())
+    def allBlocking: Boolean =
+      threads.asScala.forall(_.contains("blocking"))
+    override def toString: String = s"Releases(threads=$threads)"

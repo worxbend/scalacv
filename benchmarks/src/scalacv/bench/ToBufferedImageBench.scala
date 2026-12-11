@@ -48,7 +48,7 @@ object ToBufferedImageBench:
 
     val results =
       for FrameSize(w, h) <- sizes; ch <- channels yield Using.resource(fixture(w, h, ch)): img =>
-        Bench.measureFrame(f"toBufferedImage ${w}x$h ch=$ch", w, Iterations):
+        Bench.measureFrame(s"toBufferedImage ${w}x$h ch=$ch", w, Iterations):
           Bench.blackhole(pixels(img.toBufferedImage))
 
     Bench.report("toBufferedImage", results)

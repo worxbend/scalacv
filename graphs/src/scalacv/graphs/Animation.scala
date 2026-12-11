@@ -77,7 +77,7 @@ object Animation:
   /** Renders `frames` frames — each the picture `frame(i)` drawn on a `width`×`height` `background` canvas —
     * and writes them to `path` as a video at `fps`. Returns the number of frames written, or a `Left` if the
     * recorder cannot open or a frame fails to encode. Zero frames creates no file and answers `Right(0)`, as
-    * [[gif]] and [[Camera.recordTo]] do.
+    * [[gif]] and [[Camera.recordTo]] do; no other argument is checked then.
     *
     * @param codec
     *   defaults to [[Codec.Mjpg]], the one codec videoio can always write, because it is served by the
@@ -85,11 +85,12 @@ object Animation:
     *   extension part of the contract: MJPG opens only in an `.avi`, so a `.mp4` fails to open even though
     *   the codec itself is present. Pass [[Codec.Mp4v]] with an `.mp4` only on a build you know has FFmpeg.
     * @throws IllegalArgumentException
-    *   if `frames` is negative, if `fps` is not positive and finite, if the canvas is not positive on both
-    *   sides, or if a `frame(i)` picture is invalid (a non-finite transform or text scale). The partial file
-    *   is deleted first. Render, encode and close failures that are a [[CvError]] come back as a `Left` here,
-    *   and the partial file is deleted for them too, unlike [[gif]], which throws a render-time `CvError`. A
-    *   raw native render, encode or close failure comes back as `Left(CvError.NativeCall)`.
+    *   if `frames` is negative; and, only when `frames` is positive, if `fps` is not positive and finite, if
+    *   the canvas is not positive on both sides, or if a `frame(i)` picture is invalid (a non-finite
+    *   transform or text scale). The partial file is deleted first. Render, encode and close failures that
+    *   are a [[CvError]] come back as a `Left` here, and the partial file is deleted for them too, unlike
+    *   [[gif]], which throws a render-time `CvError`. A raw native render, encode or close failure comes back
+    *   as `Left(CvError.NativeCall)`.
     */
   def record(
       path: String,
@@ -170,9 +171,11 @@ object Animation:
     * If `frame` throws partway through, the canvases already rendered are closed before the exception
     * propagates: the `Seq` that would have carried them never reaches the caller, so nobody else can.
     *
+    * A `count` of zero renders nothing and returns an empty `Seq`; no other argument is checked then.
+    *
     * @throws IllegalArgumentException
-    *   if `count` is negative, if the canvas is not positive on both sides, or if a `frame(i)` picture is
-    *   invalid (a non-finite transform or text scale).
+    *   if `count` is negative; and, only when `count` is positive, if the canvas is not positive on both
+    *   sides, or if a `frame(i)` picture is invalid (a non-finite transform or text scale).
     */
   def frames(count: Int, width: Int, height: Int, background: Color = Color.Black)(
       frame: Int => Picture
@@ -193,9 +196,11 @@ object Animation:
     * }
     * }}}
     *
+    * A `count` of zero never calls `f`; no other argument is checked then.
+    *
     * @throws IllegalArgumentException
-    *   if `count` is negative, if the canvas is not positive on both sides, or if a `frame(i)` picture is
-    *   invalid (a non-finite transform or text scale).
+    *   if `count` is negative; and, only when `count` is positive, if the canvas is not positive on both
+    *   sides, or if a `frame(i)` picture is invalid (a non-finite transform or text scale).
     */
   def foreach(count: Int, width: Int, height: Int, background: Color = Color.Black)(
       frame: Int => Picture
@@ -206,7 +211,8 @@ object Animation:
 
   /** Renders `frames` frames and writes them to `path` as an **animated GIF** at `fps` — the shareable format
     * for a short loop (a demo, a rendered chart animation). `loop` true repeats forever. Returns the number
-    * of frames written, or a `Left` if encoding or its native staging fails.
+    * of frames written, or a `Left` if encoding or its native staging fails. Zero frames creates no file and
+    * answers `Right(0)`; only `frames` and `fps` are checked then.
     *
     * GIF is 256 colours per frame; OpenCV dithers to fit. For full-colour or long clips, use [[record]] to a
     * video instead.
@@ -220,8 +226,9 @@ object Animation:
     * forced here by the encoder's API; keep GIFs short and small, and reach for [[record]] past that.
     *
     * @throws IllegalArgumentException
-    *   if `frames` is negative, if `fps` is not positive, if the canvas is not positive on both sides, or if
-    *   a `frame(i)` picture is invalid (a non-finite transform or text scale).
+    *   if `frames` is negative or `fps` is not positive; and, only when `frames` is positive, if the canvas
+    *   is not positive on both sides, or if a `frame(i)` picture is invalid (a non-finite transform or text
+    *   scale).
     * @throws CvError
     *   if rendering a frame fails natively. Only the encode answers a `Left`; every frame is rendered before
     *   the encode starts, so a render-time `CvError` escapes as a throw here where [[record]] returns it as a

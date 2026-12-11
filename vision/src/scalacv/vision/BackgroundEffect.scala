@@ -21,7 +21,8 @@ import scalacv.*
 object BackgroundEffect:
 
   /** fg where `mask` is white, `bg` where black, feathered across the edge. `fg`, `bg` and `mask` are all
-    * borrowed and must share the image size; `mask` is `CV_8UC1`. Returns a new owned `CV_8UC3` Mat.
+    * borrowed and must share the image size; `fg` and `bg` are `CV_8UC3`, `mask` is `CV_8UC1`. Returns a new
+    * owned `CV_8UC3` Mat.
     */
   private[vision] def alphaBlend(fg: Mat, bg: Mat, mask: Mat, feather: Int): Managed[Mat] =
     require(
@@ -37,6 +38,16 @@ object BackgroundEffect:
     require(
       bg.rows == fg.rows && bg.cols == fg.cols,
       s"the background (${bg.cols}x${bg.rows}) must match the image (${fg.cols}x${fg.rows})"
+    )
+    // Checked here rather than left to the float blend: a 16-bit image would convert, blend and saturate
+    // back to 8-bit without complaint, and a grey or BGRA one dies on the 3-channel multiply.
+    require(
+      fg.`type`() == CvType.CV_8UC3,
+      s"the image must be CV_8UC3, got ${CvType.typeToString(fg.`type`())}"
+    )
+    require(
+      bg.`type`() == fg.`type`(),
+      s"the background must be CV_8UC3, got ${CvType.typeToString(bg.`type`())}"
     )
     require(feather >= 0, s"feather cannot be negative, got $feather")
     val side = Preconditions.kernelSide("alphaBlend", feather, "feather").toDouble
@@ -175,12 +186,22 @@ extension (img: Image)
 
   /** Video-conferencing blur: keeps the person (where `mask` is white) sharp and blurs the background,
     * feathering the edge. `mask` is a borrowed `CV_8UC1` foreground mask (from [[Segmenter]] or any keying).
+    * The image is consumed, also when this throws.
+    *
+    * @throws IllegalArgumentException
+    *   if `mask` is not `CV_8UC1` or differs from the image in size, the image is not `CV_8UC3`, `strength`
+    *   is below 1, `feather` is negative, or either is too large for a kernel radius.
     */
   def blurBackground(mask: Image, strength: Int = 15, feather: Int = 7): Image =
     img.transform(source => BackgroundEffect.blur(source, mask.mat, strength, feather))
 
   /** Replaces the background (where `mask` is black) with `background`, resized to fit and feathered at the
-    * edge — a virtual background. `mask` and `background` are borrowed.
+    * edge — a virtual background. `mask` and `background` are borrowed; the image is consumed, also when this
+    * throws.
+    *
+    * @throws IllegalArgumentException
+    *   if `mask` is not `CV_8UC1` or differs from the image in size, the image or `background` is not
+    *   `CV_8UC3`, or `feather` is negative or too large for a kernel radius.
     */
   def replaceBackground(mask: Image, background: Image, feather: Int = 7): Image =
     img.transform(source => BackgroundEffect.replace(source, mask.mat, background.mat, feather))

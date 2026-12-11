@@ -5,6 +5,8 @@ import java.util.concurrent.atomic.AtomicBoolean
 import scala.collection.mutable.ArrayBuffer
 import scala.util.control.ControlThrowable
 
+import scalacv.Rejects.interceptAny
+
 /** The [[Cleanup]] release policies: [[Cleanup.producing]], the rollback guard for an owned value a body
   * wraps before returning; [[Cleanup.releasingUnlessRight]], which hands a `Right` to its new owner;
   * [[Cleanup.releasingOnFailure]] and [[Cleanup.releasingAfter]], a `finally` that cannot mask the body's
@@ -79,6 +81,21 @@ class CleanupTest extends munit.FunSuite:
       Cleanup.releasingUnlessRight[String, Int](throw cleanup)(throw body)
     assert(observed eq body)
     assertEquals(body.getSuppressed.toSeq, Seq(cleanup))
+
+  test("releasingUnlessRight suppresses a Throwable Left on the release failure it propagates"):
+    val refusal = CvError.DecodeFailed("frame.png", "refused")
+    val releaseFailure = RuntimeException("release failed")
+    val thrown = intercept[RuntimeException]:
+      Cleanup.releasingUnlessRight[CvError, Int](throw releaseFailure)(Left(refusal))
+    assert(thrown eq releaseFailure)
+    assertEquals(thrown.getSuppressed.toSeq, Seq[Throwable](refusal))
+
+  test("releasingUnlessRight propagates the release failure bare after a non-Throwable Left"):
+    val releaseFailure = RuntimeException("release failed")
+    val thrown = intercept[RuntimeException]:
+      Cleanup.releasingUnlessRight[Unit, Int](throw releaseFailure)(Left(()))
+    assert(thrown eq releaseFailure)
+    assertEquals(thrown.getSuppressed.toSeq, Seq.empty[Throwable])
 
   test("releasingAfter releases once after a successful body and returns its result"):
     var releases = 0
@@ -211,9 +228,7 @@ class CleanupTest extends munit.FunSuite:
   test("rethrowAfterRelease lets a fatal release replace the fill failure"):
     val primary = IllegalArgumentException("fill")
     val fatal = new LinkageError("release")
-    val observed =
-      try rethrow(primary)(throw fatal)
-      catch case error: LinkageError => error
+    val observed = interceptAny[LinkageError](rethrow(primary)(throw fatal))
     assert(observed eq fatal)
     assertEquals(fatal.getSuppressed.toSeq, Seq(primary))
 

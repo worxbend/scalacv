@@ -188,7 +188,8 @@ extension (self: Mat)
   *
   * @param source
   *   whatever the backend understands — a filesystem path, an `rtsp://` or `http://` URL, a `frame_%04d.png`
-  *   sequence pattern, a GStreamer pipeline. See [[Video.open]].
+  *   sequence pattern, a GStreamer pipeline. See [[Video.open]]. An empty `source` fails the `require` in
+  *   `Video.open`, so it surfaces as a defect rather than a typed error.
   * @param options
   *   backend choice and the best-effort open/read timeouts; see [[CaptureOptions]] for why they are
   *   backend-dependent and off by default.

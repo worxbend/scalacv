@@ -6,6 +6,7 @@ import java.nio.file.Path
 import scala.util.Using
 
 import scalacv.TestEither.{leftOrFail, orFail}
+import scalacv.VisionFixtures.embedding
 import scalacv.vision.*
 
 /** Face recognition: the embedding metrics and Gallery lookup (no model needed), load-error handling, and a
@@ -15,38 +16,36 @@ class FaceRecognizerTest extends munit.FunSuite:
 
   override def beforeAll(): Unit = OpenCv.load()
 
-  private def emb(xs: Float*): FaceEmbedding = FaceEmbedding(xs.toVector)
-
   test("cosineSimilarity is 1 for identical, 0 for orthogonal, -1 for opposite"):
-    assertEqualsDouble(emb(1, 0, 0).cosineSimilarity(emb(2, 0, 0)), 1.0, 1e-9)
-    assertEqualsDouble(emb(1, 0).cosineSimilarity(emb(0, 1)), 0.0, 1e-9)
-    assertEqualsDouble(emb(1, 0).cosineSimilarity(emb(-1, 0)), -1.0, 1e-9)
+    assertEqualsDouble(embedding(1, 0, 0).cosineSimilarity(embedding(2, 0, 0)), 1.0, 1e-9)
+    assertEqualsDouble(embedding(1, 0).cosineSimilarity(embedding(0, 1)), 0.0, 1e-9)
+    assertEqualsDouble(embedding(1, 0).cosineSimilarity(embedding(-1, 0)), -1.0, 1e-9)
 
   test("l2Distance is 0 for identical and the Euclidean norm otherwise"):
-    assertEqualsDouble(emb(1, 2, 3).l2Distance(emb(1, 2, 3)), 0.0, 1e-9)
-    assertEqualsDouble(emb(0, 0).l2Distance(emb(3, 4)), 5.0, 1e-9)
+    assertEqualsDouble(embedding(1, 2, 3).l2Distance(embedding(1, 2, 3)), 0.0, 1e-9)
+    assertEqualsDouble(embedding(0, 0).l2Distance(embedding(3, 4)), 5.0, 1e-9)
 
   test("comparing embeddings of different lengths is rejected"):
-    intercept[IllegalArgumentException](emb(1, 2).cosineSimilarity(emb(1, 2, 3)))
+    intercept[IllegalArgumentException](embedding(1, 2).cosineSimilarity(embedding(1, 2, 3)))
 
   test("Gallery.identify returns the closest enrolled face above the threshold"):
     val gallery = Gallery.empty
-      .enroll("ada", emb(1, 0, 0))
-      .enroll("grace", emb(0, 1, 0))
+      .enroll("ada", embedding(1, 0, 0))
+      .enroll("grace", embedding(0, 1, 0))
     // A probe close to ada.
-    gallery.identify(emb(0.9f, 0.1f, 0f)) match
+    gallery.identify(embedding(0.9f, 0.1f, 0f)) match
       case Some(FaceMatch(name, s)) =>
         assertEquals(name, "ada")
         assert(s > 0.9, s"similarity should be high, got $s")
       case None => fail("expected a match")
 
   test("Gallery.identify returns None for a stranger below the threshold"):
-    val gallery = Gallery.empty.enroll("ada", emb(1, 0, 0))
-    assertEquals(gallery.identify(emb(0, 1, 0)), None) // orthogonal → similarity 0 < 0.363
+    val gallery = Gallery.empty.enroll("ada", embedding(1, 0, 0))
+    assertEquals(gallery.identify(embedding(0, 1, 0)), None) // orthogonal → similarity 0 < 0.363
 
   test("Gallery is immutable — enroll returns a new gallery"):
     val g0 = Gallery.empty
-    val g1 = g0.enroll("ada", emb(1, 0))
+    val g1 = g0.enroll("ada", embedding(1, 0))
     assertEquals(g0.size, 0)
     assertEquals(g1.size, 1)
     assertEquals(g1.names, Seq("ada"))

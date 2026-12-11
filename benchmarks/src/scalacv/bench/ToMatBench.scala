@@ -57,7 +57,7 @@ object ToMatBench:
         (name, mk) <- Sources
       yield
         val src = mk(w, h)
-        Bench.measureFrame(f"fromBufferedImage ${w}x$h $name", w, Iterations):
+        Bench.measureFrame(s"fromBufferedImage ${w}x$h $name", w, Iterations):
           Using.resource(Image.fromBufferedImage(src))(img => Bench.blackhole(img.width))
 
     Bench.report("fromBufferedImage", results)

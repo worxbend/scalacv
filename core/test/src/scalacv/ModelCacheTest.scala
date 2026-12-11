@@ -38,40 +38,48 @@ class ModelCacheTest extends munit.FunSuite:
   )(
       body: GatedServer => A
   ): A =
+    require(firstChunkBytes >= 0 && firstChunkBytes < bytes.length)
     val requests = new AtomicInteger
     val entered = new CountDownLatch(1)
     val release = new CountDownLatch(1)
+    val serveModel =
+      if firstChunkBytes == 0 then modelAfterGate(bytes, entered, release)
+      else modelPrefixBeforeGate(bytes, firstChunkBytes, entered, release)
+    val model: HttpExchange => Unit = exchange =>
+      requests.incrementAndGet()
+      serveModel(exchange)
+    val mirror: HttpExchange => Unit = exchange =>
+      mirrorRequests.incrementAndGet()
+      exchange.sendResponseHeaders(200, bytes.length.toLong)
+      exchange.getResponseBody.write(bytes)
+    withLoopbackServer("/model" -> model, "/mirror" -> mirror)(onStop = release.countDown()): server =>
+      body(GatedServer(s"http://127.0.0.1:${server.getAddress.getPort}/model", requests, entered, release))
+
+  /** Starts a loopback server on an ephemeral port that serves each `(path, handler)` context, closing every
+    * exchange after its handler, and hands it to `body`. Afterwards it runs `onStop`, then stops the server
+    * and waits for its executor to terminate.
+    */
+  private def withLoopbackServer[A](contexts: (String, HttpExchange => Unit)*)(onStop: => Unit = ())(
+      body: HttpServer => A
+  ): A =
     val executor = Executors.newCachedThreadPool()
     val server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0)
     def stopServer(): Unit =
-      release.countDown()
+      onStop
       server.stop(0)
       executor.shutdownNow()
       assert(executor.awaitTermination(TimeoutSeconds, TimeUnit.SECONDS))
     Cleanup.releasingAfter(stopServer()):
-      require(firstChunkBytes >= 0 && firstChunkBytes < bytes.length)
       server.setExecutor(executor)
-      val serveModel =
-        if firstChunkBytes == 0 then modelAfterGate(bytes, entered, release)
-        else modelPrefixBeforeGate(bytes, firstChunkBytes, entered, release)
-      server.createContext(
-        "/model",
-        exchange =>
-          requests.incrementAndGet()
-          try serveModel(exchange)
-          finally exchange.close()
-      )
-      server.createContext(
-        "/mirror",
-        exchange =>
-          mirrorRequests.incrementAndGet()
-          try
-            exchange.sendResponseHeaders(200, bytes.length.toLong)
-            exchange.getResponseBody.write(bytes)
-          finally exchange.close()
-      )
+      contexts.foreach: (path, handle) =>
+        server.createContext(
+          path,
+          exchange =>
+            try handle(exchange)
+            finally exchange.close()
+        )
       server.start()
-      body(GatedServer(s"http://127.0.0.1:${server.getAddress.getPort}/model", requests, entered, release))
+      body(server)
 
   private def modelAfterGate(bytes: Array[Byte], entered: CountDownLatch, release: CountDownLatch)(
       exchange: HttpExchange
@@ -419,8 +427,8 @@ class ModelCacheTest extends munit.FunSuite:
         import server.{entered, release, requests, url}
         val root = dir.resolve("cache")
         val spec = ModelSpec("model.bin", Seq(url, url.stripSuffix("/model") + "/mirror"), hash(bytes))
-        val entry = Files.createDirectories(root.resolve("sha256").resolve(spec.sha256.get))
-        val target = Files.writeString(entry.resolve(spec.fileName), "existing corrupt target")
+        Files.createDirectories(entryPath(root, spec).getParent): Unit
+        val target = Files.writeString(entryPath(root, spec), "existing corrupt target")
         def parts: List[Path] = partFiles(root)
         val (caller, outcome) = cancelling { Models.fetchCached(spec, root); () }
         def stopCaller(): Unit =
@@ -491,8 +499,9 @@ class ModelCacheTest extends munit.FunSuite:
         )
         assertEquals(Using.resource(Files.list(outside))(_.count()), 0L)
       val root = Files.createDirectory(dir.resolve("entry-cache"))
-      val entryDir = Files.createDirectories(root.resolve("sha256").resolve(spec.sha256.get))
-      TempDirs.symbolicLink(entryDir.resolve(spec.fileName), Path.of(URI.create(spec.urls.head)))
+      val entry = entryPath(root, spec)
+      Files.createDirectories(entry.getParent): Unit
+      TempDirs.symbolicLink(entry, Path.of(URI.create(spec.urls.head)))
       val linkedEntry = Models.fetchCached(spec, root).leftOrFail
       assert(
         linkedEntry.isInstanceOf[CvError.LoadFailed],
@@ -529,7 +538,7 @@ class ModelCacheTest extends munit.FunSuite:
       val root = dir.resolve("cache")
       val a = Models.fetchCached(first, root).orFail
       val b = Models.fetchCached(second, root).orFail
-      assertEquals(a, root.resolve("sha256").resolve(first.sha256.get).resolve(first.fileName))
+      assertEquals(a, entryPath(root, first))
       assertNotEquals(a, b)
       assertEquals(Files.readString(a), "first revision")
       assertEquals(Files.readString(b), "other revision")
@@ -537,21 +546,7 @@ class ModelCacheTest extends munit.FunSuite:
 
   /** A loopback server whose every request runs `handle`; `body` receives the bound port. */
   private def withRawServer[A](handle: HttpExchange => Unit)(body: Int => A): A =
-    val executor = Executors.newCachedThreadPool()
-    val server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0)
-    def stopServer(): Unit =
-      server.stop(0)
-      executor.shutdownNow()
-      assert(executor.awaitTermination(TimeoutSeconds, TimeUnit.SECONDS))
-    Cleanup.releasingAfter(stopServer()):
-      server.setExecutor(executor)
-      server.createContext(
-        "/",
-        exchange =>
-          try handle(exchange)
-          finally exchange.close()
-      )
-      server.start()
+    withLoopbackServer("/" -> handle)(): server =>
       body(server.getAddress.getPort)
 
   test("legacy fetch rejects escaping, absolute and nested file names before touching the filesystem"):

@@ -4,6 +4,7 @@ import scala.util.Using
 
 import org.opencv.core.{CvType, Mat}
 
+import scalacv.Rejects.rejects
 import scalacv.vision.*
 
 /** The SLAM/navigation front end: optical flow, ORB features, stereo obstacles, and visual odometry — all on
@@ -26,6 +27,30 @@ class NavigationTest extends munit.FunSuite:
         val dy = kept.map(_.displacement.y).sum / kept.size
         assert(math.abs(dx - 6) < 2.0, s"mean dx should be ~6, was $dx")
         assert(math.abs(dy - 4) < 2.0, s"mean dy should be ~4, was $dy")
+      .get
+
+  test("track rejects a 2-channel previous frame"):
+    Using
+      .Manager: use =>
+        val twoChannel = use(Image.wrap(Managed(Mat.zeros(32, 32, CvType.CV_8UC2))))
+        val current = use(Image.blank(32, 32))
+        rejects("2 channels")(OpticalFlow.track(twoChannel, current))
+      .get
+
+  test("track never greys a 2-channel current frame when the previous one has no seeds"):
+    Using
+      .Manager: use =>
+        val featureless = use(Image.blank(32, 32))
+        val twoChannel = use(Image.wrap(Managed(Mat.zeros(32, 32, CvType.CV_8UC2))))
+        assertEquals(OpticalFlow.track(featureless, twoChannel), Seq.empty[Track])
+      .get
+
+  test("track with explicit points rejects a 2-channel current frame"):
+    Using
+      .Manager: use =>
+        val previous = use(Image.blank(32, 32))
+        val twoChannel = use(Image.wrap(Managed(Mat.zeros(32, 32, CvType.CV_8UC2))))
+        rejects("2 channels")(OpticalFlow.track(previous, twoChannel, Seq(Point(16, 16))))
       .get
 
   test("ORB features match an image to itself"):
@@ -116,13 +141,11 @@ class NavigationTest extends munit.FunSuite:
 
   test("steer rejects an empty or too-narrow disparity map"):
     val empty = Image.wrap(Managed(org.opencv.core.Mat()))
-    try intercept[IllegalArgumentException](Navigator.steer(empty))
+    try rejects("(empty)")(Navigator.steer(empty))
     finally empty.close()
 
     val narrow = Image.blank(2, 12) // width 2 < 3 collapses the thirds into a negative-width band
-    try
-      val e = intercept[IllegalArgumentException](Navigator.steer(narrow))
-      assert(e.getMessage.contains("3 px"), e.getMessage)
+    try rejects("at least 3 px wide, got 2px")(Navigator.steer(narrow))
     finally narrow.close()
 
   test("a clear (dark) disparity map suggests going straight"):
@@ -137,8 +160,8 @@ class NavigationTest extends munit.FunSuite:
 
   test("goodFeatures rejects a non-positive maxPoints or quality and accepts the smallest positive ones"):
     Using.resource(SyntheticScenes.fourBlocks(0, 0)): img =>
-      intercept[IllegalArgumentException](OpticalFlow.goodFeatures(img, maxPoints = 0)): Unit
-      intercept[IllegalArgumentException](OpticalFlow.goodFeatures(img, quality = 0)): Unit
+      rejects("maxPoints must be positive, got 0")(OpticalFlow.goodFeatures(img, maxPoints = 0))
+      rejects("quality must be finite and positive, got 0.0")(OpticalFlow.goodFeatures(img, quality = 0))
       assertEquals(OpticalFlow.goodFeatures(img, maxPoints = 1).size, 1)
 
   test("track with no points returns no tracks"):
@@ -160,17 +183,16 @@ class NavigationTest extends munit.FunSuite:
     try
       val rejected = Seq((0.0, 1.0), (5.0, 4.0), (Double.NaN, 4.0))
       for (danger, blocked) <- rejected do
-        intercept[IllegalArgumentException](Navigator.steerMeasured(disparity, danger, blocked)): Unit
+        rejects("pixel thresholds must be finite, positive and ordered"):
+          Navigator.steerMeasured(disparity, danger, blocked)
       Navigator.steerMeasured(disparity, 4.0, 4.0): Unit
     finally disparity.close()
 
   test("steer rejects a non-8-bit or a 2-channel map, naming what it got"):
     Using.resource(Image.wrap(Managed(Mat.zeros(12, 30, CvType.CV_32FC1)))): float =>
-      val e = intercept[IllegalArgumentException](Navigator.steer(float))
-      assert(e.getMessage.contains("32FC1"), e.getMessage)
+      rejects("32FC1")(Navigator.steer(float))
     Using.resource(Image.wrap(Managed(Mat.zeros(12, 30, CvType.CV_8UC2)))): twoChannel =>
-      val e = intercept[IllegalArgumentException](Navigator.steer(twoChannel))
-      assert(e.getMessage.contains("2 channels"), e.getMessage)
+      rejects("2 channels")(Navigator.steer(twoChannel))
 
   test("steerMeasured on a closed measurement throws IllegalStateException"):
     val disparity = Managed.use(Mat.zeros(40, 300, CvType.CV_32FC1))(DisparityMeasurement.fromPixels)

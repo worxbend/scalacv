@@ -109,8 +109,9 @@ object Deps {
   val defaultJvmId = "zulu:25"
 
   /** The major version behind a jvm id such as `zulu:25` or `temurin:21.0.4`, for flags that do not exist on
-    * older JDKs. The fallback is derived from [[defaultJvmId]] rather than written out again, so an
-    * unparseable id lands on exactly the JDK the build would have used anyway.
+    * older JDKs. The fallback is derived from [[defaultJvmId]] rather than written out again. An unparseable
+    * `MILL_JVM_ID` still forks with that id, so the version-gated flags then follow [[defaultJvmId]]'s major
+    * and may not match the forked JDK.
     */
   def jvmMajorOf(jvmId: String): Int =
     majorField(jvmId)
@@ -269,10 +270,11 @@ trait SharedPixelHash extends JavaModule {
 }
 
 /** Compiles core.test's `TempDirs.scala`, `ChildJvm.scala`, `TestEither.scala` (with the `TestResources.scala`
-  * it closes leftovers through) and `TestPlatform.scala` into
-  * a test module that does not depend on core.test, so every suite deletes temp trees, starts probe JVMs,
-  * unwraps results and reads platform facts one way. Same source-only sharing as [[SharedPixelHash]];
-  * `TempDirs.scala` holds a munit trait, so the module must be a munit test module.
+  * it closes leftovers through), `TestPlatform.scala` and `Rejects.scala` (rejection assertions that release
+  * an unexpected success) into a test module that does not depend on core.test, so every suite deletes temp
+  * trees, starts probe JVMs, unwraps results, asserts rejections and reads platform facts one way. Same
+  * source-only sharing as [[SharedPixelHash]]; `TempDirs.scala` holds a munit trait, so the module must be a
+  * munit test module.
   */
 trait SharedTestSupport extends JavaModule {
   def sharedTestSupport = Task.Sources(
@@ -281,8 +283,7 @@ trait SharedTestSupport extends JavaModule {
     core.test.moduleDir / "src" / "scalacv" / "TestEither.scala",
     core.test.moduleDir / "src" / "scalacv" / "TestResources.scala",
     core.test.moduleDir / "src" / "scalacv" / "TestPlatform.scala",
-    core.test.moduleDir / "src" / "scalacv" / "Rejects.scala",
-    core.test.moduleDir / "src" / "scalacv" / "Rects.scala"
+    core.test.moduleDir / "src" / "scalacv" / "Rejects.scala"
   )
   def sources = Task(super.sources() ++ sharedTestSupport())
 }

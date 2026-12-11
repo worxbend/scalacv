@@ -33,7 +33,7 @@ object FaceDetectYN:
 
 @main def yunet(): Unit =
   OpenCv.load()
-  // A blank synthetic scene carries no face; like the Haar example, the point here is the wiring —
+  // A face-free synthetic shapes scene (Fixtures.shapes) carries no face; like the Haar example, the point here is the wiring —
   // download, verify, build, detect, release — not a hit count. FaceDetectTest asserts real detections
   // against a drawn face.
   // A stable cache, not a fresh temp dir per run, so the second run finds the model and skips the download.

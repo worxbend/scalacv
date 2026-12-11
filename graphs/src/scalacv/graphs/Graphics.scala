@@ -34,6 +34,8 @@ object OpenCvRenderer:
     *
     * @throws IllegalArgumentException
     *   if width or height is not positive, or as [[renderOn]] does.
+    * @throws CvError.NativeCall
+    *   if allocating the canvas or a native draw fails.
     */
   def render(picture: Picture, width: Int, height: Int, background: Color = Color.Black): Image =
     renderOn(picture, Image.blank(width, height, background.toBgrScalar))

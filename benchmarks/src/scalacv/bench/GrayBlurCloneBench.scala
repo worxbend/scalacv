@@ -16,15 +16,16 @@ import scalacv.*
   */
 object GrayBlurCloneBench:
 
-  private val Side = Size(5, 5) // blurRadius = 2
+  /** The Gaussian kernel FrameDiff.prepare uses for blurRadius = 2. */
+  private val BlurKernel = Size(5, 5)
 
   private val Iterations = Bench.FrameIterations(uhd = 3000, fhd = 3000, vga = 8000)
 
   /** The old shape: clone the borrowed grey frame, then blur the clone. */
-  private val CloneThenBlur: Mat => Managed[Mat] = g => Managed(g.clone()).pipe(_.gaussianBlur(Side))
+  private val CloneThenBlur: Mat => Managed[Mat] = g => Managed(g.clone()).pipe(_.gaussianBlur(BlurKernel))
 
   /** The new shape: blur the borrowed grey frame directly. */
-  private val BlurDirect: Mat => Managed[Mat] = g => g.gaussianBlur(Side)
+  private val BlurDirect: Mat => Managed[Mat] = g => g.gaussianBlur(BlurKernel)
 
   /** The two shapes under test, each producing its blurred output from the borrowed grey frame. */
   private val Shapes: Seq[(String, Mat => Managed[Mat])] = Seq(
@@ -63,6 +64,6 @@ object GrayBlurCloneBench:
         FrameSize(w, h) <- sizes
         (label, run) <- Shapes
       yield Managed.use(BenchImages.gray(w, h)): g =>
-        Bench.measureFrame(f"grayblur ${w}x$h $label", w, Iterations)(Bench.consume(run(g)))
+        Bench.measureFrame(s"grayblur ${w}x$h $label", w, Iterations)(Bench.consume(run(g)))
 
     Bench.report("gray+blur clone elimination", results)

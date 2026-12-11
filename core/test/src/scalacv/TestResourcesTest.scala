@@ -1,6 +1,6 @@
 package scalacv
 
-import scalacv.Rejects.rejects
+import scalacv.Rejects.{interceptAny, rejects}
 import scalacv.TestEither.leftOrFail
 
 /** The test helpers that fail on an unexpected success must not leak what that success handed back. */
@@ -35,6 +35,21 @@ class TestResourcesTest extends munit.FunSuite:
     val probe = Probe(Some(closeFailure))
     val failure = intercept[munit.FailException](rejects("refused")(probe))
     assertEquals(failure.getSuppressed.toSeq, Seq(closeFailure))
+    assertEquals(probe.closes, 1)
+
+  test("interceptAny returns a fatal throwable that munit intercept cannot catch"):
+    val fatal = new LinkageError("fatal")
+    assert(interceptAny[LinkageError](throw fatal) eq fatal)
+
+  test("interceptAny fails with the wrong throwable kept as the cause"):
+    val wrong = new OutOfMemoryError("wrong")
+    val failure = intercept[munit.FailException](interceptAny[LinkageError](throw wrong))
+    assert(failure.getCause eq wrong, s"cause ${failure.getCause}")
+
+  test("interceptAny closes a value the body returned instead of throwing, and still fails"):
+    val probe = Probe()
+    val failure = intercept[munit.FailException](interceptAny[LinkageError](Some(probe)))
+    assert(failure.getMessage.contains("expected java.lang.LinkageError to be thrown"), failure.getMessage)
     assertEquals(probe.closes, 1)
 
   test("leftOrFail closes a Right wrapping an Option of a resource and names the expected failure"):

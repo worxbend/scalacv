@@ -40,6 +40,14 @@ class ReleaseValidationTest(unittest.TestCase):
                 with self.assertRaisesRegex(ValueError, "^boom$"):
                     release.release_tag_from_env("boom")
 
+    def test_required_env_returns_a_set_value_and_rejects_unset_or_empty(self):
+        with patch.dict(os.environ, {"CI_PROBE": "value"}, clear=True):
+            self.assertEqual("value", release.required_env("CI_PROBE", "a probe"))
+        for env in ({}, {"CI_PROBE": ""}):
+            with self.subTest(env=env), patch.dict(os.environ, env, clear=True):
+                with self.assertRaisesRegex(ValueError, "^CI_PROBE must be set: a probe$"):
+                    release.required_env("CI_PROBE", "a probe")
+
     def test_rejects_dirty_stale_or_incomplete_versions(self):
         for bad in ("0.4.2", "0.4.3-DIRTY123", None):
             versions = dict.fromkeys(release.MODULES, "0.4.3")

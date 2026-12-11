@@ -6,6 +6,9 @@ import scalacv.*
 
 /** A camera's absolute pose: the 3×3 rotation and 3-vector translation that map world points into the camera
   * frame (`x_cam = R·x_world + t`).
+  *
+  * Construction copies both sequences, so a `Seq` over mutable storage cannot be edited after validation;
+  * `copy` stores its arguments by reference.
   */
 final case class CameraPose(rotation: Seq[Seq[Double]], translation: Seq[Double]):
 
@@ -21,6 +24,12 @@ final case class CameraPose(rotation: Seq[Seq[Double]], translation: Seq[Double]
     Point3(world(0), world(1), world(2))
 
 object CameraPose:
+
+  /** Builds and validates a pose, copying both sequences so later edits to the caller's storage cannot bypass
+    * the construction-time checks. `Vector.toVector` is the identity, so the common path allocates nothing.
+    */
+  def apply(rotation: Seq[Seq[Double]], translation: Seq[Double]): CameraPose =
+    new CameraPose(rotation.map(_.toVector).toVector, translation.toVector)
 
   /** Wraps a world-to-camera transform in the map's units. */
   def fromTransform(transform: RigidTransform): CameraPose =

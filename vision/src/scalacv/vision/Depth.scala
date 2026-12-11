@@ -111,11 +111,15 @@ object Obstacles:
     * @param minArea
     *   ignore blobs smaller than this many pixels.
     * @throws IllegalArgumentException
-    *   if `minNearness` is outside `[0, 1]` or `minArea` is negative.
+    *   if `disparity` is not `CV_8UC1`, `minNearness` is outside `[0, 1]`, or `minArea` is negative.
     * @throws CvError.NativeCall
     *   if a native thresholding, morphology or contour step fails.
     */
   def fromDisparity(disparity: Image, minNearness: Double = 0.5, minArea: Int = 200): Seq[Obstacle] =
+    require(
+      disparity.mat.`type`() == CvType.CV_8UC1,
+      s"the disparity map must be CV_8UC1, got ${CvType.typeToString(disparity.mat.`type`())}"
+    )
     require(minNearness >= 0 && minNearness <= 1, s"minNearness must be in [0, 1], got $minNearness")
     ChangeMask.requireMinArea(minArea)
     val cutoff = (minNearness * 255).toInt.toDouble
@@ -128,8 +132,13 @@ object Obstacles:
           .use: cleaned =>
             Mats
               .blobs(cleaned, minArea)
-              .map(region => Obstacle(region, meanNearness(disparity.mat, region)))
+              .map(region => Obstacle(region, meanNearness(disparity.mat, cleaned, region)))
               .sortBy(-_.nearness)
 
-  private def meanNearness(disparity: Mat, region: Rect): Double =
-    Managed.use(disparity.submat(region.toCv))(patch => Core.mean(patch).`val`(0) / 255.0)
+  /** Mean nearness over the `region` pixels that `mask` marks, so the background inside a blob's bounding box
+    * (a thin diagonal obstacle, say) does not dilute it.
+    */
+  private def meanNearness(disparity: Mat, mask: Mat, region: Rect): Double =
+    val roi = region.toCv
+    Managed.use(disparity.submat(roi)): patch =>
+      Managed.use(mask.submat(roi))(regionMask => Core.mean(patch, regionMask).`val`(0) / 255.0)

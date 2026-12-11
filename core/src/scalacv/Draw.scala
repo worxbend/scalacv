@@ -336,10 +336,11 @@ private[scalacv] object DrawOps:
     * frees the ones it allocated.
     *
     * Each `MatOfPoint` is a native allocation the drawing call does not take ownership of, so releasing them
-    * is ours to do. Scoped through [[Managed.scope]] rather than a hand-rolled `try`/`finally`: every
-    * `MatOfPoint` is registered before `fromArray` copies coordinates (`fromArray` calls `alloc` first), so a
-    * copy failure partway through the list — or a `CvException` from the draw, which is exactly when cleanup
-    * is most likely to be skipped — still releases everything already allocated, in reverse order.
+    * is ours to do. Scoped through [[Managed.scope]] rather than a hand-rolled `try`/`finally`: each
+    * `MatOfPoint` is built by [[Mats.fillNative]], which releases it if `fromArray` fails, and is owned by
+    * the scope once filled, so a copy failure partway through the list — or a `CvException` from the draw,
+    * which is exactly when cleanup is most likely to be skipped — still releases everything already
+    * allocated, in reverse order.
     *
     * **This does not make the call allocation-free, and it would be dishonest to claim otherwise.** The
     * generated Java binding for `polylines`, `fillPoly` and `drawContours` runs the input through
@@ -353,7 +354,7 @@ private[scalacv] object DrawOps:
   def withPolygons[A](polygons: Seq[Seq[Point]])(f: JList[MatOfPoint] => A): A =
     Managed.scope: own =>
       val mats = polygons.map: points =>
-        val polygon = own(MatOfPoint())
-        polygon.fromArray(points.iterator.map(_.toCv).toArray*)
-        polygon
+        own(
+          Mats.fillNative("DrawOps.polygon")(MatOfPoint())(_.fromArray(points.iterator.map(_.toCv).toArray*))
+        )
       f(mats.asJava)

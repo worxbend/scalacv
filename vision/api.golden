@@ -1054,6 +1054,7 @@ object scalacv.vision.ChangeMask
   extends java.lang.Object
   implements java.io.Serializable
   def MergeRadius(): int
+  def requireEightBit(org.opencv.core.Mat, java.lang.String): void
   def requireMinArea(int): void
   def requireThreshold(int): void
   def use<A>(org.opencv.core.Mat, int, scala.Function1<org.opencv.core.Mat, A>): A

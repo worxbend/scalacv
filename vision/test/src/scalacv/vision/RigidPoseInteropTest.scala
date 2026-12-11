@@ -1,5 +1,7 @@
 package scalacv.vision
 
+import scala.collection.immutable.ArraySeq
+
 import org.opencv.calib3d.Calib3d
 import org.opencv.core.Mat
 
@@ -161,3 +163,42 @@ class RigidPoseInteropTest extends munit.FunSuite:
     assertEqualsDouble(large.distance / 1e200, 5.0, 1e-12)
     val tiny = Pose3D(Seq(0.0, 0.0, 0.0), Seq(3e-200, 4e-200, 0.0))
     assertEqualsDouble(tiny.distance / 1e-200, 5.0, 1e-12)
+
+  test("Pose3D construction copies sequences over mutable storage, so a later edit cannot bypass validation"):
+    val rvec = Array(0.0, 0.0, 0.1)
+    val tvec = Array(1.0, 2.0, 3.0)
+    val pose = Pose3D(ArraySeq.unsafeWrapArray(rvec), ArraySeq.unsafeWrapArray(tvec))
+    rvec(0) = Double.NaN
+    tvec(0) = Double.NaN
+    assertEquals(pose.rvec, Seq(0.0, 0.0, 0.1))
+    assertEquals(pose.tvec, Seq(1.0, 2.0, 3.0))
+
+  test(
+    "CameraPose construction copies sequences over mutable storage, so a later edit cannot bypass validation"
+  ):
+    val rows = Array(Array(1.0, 0.0, 0.0), Array(0.0, 1.0, 0.0), Array(0.0, 0.0, 1.0))
+    val shift = Array(1.0, 2.0, 3.0)
+    val pose = CameraPose(
+      ArraySeq.unsafeWrapArray(rows.map(row => ArraySeq.unsafeWrapArray(row))),
+      ArraySeq.unsafeWrapArray(shift)
+    )
+    rows(0)(0) = 5.0
+    shift(0) = Double.NaN
+    assertEquals(pose.rotation, RigidTransform.identity.rotation)
+    assertEquals(pose.translation, Seq(1.0, 2.0, 3.0))
+
+  test(
+    "CameraMotion construction copies sequences over mutable storage, so a later edit cannot bypass validation"
+  ):
+    val rows = Array(Array(1.0, 0.0, 0.0), Array(0.0, 1.0, 0.0), Array(0.0, 0.0, 1.0))
+    val direction = Array(1.0, 0.0, 0.0)
+    val motion = CameraMotion(
+      ArraySeq.unsafeWrapArray(rows.map(row => ArraySeq.unsafeWrapArray(row))),
+      ArraySeq.unsafeWrapArray(direction),
+      inliers = 7
+    )
+    rows(0)(0) = 5.0
+    direction(0) = Double.NaN
+    assertEquals(motion.rotation, RigidTransform.identity.rotation)
+    assertEquals(motion.translation, Seq(1.0, 0.0, 0.0))
+    assertEquals(motion.inliers, 7)

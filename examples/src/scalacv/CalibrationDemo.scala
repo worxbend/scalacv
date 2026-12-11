@@ -52,8 +52,8 @@ import scalacv.vision.*
         case Some(corners) =>
           println(s"found ${corners.size} of ${board.corners} inner corners on the flat board")
         case None => println("no board found (unexpected)")
-      tilts.map((rx, ry) => own(warpView(flat, k, aInv, rx, ry)))
-    report(Calibration.fromChessboard(views, board, minViews = 4), views)
+      tilts.map(t => own(warpView(flat, k, aInv, t)))
+    report(Calibration.fromChessboard(views, board, minViews = 4), views.head)
 
   println("OK")
 
@@ -110,35 +110,15 @@ private object CalibrationScene:
       1.0
     ): Unit
 
-  /** Projects the flat board through camera `k`, tilted by (rx, ry) degrees. `aInv` maps image to board. */
-  def warpView(flat: Image, k: Mat, aInv: Mat, rx: Double, ry: Double): Image =
-    // One scope for every working matrix, including the empty Mat `gemm` insists on being handed and the
-    // intermediate `matMul(k, model)` product that the outer multiplication consumes unnamed. The warped view
-    // escapes, so `scopeProducing` releases it too if releasing the working matrices throws.
+  /** Projects the flat board through camera `k`, tilted by `tilt` = (rx, ry) degrees. `aInv` maps image to
+    * board.
+    */
+  def warpView(flat: Image, k: Mat, aInv: Mat, tilt: (Double, Double)): Image =
     val view = Managed.scopeProducing: own =>
-      def matMul(a: Mat, b: Mat): Mat =
-        val dst = own(Mat())
-        // gemm computes alpha*A*B + beta*C. beta is 0, so C contributes nothing — but the signature still
-        // requires a Mat, and that Mat still has to be freed.
-        Core.gemm(a, b, 1.0, own(Mat()), 0.0, dst)
-        dst
-
-      val rvec = own(Mat(3, 1, CvType.CV_64F))
-      rvec.put(0, 0, math.toRadians(rx), math.toRadians(ry), 0.0)
-      val rot = own(Mat())
-      Calib3d.Rodrigues(rvec, rot)
-      // 18 squares out, shifted so every inner corner stays inside the 640x480 view at each tilt (the board
-      // is not exactly centred).
-      val t = Array(-5.0, -3.5, 18.0)
-      // Model = [r1 r2 t]: the first two rotation columns beside the translation, read and written in one
-      // native call each rather than one JNI round-trip per element.
-      val r = new Array[Double](9)
-      rot.get(0, 0, r): Unit
-      val model = own(Mat(3, 3, CvType.CV_64F))
-      model.put(0, 0, r(0), r(1), t(0), r(3), r(4), t(1), r(6), r(7), t(2)): Unit
-      val h = matMul(matMul(k, model), aInv)
-      // The warped view is the one Mat here the scope must not own — it escapes to the caller.
-      // `Mats.produce` allocates, fills under the Cv guard and releases on the exception path.
+      val h = tiltHomography(own, k, aInv, tilt)
+      // The warped view escapes to the caller, so the scope must not own it: `Mats.produce` allocates, fills
+      // under the Cv guard and releases on the exception path, and `scopeProducing` releases it too if
+      // releasing the working matrices throws.
       Mats.produce("warpPerspective"): dst =>
         Imgproc.warpPerspective(
           flat.mat,
@@ -151,17 +131,44 @@ private object CalibrationScene:
         )
     Image.wrap(view)
 
-  /** Prints the recovered camera against the ground truth and undistorts the first of `views` with it. */
-  def report(result: Either[CvError, Calibration], views: Seq[Image]): Unit =
+  /** The image-to-view homography `k * [r1 r2 t] * aInv` for a board tilted by `tilt` = (rx, ry) degrees.
+    * Every working matrix, the returned one included, is owned by `own`.
+    */
+  private def tiltHomography(own: Managed.Scope, k: Mat, aInv: Mat, tilt: (Double, Double)): Mat =
+    val (rx, ry) = tilt
+    def matMul(a: Mat, b: Mat): Mat =
+      val dst = own(Mat())
+      // gemm computes alpha*A*B + beta*C. beta is 0, so C contributes nothing — but the signature still
+      // requires a Mat, and that Mat still has to be freed.
+      Core.gemm(a, b, 1.0, own(Mat()), 0.0, dst)
+      dst
+
+    val rvec = own(Mat(3, 1, CvType.CV_64F))
+    rvec.put(0, 0, math.toRadians(rx), math.toRadians(ry), 0.0)
+    val rot = own(Mat())
+    Calib3d.Rodrigues(rvec, rot)
+    // 18 squares out, shifted so every inner corner stays inside the 640x480 view at each tilt (the board
+    // is not exactly centred).
+    val t = Array(-5.0, -3.5, 18.0)
+    // Model = [r1 r2 t]: the first two rotation columns beside the translation, read and written in one
+    // native call each rather than one JNI round-trip per element.
+    val r = new Array[Double](9)
+    rot.get(0, 0, r): Unit
+    val model = own(Mat(3, 3, CvType.CV_64F))
+    model.put(0, 0, r(0), r(1), t(0), r(3), r(4), t(1), r(6), r(7), t(2)): Unit
+    matMul(matMul(k, model), aInv)
+
+  /** Prints the recovered camera against the ground truth and undistorts `sample` with it. */
+  def report(result: Either[CvError, Calibration], sample: Image): Unit =
     result match
       case Right(calib) =>
         val i = calib.intrinsics
         println(f"recovered:  fx=${i.fx}%.1f  fy=${i.fy}%.1f  centre=(${i.cx}%.1f, ${i.cy}%.1f)")
         println(f"ground truth: fx=$fx%.1f  fy=$fy%.1f  centre=($cx%.1f, $cy%.1f)")
         println(f"RMS reprojection error: ${calib.reprojectionError}%.4f px")
-        // Undistort the first view with the recovered model — a no-op here (synthetic lens is ideal), but
-        // this is exactly the call that straightens a real wide-angle frame.
-        views.head
+        // Undistort the sample with the recovered model — a no-op here (synthetic lens is ideal), but this
+        // is exactly the call that straightens a real wide-angle frame.
+        sample
           .undistort(calib)
           .bytes(".png")
           .map(b => println(s"undistorted a frame: ${b.length} bytes"))

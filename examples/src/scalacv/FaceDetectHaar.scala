@@ -24,7 +24,8 @@ object FaceDetectHaar:
 
 @main def haar(): Unit =
   OpenCv.load()
-  // The synthetic face lives in the test; here we just show the wiring on a blank scene.
+  // The synthetic face lives in the test; here we just show the wiring on a face-free synthetic shapes scene
+  // (Fixtures.shapes).
   Fixtures.shapes().use { m =>
     FaceDetectHaar.run(m) match
       case Right(faces) => println(s"found ${faces.size} face(s)")

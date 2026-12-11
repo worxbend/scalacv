@@ -5,6 +5,7 @@ import scala.util.Using
 import org.opencv.core as cv
 import org.opencv.core.{CvType, Mat}
 
+import scalacv.Rejects.rejects
 import scalacv.vision.*
 
 /** Screen analysis: template matching and change detection on synthetic screenshots. */
@@ -40,7 +41,7 @@ class ScreenTest extends munit.FunSuite:
       .Manager: use =>
         val screen = use(Image.blank(30, 30))
         val template = use(Image.blank(50, 50))
-        intercept[IllegalArgumentException](Screen.locate(screen, template))
+        rejects("the template (50x50) is larger than the image (30x30)")(Screen.locate(screen, template))
       .get
 
   test("diff reports the region that changed between two captures"):
@@ -60,7 +61,7 @@ class ScreenTest extends munit.FunSuite:
       .Manager: use =>
         val a = use(Image.blank(40, 40))
         val b = use(Image.blank(50, 50))
-        intercept[IllegalArgumentException](Screen.diff(a, b))
+        rejects("the two captures must be the same size, got 40x40 and 50x50")(Screen.diff(a, b))
       .get
 
   test("diff rejects same-size captures whose depth differs"):
@@ -69,7 +70,7 @@ class ScreenTest extends munit.FunSuite:
       .Manager: use =>
         val a = use(Image.blank(40, 40))
         val b = use(Image.wrap(Managed(Mat(40, 40, CvType.CV_32FC3, cv.Scalar.all(0)))))
-        intercept[IllegalArgumentException](Screen.diff(a, b))
+        rejects("the two captures must have the same type, got CV_8UC3 and CV_32FC3")(Screen.diff(a, b))
       .get
 
   test("diff rejects same-size captures whose channel counts differ"):
@@ -77,7 +78,23 @@ class ScreenTest extends munit.FunSuite:
       .Manager: use =>
         val a = use(Image.blank(40, 40))
         val b = use(Image.blank(40, 40, Scalar.Black, channels = 1))
-        intercept[IllegalArgumentException](Screen.diff(a, b))
+        rejects("the two captures must have the same type, got CV_8UC3 and CV_8UC1")(Screen.diff(a, b))
+      .get
+
+  test("diff rejects a matching pair of 16-bit captures"):
+    Using
+      .Manager: use =>
+        val a = use(Image.wrap(Managed(Mat(40, 40, CvType.CV_16UC1, cv.Scalar.all(0)))))
+        val b = use(Image.wrap(Managed(Mat(40, 40, CvType.CV_16UC1, cv.Scalar.all(1000)))))
+        rejects("the captures must be 8-bit, got CV_16UC1")(Screen.diff(a, b))
+      .get
+
+  test("diff rejects a matching pair of 2-channel captures, which have no greyscale conversion"):
+    Using
+      .Manager: use =>
+        val a = use(Image.wrap(Managed(Mat(40, 40, CvType.CV_8UC2, cv.Scalar.all(0)))))
+        val b = use(Image.wrap(Managed(Mat(40, 40, CvType.CV_8UC2, cv.Scalar.all(0)))))
+        rejects("2 channels")(Screen.diff(a, b))
       .get
 
   /** Two pixel-identical squares on one grey screen, so both correlation peaks score the same. */
@@ -120,7 +137,7 @@ class ScreenTest extends munit.FunSuite:
       .Manager: use =>
         val screen = use(screenWithTwoSquares())
         val template = use(screen.copy.crop(Rect(16, 16, 28, 28)))
-        intercept[IllegalArgumentException](Screen.findAll(screen, template, maxMatches = 0))
+        rejects("maxMatches must be at least 1, got 0")(Screen.findAll(screen, template, maxMatches = 0))
       .get
 
   test("a template the size of the image yields exactly one hit at the origin with score near 1"):
@@ -202,9 +219,9 @@ class ScreenTest extends munit.FunSuite:
       .Manager: use =>
         val before = use(Image.blank(40, 40))
         val after = use(Image.blank(40, 40))
-        intercept[IllegalArgumentException](Screen.diff(before, after, threshold = -1)): Unit
-        intercept[IllegalArgumentException](Screen.diff(before, after, threshold = 256)): Unit
-        intercept[IllegalArgumentException](Screen.diff(before, after, minArea = -1)): Unit
+        rejects("threshold must be in [0, 255], got -1")(Screen.diff(before, after, threshold = -1))
+        rejects("threshold must be in [0, 255], got 256")(Screen.diff(before, after, threshold = 256))
+        rejects("minArea cannot be negative, got -1")(Screen.diff(before, after, minArea = -1))
         Screen.diff(before, after, threshold = 0): Unit // both bounds are accepted
         Screen.diff(before, after, threshold = 255): Unit
       .get
@@ -232,7 +249,9 @@ class ScreenTest extends munit.FunSuite:
         val screen = use(screenWithTwoSquares())
         val template = use(screen.copy.crop(Rect(16, 16, 28, 28)))
         for minScore <- Seq(1.5, -1.5, Double.NaN) do
-          intercept[IllegalArgumentException](Screen.findAll(screen, template, minScore = minScore)): Unit
+          rejects(s"minScore must be in [-1, 1], got $minScore")(
+            Screen.findAll(screen, template, minScore = minScore)
+          )
         Screen.findAll(screen, template, minScore = -1.0): Unit
         Screen.findAll(screen, template, minScore = 1.0): Unit
       .get

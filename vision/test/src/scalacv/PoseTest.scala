@@ -5,6 +5,7 @@ import scala.util.Using
 import org.opencv.core as cv
 import org.opencv.core.{CvType, Mat}
 
+import scalacv.Rejects.rejects
 import scalacv.TestEither.orFail
 import scalacv.vision.*
 
@@ -130,15 +131,22 @@ class PoseTest extends munit.FunSuite:
       val e =
         intercept[CvError.NativeCall](PoseEstimator.decode(tensor, Size(100, 80), KeypointLayout.Heatmap))
       assert(e.getMessage.contains(s"${k + 1} keypoints"), e.getMessage)
+      assertEquals(tensor.total(), (k + 1) * 4L * 5, "the rejected tensor is borrowed, not released")
+
+  test("heatmap decode rejects a batch of more than one as a caller error"):
+    val k = PoseTopology.CocoBody17.size
+    Managed.use(Mat(Array(2, k, 4, 5), CvType.CV_32F, cv.Scalar.all(0))): batch =>
+      rejects("batch size must be one")(PoseEstimator.decode(batch, Size(100, 80), KeypointLayout.Heatmap))
 
   test("decode rejects an empty tensor as a caller error under either layout"):
     Managed.use(Mat()): empty =>
       for layout <- KeypointLayout.values do
-        intercept[IllegalArgumentException](PoseEstimator.decode(empty, Size(100, 80), layout)): Unit
+        rejects("tensor must be nonempty")(PoseEstimator.decode(empty, Size(100, 80), layout))
 
   test("heatmap decode still reports a non-4-D tensor as a NativeCall"):
     Managed.use(Mat(4, 5, CvType.CV_32F, cv.Scalar.all(0))): flat =>
       val e = intercept[CvError.NativeCall](PoseEstimator.decode(flat, Size(100, 80), KeypointLayout.Heatmap))
+      assert(e.getMessage.contains("4-D"), e.getMessage)
       assert(e.getMessage.contains("2-D output"), e.getMessage)
 
   test("Pose helpers: lookup, confidence filter, and bone filtering"):

@@ -13,20 +13,7 @@ import org.opencv.videoio.VideoCapture
 import scalacv.*
 
 object OwnershipSpec extends ZIOSpecDefault:
-  private final class Releases extends Releasable[Mat]:
-    val mats = new ConcurrentLinkedQueue[Mat]()
-    val threads = new ConcurrentLinkedQueue[String]()
-    val count = new AtomicInteger()
-    def release(mat: Mat): Unit =
-      mats.add(mat)
-      threads.add(Thread.currentThread().getName)
-      count.incrementAndGet()
-      mat.release()
-    def allFreed: Boolean =
-      mats.asScala.forall(_.empty())
-    def allBlocking: Boolean =
-      threads.asScala.forall(_.contains("blocking"))
-    override def toString: String = s"Releases(threads=$threads)"
+  import ZioFixtures.CountingMatReleases
 
   // Real native decode buffer / clone path, deterministic source and injected decoder fault.
   private final class Capture(failAt: Option[Int]) extends VideoCapture:
@@ -52,7 +39,7 @@ object OwnershipSpec extends ZIOSpecDefault:
 
   override def spec: Spec[TestEnvironment & Scope, Any] = suite("zio native ownership")(
     test("useZIO waits through suspension and releases exactly once on the blocking executor") {
-      val releases = new Releases
+      val releases = new CountingMatReleases
       for
         _ <- loadNatives
         owner <- ZIO.attemptBlocking(Managed(Mat(8, 8, CvType.CV_8UC1))(using releases))
@@ -66,7 +53,7 @@ object OwnershipSpec extends ZIOSpecDefault:
       )
     },
     test("managedScoped preserves the original release strategy and effect lifetime") {
-      val releases = new Releases
+      val releases = new CountingMatReleases
       for
         _ <- loadNatives
         rows <- ZIO.scoped {
@@ -76,7 +63,7 @@ object OwnershipSpec extends ZIOSpecDefault:
       yield assertTrue(rows == 8, releases.count.get == 1, releases.allFreed, releases.allBlocking)
     },
     test("scopedZIO in an open scope lends the value and releases it once when the scope closes") {
-      val releases = new Releases
+      val releases = new CountingMatReleases
       for
         _ <- loadNatives
         rows <- ZIO.scoped(Managed(Mat(8, 8, CvType.CV_8UC1))(using releases).scopedZIO.map(_.rows()))
@@ -99,7 +86,7 @@ object OwnershipSpec extends ZIOSpecDefault:
       }
     },
     test("interruption during producer handoff cannot abandon an acquired clone") {
-      val releases = new Releases
+      val releases = new CountingMatReleases
       for
         _ <- loadNatives
         produced <- Promise.make[Nothing, Unit]
@@ -116,7 +103,7 @@ object OwnershipSpec extends ZIOSpecDefault:
       yield assertTrue(exit.isInterrupted, releases.count.get == 1, releases.allFreed, releases.allBlocking)
     },
     test("processFrames reduces live clones and releases before discarded or buffered results") {
-      val releases = new Releases
+      val releases = new CountingMatReleases
       ZIO.scoped {
         for
           _ <- loadNatives
@@ -146,7 +133,7 @@ object OwnershipSpec extends ZIOSpecDefault:
       }
     },
     test("processFrames releases on consumer failure and callback construction defect") {
-      val releases = new Releases
+      val releases = new CountingMatReleases
       ZIO.scoped {
         for
           _ <- loadNatives
@@ -168,7 +155,7 @@ object OwnershipSpec extends ZIOSpecDefault:
       }
     },
     test("decoder failure after a completed frame leaves no abandoned clone") {
-      val releases = new Releases
+      val releases = new CountingMatReleases
       ZIO.scoped {
         for
           _ <- loadNatives
@@ -187,7 +174,7 @@ object OwnershipSpec extends ZIOSpecDefault:
       }
     },
     test("callback cancellation and early take release the clone and restore the source") {
-      val releases = new Releases
+      val releases = new CountingMatReleases
       ZIO.scoped {
         for
           _ <- loadNatives
@@ -212,7 +199,7 @@ object OwnershipSpec extends ZIOSpecDefault:
       }
     },
     test("interruption after clone allocation but before callback adoption releases that clone") {
-      val releases = new Releases
+      val releases = new CountingMatReleases
       val allocated = new CountDownLatch(1)
       val deliver = new CountDownLatch(1)
       val entered = new AtomicInteger()
@@ -259,7 +246,7 @@ object OwnershipSpec extends ZIOSpecDefault:
         .provideLayer(Runtime.enableCurrentFiber)
     },
     test("buffer cancellation discards only reduced results, never allocated clones") {
-      val releases = new Releases
+      val releases = new CountingMatReleases
       val acquired = new ConcurrentLinkedQueue[Mat]()
       ZIO.scoped {
         for
@@ -311,7 +298,7 @@ object OwnershipSpec extends ZIOSpecDefault:
       )
     },
     test("generic acquisition and Mat adoption finalize on the blocking executor after yielding") {
-      val releases = new Releases
+      val releases = new CountingMatReleases
       for
         _ <- loadNatives
         _ <- ZIO.scoped(acquireRelease(Mat(8, 8, CvType.CV_8UC1))(using releases) *> ZIO.yieldNow)
