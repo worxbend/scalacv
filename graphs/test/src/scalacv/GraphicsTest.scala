@@ -1,8 +1,13 @@
 package scalacv
 
+import java.util.concurrent.atomic.{AtomicInteger, AtomicReference}
+
+import scala.collection.mutable.ArrayBuffer
+
 import org.opencv.core.{CvType, Mat}
 
 import scalacv.Pixels.px
+import scalacv.TestEither.orFail
 import scalacv.graphs.*
 
 /** The Picture graphics layer and Color, verified at the pixel level on rendered canvases. */
@@ -162,7 +167,7 @@ class GraphicsTest extends munit.FunSuite:
   test("Animation.foreach hands over one live canvas at a time and closes each one"):
     // The images are captured here only so the test can prove they were released afterwards. Letting
     // an Image escape the scope that owns it is exactly what this method exists to spare callers.
-    val handedOut = scala.collection.mutable.ArrayBuffer.empty[Image]
+    val handedOut = ArrayBuffer.empty[Image]
     Animation.foreach(4, 24, 24)(i => Picture.marker(Point(12, 12), Color.White, radius = 2 + i)) { img =>
       handedOut += img
       assertEquals(img.width, 24)
@@ -174,6 +179,24 @@ class GraphicsTest extends munit.FunSuite:
     }
     assertEquals(handedOut.size, 4)
     handedOut.foreach(img => intercept[IllegalStateException](img.width))
+
+  test("Animation.foreach stops at the first exception from f and still closes that canvas"):
+    val boom = RuntimeException("boom")
+    val rendered = AtomicInteger()
+    val captured = AtomicReference[Image]()
+    val thrown = intercept[RuntimeException] {
+      Animation.foreach(4, 8, 8) { _ =>
+        rendered.incrementAndGet(): Unit
+        Picture.empty
+      } { img =>
+        captured.set(img)
+        throw boom
+      }
+    }
+    assert(thrown eq boom, s"foreach must rethrow f's own exception, got $thrown")
+    assertEquals(rendered.get, 1, "no frame is rendered after f throws")
+    val image = Option(captured.get).orFail("the canvas handed to f")
+    intercept[IllegalStateException](image.width)
 
   test("Animation.foreach rejects a negative count and draws nothing for zero"):
     intercept[IllegalArgumentException](Animation.foreach(-1, 8, 8)(_ => Picture.empty)(_ => ()))

@@ -39,6 +39,15 @@ private[scalacv] object Preconditions:
     requireKernelRadius(op, radius, name)
     radius * 2 + 1
 
+  /** The square kernel [[Size]] whose side is [[kernelSide]] of `radius`, with the same check and message. */
+  def squareKernel(op: String, radius: Int, name: String = "radius"): Size =
+    val side = kernelSide(op, radius, name).toDouble
+    Size(side, side)
+
+  /** `op` needs a Sobel aperture OpenCV can build: at most [[MaxSobelKernel]]. */
+  def requireSobelAperture(op: String, kernelSize: Int): Unit =
+    require(kernelSize <= MaxSobelKernel, s"$op kernelSize must be at most $MaxSobelKernel, not $kernelSize")
+
   /** `adaptiveThreshold` needs an odd neighbourhood of at least 3 pixels. Shared so a pipeline that ends in
     * one (`forOcr`) can check it before it spends its input, with the identical message.
     */

@@ -27,6 +27,8 @@ object CannyEdges:
     *
     * @throws CvError
     *   if the pipeline fails.
+    * @throws java.io.IOException
+    *   if `out` cannot be written.
     */
   def writeTo(out: Path): Path =
     OpenCv.load()

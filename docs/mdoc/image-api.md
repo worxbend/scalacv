@@ -546,7 +546,7 @@ notebook (Almond renders a `BufferedImage` automatically). It borrows the image,
 `Image.fromBufferedImage` is the reverse, always producing a 3-channel BGR image.
 
 ```scala mdoc:silent
-val buffered = scene().toBufferedImage        // java.awt.image.BufferedImage, a copy of the pixels
+val buffered = scala.util.Using.resource(scene())(_.toBufferedImage) // a java.awt.image.BufferedImage copy
 val roundTrip = Image.fromBufferedImage(buffered)
 roundTrip.close()
 ```

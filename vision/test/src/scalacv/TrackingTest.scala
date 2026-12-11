@@ -35,10 +35,10 @@ class TrackingTest extends munit.ScalaCheckSuite:
   test("a Kalman filter learns velocity and extrapolates past the last measurement"):
     val k = Kalman.point(Point(0, 0))
     try
-      var last = Point(0, 0)
-      for i <- 1 to 6 do
+      val last = (1 to 6).map { i =>
         k.predict()
-        last = k.correct(Point(i * 10.0, 0))
+        k.correct(Point(i * 10.0, 0))
+      }.last
       val predicted = k.predict()
       assert(predicted.x > last.x, s"should extrapolate forward past ${last.x}, got ${predicted.x}")
       assert(predicted.x > 40, s"velocity should have built up, got ${predicted.x}")
@@ -310,7 +310,7 @@ class TrackingTest extends munit.ScalaCheckSuite:
       .Manager: use =>
         val fresh = use(Tracker.create(TrackerKind.Csrt).orFail)
         val f0 = use(frame(50))
-        intercept[IllegalArgumentException](fresh.update(f0)): Unit
+        rejects("call Tracker.init before update")(fresh.update(f0))
       .get
 
   test("Tracker.update after close is an IllegalStateException"):

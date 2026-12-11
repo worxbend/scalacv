@@ -193,6 +193,16 @@ class GraphicsPreconditionMessageTest extends munit.FunSuite:
     val chart = intercept[IllegalArgumentException](Chart.line(Seq(1.0, Double.NegativeInfinity), 10, 10))
     assert(chart.getMessage.contains("got -Infinity at index 1"), chart.getMessage)
 
+  test("histogram rejects a bin count outside 1..width and a non-finite datum, naming its index"):
+    Rejects.rejects("a histogram needs at least one bin, got 0")(Chart.histogram(Seq(1.0), 0, 10, 10))
+    Rejects.rejects("got 11 bins in width 10")(Chart.histogram(Seq(1.0), 11, 10, 10))
+    Rejects.rejects("histogram data must be finite, got NaN at index 1"):
+      Chart.histogram(Seq(1.0, Double.NaN), 2, 10, 10)
+
+  test("scatter rejects a non-finite point, naming its index"):
+    Rejects.rejects("scatter values must be finite, got (1.0,Infinity) at index 1"):
+      Chart.scatter(Seq((0.0, 0.0), (1.0, Double.PositiveInfinity)), 10, 10)
+
 class GraphicsRasterRangeTest extends munit.FunSuite:
   override def beforeAll(): Unit = OpenCv.load()
 
@@ -200,6 +210,10 @@ class GraphicsRasterRangeTest extends munit.FunSuite:
     val img = Picture.line(Point(5, 10), Point(3e9, 10)).strokeColor(Color.White).render(32, 20)
     try assert(img.mat.get(10, 20)(0) > 200, img.mat.get(10, 20).toList)
     finally img.close()
+
+  test("a text anchor beyond the raster range is rejected like a circle centre"):
+    Rejects.rejects("text anchor exceeds raster range"):
+      Picture.text("hello", Point(0, 20)).translate(3e9, 0).render(100, 100)
 
   test("a filled polygon vertex beyond the Int range is rejected"):
     val polygon = Picture.polygon(Seq(Point(0, 0), Point(4e9, 2e9), Point(0, 10))).fillColor(Color.Red)

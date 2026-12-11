@@ -44,7 +44,8 @@ Image.blank(64, 64, Scalar.Red).write("out.png")
 Convert to a `java.awt.image.BufferedImage` for Swing/`ImageIO`:
 
 ```scala mdoc:silent
-val awt: java.awt.image.BufferedImage = Image.blank(32, 32, Scalar.Green).toBufferedImage
+val awt: java.awt.image.BufferedImage =
+  scala.util.Using.resource(Image.blank(32, 32, Scalar.Green))(_.toBufferedImage)
 ```
 
 ```scala mdoc

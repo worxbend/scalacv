@@ -34,8 +34,8 @@ class CoreOwnershipRegressionTest extends munit.FunSuite:
             first = Some(frames.next())
             pixels = first.map(_.get)
             frames.next()
-        assertEquals(pixels.get.dataAddr(), 0L)
-        assert(first.get.isReleased)
+        assertEquals(pixels.orFail("the first frame's pixels").dataAddr(), 0L)
+        assert(first.orFail("the first copied frame").isReleased)
 
   private def camera(capture: VideoCapture): Camera =
     val handle = Managed(capture)
@@ -71,10 +71,7 @@ class CoreOwnershipRegressionTest extends munit.FunSuite:
           val source = Files.write(mirrorDir.resolve("mirror.bin"), Array[Byte](1, 2, 3))
           val spec = ModelSpec.unverified("model.bin", Seq("http://127.0.0.1:1/model", source.toUri.toString))
           Thread.currentThread().interrupt()
-          var interrupted = false
-          try Models.fetch(spec, dir)
-          catch case _: InterruptedException => interrupted = true
-          assert(interrupted, "cancellation must propagate instead of trying the file mirror")
+          interceptAny[InterruptedException](Models.fetch(spec, dir)): Unit
           assert(Thread.currentThread().isInterrupted)
           assert(!Files.exists(dir.resolve("model.bin")))
           Using.resource(Files.list(dir))(paths => assertEquals(paths.count(), 0L))
@@ -114,7 +111,7 @@ class CoreOwnershipRegressionTest extends munit.FunSuite:
       image.detach
     try
       assertEquals(escaped.width, 2)
-      assertEquals(branch.get.dataAddr(), 0L)
+      assertEquals(branch.orFail("the copy branch").dataAddr(), 0L)
     finally escaped.close()
 
   test("moves preserve a custom release strategy exactly once"):
@@ -156,7 +153,7 @@ class CoreOwnershipRegressionTest extends munit.FunSuite:
         output = Some(next.get)
         next
     assert(observed eq cleanup)
-    assertEquals(output.get.dataAddr(), 0L)
+    assertEquals(output.orFail("the pipe output").dataAddr(), 0L)
 
   test("scope cleanup attempts every owner and suppresses failures on the body"):
     val primary = IllegalArgumentException("body")
@@ -191,7 +188,7 @@ class CoreOwnershipRegressionTest extends munit.FunSuite:
       Cleanup.releasingAfter(pixels.foreach(_.release())):
         intercept[CvError.NativeCall]:
           source.foreach()(image => pixels = Some(image.gray.mat))
-        assertEquals(pixels.get.dataAddr(), 0L)
+        assertEquals(pixels.orFail("the transformed frame's pixels").dataAddr(), 0L)
 
   test("camera taking owns transformed descendants after its callback returns"):
     Using.resource(camera(new FailingBatchCapture)): source =>
@@ -202,7 +199,7 @@ class CoreOwnershipRegressionTest extends munit.FunSuite:
           pixels = Some(next.mat)
           next.width
         assertEquals(width, 8)
-        assertEquals(pixels.get.dataAddr(), 0L)
+        assertEquals(pixels.orFail("the transformed frame's pixels").dataAddr(), 0L)
 
   test("successful copied batches transfer their buffers to the caller"):
     val capture = new FailingBatchCapture
@@ -306,6 +303,6 @@ class CoreOwnershipRegressionTest extends munit.FunSuite:
           successor = Some(next)
           next.width
         assertEquals(result, Right(8))
-        val retained = successor.get
+        val retained = successor.orFail("the transformed successor")
         intercept[IllegalStateException](retained.width)
       finally successor.foreach(_.close())

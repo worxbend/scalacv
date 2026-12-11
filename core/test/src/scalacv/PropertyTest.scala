@@ -1,6 +1,6 @@
 package scalacv
 
-import scala.util.{Failure, Success, Try, Using}
+import scala.util.{Failure, Random, Success, Try, Using}
 
 import org.scalacheck.Gen
 import org.scalacheck.Prop.forAll
@@ -42,14 +42,12 @@ class PropertyTest extends munit.ScalaCheckSuite:
     * actually exercised (a flat fill round-trips trivially). Caller owns it.
     */
   private def build(w: Int, h: Int, channels: Int, seed: Int): Image =
-    val rnd = new scala.util.Random(seed)
-    var img = Image.blank(w, h, Scalar(20, 40, 60), channels)
-    for _ <- 0 until 4 do
+    val rnd = new Random(seed)
+    (0 until 4).foldLeft(Image.blank(w, h, Scalar(20, 40, 60), channels)): (img, _) =>
       val x = rnd.nextInt(w)
       val y = rnd.nextInt(h)
       val c = Scalar(rnd.nextInt(256).toDouble, rnd.nextInt(256).toDouble, rnd.nextInt(256).toDouble)
-      img = img.drawRect(Rect(x, y, 1 + rnd.nextInt(w - x), 1 + rnd.nextInt(h - y)), c, Thickness.Filled)
-    img
+      img.drawRect(Rect(x, y, 1 + rnd.nextInt(w - x), 1 + rnd.nextInt(h - y)), c, Thickness.Filled)
 
   /** dims/channels equal and pixels byte-identical. Consumes neither. */
   private def samePixels(a: Image, b: Image): Boolean =

@@ -76,6 +76,7 @@ private[graphs] object Graphics:
           if closed then style.fill.foreach(col => fillPoly(pts, col, style))
           style.strokeColor.foreach(col => strokePath(pts, closed, col, style))
         case Text(txt, p) =>
+          require(Preconditions.inRasterRange(p), s"text anchor exceeds raster range, got $p")
           style.strokeColor.foreach: col =>
             val scale = style.fontScale
             // Only a translucent colour needs the ROI, so an opaque label is never measured.

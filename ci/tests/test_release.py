@@ -2,7 +2,9 @@ from contextlib import ExitStack
 import json
 import os
 from pathlib import Path
+import subprocess
 import tempfile
+from types import SimpleNamespace
 import unittest
 from unittest.mock import patch
 
@@ -107,6 +109,17 @@ class ReleaseMainTest(unittest.TestCase):
             self.run_main(tagged_sha="b" * 40)
         self.mocks[2].assert_not_called()
 
+    def test_checkout_must_be_the_commit_the_release_event_fired_on(self):
+        with self.assertRaisesRegex(ValueError, "exact event tag commit"):
+            self.run_main(env={**self.ENV, "GITHUB_SHA": "c" * 40})
+        self.mocks[2].assert_not_called()
+
+    def test_a_missing_event_commit_is_rejected(self):
+        env = {key: value for key, value in self.ENV.items() if key != "GITHUB_SHA"}
+        with self.assertRaisesRegex(ValueError, "^GITHUB_SHA must be set"):
+            self.run_main(env=env)
+        self.mocks[2].assert_not_called()
+
     def test_an_extra_publishable_module_is_rejected(self):
         with self.assertRaisesRegex(ValueError, "unexpected publishable modules"):
             self.run_main(publishable=(*release.MODULES, "examples"))
@@ -143,6 +156,20 @@ class PublishedFilesTest(unittest.TestCase):
         with self.assertRaises(ValueError):
             published.artifact_files(data, "scalacv_3", "0.4.3")
 
+    def test_rejects_wrong_coordinates_and_a_renamed_payload_file(self):
+        def manifest():
+            return {"meta": {"group": "com.worxbend", "id": "scalacv_3", "version": "0.4.3"},
+                    "payload": [["ref:v0:hash:/tmp/out.jar", f"scalacv_3-0.4.3{suffix}"]
+                                for suffix in RELEASE_SUFFIXES]}
+        for field, wrong in (("group", "com.example"), ("id", "scalacv-zio_3")):
+            data = manifest()
+            data["meta"][field] = wrong
+            with self.subTest(field=field), self.assertRaisesRegex(ValueError, "wrong published coordinates"):
+                published.artifact_files(data, "scalacv_3", "0.4.3")
+        renamed = manifest()
+        renamed["payload"][-1][1] = "scalacv_3-0.4.3-extra.jar"
+        with self.assertRaisesRegex(ValueError, "expected POM, binary, source and javadoc jars"):
+            published.artifact_files(renamed, "scalacv_3", "0.4.3")
 
 
 class BinaryCompatibilityTest(unittest.TestCase):
@@ -173,6 +200,24 @@ class BinaryCompatibilityTest(unittest.TestCase):
                  for m in compatibility.MODULES},
                 compatibility.cached_outputs(checkout),
             )
+
+    def test_checkout_baseline_rejects_a_tag_that_moved_off_its_pinned_commit(self):
+        expected, actual = "a" * 40, "b" * 40
+        with tempfile.TemporaryDirectory() as tmp, patch.object(
+                compatibility, "run", return_value=SimpleNamespace(stdout=f"{actual}\n")) as run:
+            with self.assertRaisesRegex(RuntimeError, f"expected {expected}, got {actual}"):
+                compatibility.checkout_baseline("v0.4.0", expected, Path(tmp))
+        run.assert_called_once()
+
+    def test_compare_module_is_compatible_only_when_japicmp_exits_zero(self):
+        jars = {"core": ("/old/core.jar", "")}
+        for returncode, compatible in ((0, True), (1, False)):
+            with self.subTest(returncode=returncode), tempfile.TemporaryDirectory() as tmp, \
+                    patch.object(compatibility.subprocess, "run",
+                                 return_value=subprocess.CompletedProcess([], returncode)), \
+                    patch("builtins.print"):
+                self.assertIs(compatible, compatibility.compare_module(
+                    Path("japicmp.jar"), "v0.4.0", "core", jars, jars, Path(tmp)))
 
     def test_cached_outputs_fails_when_a_module_was_not_built(self):
         with tempfile.TemporaryDirectory() as tmp:

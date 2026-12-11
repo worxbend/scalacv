@@ -1,5 +1,7 @@
 package scalacv
 
+import scala.util.Random
+
 import scalacv.vision.{Navigator, Steering}
 
 /** Synthetic images shared by the vision tests, so the feature and navigation suites agree on one scene. */
@@ -43,7 +45,7 @@ object SyntheticScenes:
     * same seed renders the same scene (a revisit) and different seeds render different ones.
     */
   def place(seed: Int, blocks: Int): Image =
-    val rnd = new scala.util.Random(seed)
+    val rnd = new Random(seed)
     val layout = Seq.fill(blocks)(
       Rect(10 + rnd.nextInt(170), 10 + rnd.nextInt(130), 18 + rnd.nextInt(16), 18 + rnd.nextInt(16))
     )

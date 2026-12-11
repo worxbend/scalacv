@@ -153,8 +153,6 @@ private[scalacv] object Pnp:
     // accuracy must evaluate residuals under their own sensor/noise model.
     val span =
       math.hypot(pixels.map(_.x).max - pixels.map(_.x).min, pixels.map(_.y).max - pixels.map(_.y).min)
-    errors.forall(_.isFinite) && math
-      .sqrt(errors.map(e => e * e).sum / errors.size) <= math.max(
-      ReprojectionFloorPx,
-      span * ReprojectionSpanFraction
-    )
+    lazy val rmsError = math.sqrt(errors.map(e => e * e).sum / errors.size)
+    val gate = math.max(ReprojectionFloorPx, span * ReprojectionSpanFraction)
+    errors.forall(_.isFinite) && rmsError <= gate

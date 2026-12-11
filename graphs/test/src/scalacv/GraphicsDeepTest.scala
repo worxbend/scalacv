@@ -360,6 +360,18 @@ class GraphicsDeepTest extends munit.FunSuite:
     assertEquals(Chart.pie(Seq(0.0, 0.0), 80, 80).bounds, None)
     assertEquals(Chart.pie(Seq(1.0), 80, 80, palette = Seq.empty).bounds, None)
 
+  test("a zero-value pie slice paints no spoke"):
+    // Slice 0 sweeps the full turn from 12 o'clock; the zero slice after it would sit on that spoke. Red over
+    // white would pull blue and green down, so a spoke of pure white proves nothing of palette(1) was drawn.
+    val pie = Chart.pie(Seq(1.0, 0.0), 100, 100, palette = Seq(Color.White, Color.Red)).render(100, 100)
+    try
+      for y <- 10 to 40 do
+        assert(
+          px(pie, 50, y).forall(_ > 240),
+          s"the 12 o'clock spoke is slice 0's white at y=$y, got ${px(pie, 50, y).toList}"
+        )
+    finally pie.close()
+
   test("a histogram bins its maximum into the last bin and constant data into bin 0"):
     // Four bins over 1..4 with gap 1: barWidth = (100 - 5) / 4 = 23, so bin i spans x = 1 + 24i to 24 + 24i,
     // and the counts (1, 2, 3, 1) put the bar tops at y = 34, 18, 2 and 34. Color.Purple is BGR (200, 80, 150).
@@ -393,6 +405,31 @@ class GraphicsDeepTest extends munit.FunSuite:
       }
       assertEquals(thrown.getMessage, "boom")
       assert(!Files.exists(out), "two frames had been written, so the truncated file must be deleted")
+
+  test("record answers a frame's CvError as that same Left and deletes the partial file"):
+    TempDirs.withTempDirectory("scalacv-record-cverror"): dir =>
+      val out = Files.createFile(dir.resolve("partial.avi"))
+      val probe = CvError.NativeCall("probe", RuntimeException("x"))
+      val failure = Animation
+        .record(out.toString, frames = 5, width = 64, height = 48) { i =>
+          if i == 2 then throw probe
+          else Picture.circle(Point(32, 24), 5).fillColor(Color.White).noStroke
+        }
+        .leftOrFail
+      assert(failure eq probe, s"record must answer the frame's own CvError, got $failure")
+      assert(!Files.exists(out), "two frames had been written, so the truncated file must be deleted")
+
+  test("gif throws a render-time CvError unchanged and leaves no file behind"):
+    TempDirs.withTempDirectory("scalacv-gif-cverror"): dir =>
+      val out = dir.resolve("render.gif")
+      val probe = CvError.NativeCall("probe", RuntimeException("x"))
+      val thrown = intercept[CvError.NativeCall] {
+        Animation.gif(out.toString, 4, 20, 20)(i =>
+          if i == 2 then throw probe else Picture.dot(Point(10, 10))
+        )
+      }
+      assert(thrown eq probe, s"gif must rethrow the frame's own CvError, got $thrown")
+      assert(!Files.exists(out), "a failed render must not reach the encoder")
 
   test(
     "record answers Left for an unopenable target, Right(0) for zero frames, and rejects a negative count"

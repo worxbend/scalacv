@@ -247,7 +247,7 @@ class CameraTest extends SuiteTempDirectories:
           widened
     assert(e.getMessage.contains("8-bit"), e.getMessage)
     assert(processed.isDefined, "the transform must have run")
-    intercept[IllegalStateException](processed.get.width): Unit
+    intercept[IllegalStateException](processed.orFail("the transformed frame").width): Unit
 
   test("recordTo on an exhausted source writes nothing and creates no file"):
     val file = recordFixture()
@@ -296,7 +296,7 @@ class CameraTest extends SuiteTempDirectories:
           leaked = Some(img)
           throw RuntimeException("stop")
     assertEquals(stopped.getMessage, "stop")
-    intercept[IllegalStateException](leaked.get.width)
+    intercept[IllegalStateException](leaked.orFail("the frame handed to the throwing body").width)
 
   test("usingFile folds a CvError thrown by the body into a Left, and still closes the camera"):
     val file = recordFixture()
@@ -307,7 +307,7 @@ class CameraTest extends SuiteTempDirectories:
       throw thrown
     assert(result.isLeft, "a CvError from the body must come back as a Left, not escape the Either")
     assert(result.left.toOption.exists(_ eq thrown), s"expected the thrown error itself, got $result")
-    intercept[IllegalStateException](escaped.get.capture)
+    intercept[IllegalStateException](escaped.orFail("the camera handed to the body").capture)
 
   test("usingFile closes the camera on the way out of a failing body"):
     val file = recordFixture()
@@ -317,7 +317,7 @@ class CameraTest extends SuiteTempDirectories:
         escaped = Some(cam)
         throw RuntimeException("stop")
     assertEquals(stopped.getMessage, "stop")
-    intercept[IllegalStateException](escaped.get.capture)
+    intercept[IllegalStateException](escaped.orFail("the camera handed to the body").capture)
 
   test("usingFile never runs the body for a source that did not open"):
     var ran = false
@@ -446,6 +446,21 @@ class CameraTest extends SuiteTempDirectories:
       .usingFile(explicit.toString)(cam => assertEqualsDouble(cam.fps, 25.0, 0.5))
       .orFail
 
+  test("recordTo derives the rate from the source for a NaN or -Infinity fps"):
+    val file = recordFixture()
+    val dir = suiteTempDirectory("scalacv-camera-fps-unusable")
+    for (label, fps) <- Seq("nan" -> Double.NaN, "negInf" -> Double.NegativeInfinity) do
+      val out = dir.resolve(s"$label.avi")
+      val written = Camera
+        .usingFile(file.toString)(cam =>
+          cam.recordTo(out.toString, fps = fps, attemptsPerFrame = 1)(identity)
+        )
+        .flatMap(identity)
+      assertEquals(written, Right(FrameCount.toLong), s"fps = $fps must record every frame")
+      Camera
+        .usingFile(out.toString)(cam => assertEqualsDouble(cam.fps, 10.0, 0.5, s"fps = $fps"))
+        .orFail
+
   test("Video.frames hands the capture back with the exception mode it found, even when the block throws"):
     val file = recordFixture()
     Camera
@@ -468,7 +483,10 @@ class CameraTest extends SuiteTempDirectories:
             throw boom
         assert(thrown eq boom, s"frames must rethrow the block's own exception, got $thrown")
         assert(capture.getExceptionMode, "restored on the throw path too")
-        assert(!escaped.get.hasNext, "an iterator whose block threw must be retired")
+        assert(
+          !escaped.orFail("the frames iterator").hasNext,
+          "an iterator whose block threw must be retired"
+        )
 
         assertEquals(Video.frames(capture)(_.size), FrameCount - 2, "exactly one frame per block was pulled")
       .orFail

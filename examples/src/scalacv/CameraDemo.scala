@@ -21,7 +21,8 @@ import scala.util.Using
 
   Cleanup.releasingEachAfter(Seq(clipPath, edgesPath, dir))(Files.deleteIfExists(_): Unit):
     // 1. Record `frameCount` synthetic frames (a circle sweeping across the frame) with the built-in MJPG
-    //    codec. A failed write throws inside `Recorder.using`, which folds it into the `Left` that skips step 2.
+    //    codec. A failed write throws inside `Recorder.using`, which folds it into the `Left` that skips
+    //    step 2.
     val recorded =
       Recorder.using(clipPath, Size(width, height), fps = fps, codec = Codec.Mjpg, color = true): rec =>
         for i <- 0 until frameCount do

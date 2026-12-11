@@ -2,7 +2,11 @@ package scalacv
 
 import java.io.IOException
 
-/** The one rule for quoting a caught cause in an error detail. */
+import scalacv.Rejects.interceptAny
+
+/** The one rule for quoting a caught cause in an error detail, and [[Interrupts.rethrow]], which restores the
+  * interrupt flag before rethrowing the caught interruption.
+  */
 class CausesTest extends munit.FunSuite:
 
   test("a cause with a message is quoted by its message"):
@@ -16,10 +20,7 @@ class CausesTest extends munit.FunSuite:
 
   test("Interrupts.rethrow restores the interrupt flag and rethrows the same exception"):
     val interruption = InterruptedException("stop")
-    // A hand-written catch, not `intercept`: munit treats InterruptedException as fatal and lets it escape.
-    val thrown =
-      try Interrupts.rethrow(interruption)
-      catch case e: InterruptedException => e
+    val thrown = interceptAny[InterruptedException](Interrupts.rethrow(interruption))
     try
       assert(thrown eq interruption)
       assert(Thread.currentThread().isInterrupted)

@@ -210,6 +210,13 @@ class OpsTest extends munit.FunSuite:
         val lit = Core.countNonZero(binary.get)
         assert(lit > 5500 && lit < 7500, s"Otsu's split kept $lit px; the shapes are about 6450")
 
+  test("closing a Thresholded releases its image, and a second close is a no-op"):
+    withImages: (_, grey) =>
+      val thresholded = grey.threshold(128)
+      thresholded.close()
+      assert(thresholded.image.isReleased, "close must release the thresholded image")
+      thresholded.close()
+
   test("Triangle also computes a threshold"):
     withImages: (_, grey) =>
       val Thresholded(out, result) = grey.threshold(0, kind = Threshold.triangle())

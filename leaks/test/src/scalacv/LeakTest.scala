@@ -29,7 +29,7 @@ class LeakTest extends SuiteTempDirectories:
   private def runZio[E, A](effect: ZIO[Any, E, A]): A =
     Unsafe.unsafe(implicit unsafe => Runtime.default.unsafe.run(effect).getOrThrowFiberFailure())
 
-  private val frameCount = 30
+  private val FrameCount = 30
 
   // The two fixture sizes: the recorded clip's frames and every full-size image or canvas a workload builds.
   private val ClipWidth = 320
@@ -37,13 +37,14 @@ class LeakTest extends SuiteTempDirectories:
   private val FullWidth = 640
   private val FullHeight = 480
 
-  /** Bytes in one 8-bit three-channel (BGR) Mat of `width` x `height`. */
-  private def bgrBytes(width: Int, height: Int): Long = width.toLong * height * 3
+  /** Bytes in one Mat of `width` x `height` with `bytesPerPixel` bytes per pixel. */
+  private def matBytes(width: Int, height: Int, bytesPerPixel: Int): Long =
+    width.toLong * height * bytesPerPixel
 
-  private val ClipFrameBytes = bgrBytes(ClipWidth, ClipHeight)
-  private val FullFrameBytes = bgrBytes(FullWidth, FullHeight)
-  private val FullGrayBytes = FullWidth.toLong * FullHeight
-  private val FullShortMapBytes = FullWidth.toLong * FullHeight * 2
+  private val ClipFrameBytes = matBytes(ClipWidth, ClipHeight, bytesPerPixel = 3)
+  private val FullFrameBytes = matBytes(FullWidth, FullHeight, bytesPerPixel = 3)
+  private val FullGrayBytes = matBytes(FullWidth, FullHeight, bytesPerPixel = 1)
+  private val FullShortMapBytes = matBytes(FullWidth, FullHeight, bytesPerPixel = 2)
   // Under the suite root, so SuiteTempDirectories.afterAll deletes it even when beforeAll failed part way.
   private lazy val fixtures: Path = suiteTempDirectory("scalacv-leaks-")
   private def avi: String = fixtures.resolve("frames.avi").toString
@@ -61,7 +62,7 @@ class LeakTest extends SuiteTempDirectories:
     Recorder
       .using(avi, Size(ClipWidth, ClipHeight)): recorder =>
         // Varying colours so the MJPEG frames are real encodes, not thirty copies of one macroblock.
-        for i <- 0 until frameCount do
+        for i <- 0 until FrameCount do
           Using.resource(Image.blank(ClipWidth, ClipHeight, Scalar(i * 8, 255 - i * 8, 128))): frame =>
             recorder.write(frame).orFail
       .orFail
@@ -131,14 +132,14 @@ class LeakTest extends SuiteTempDirectories:
     LeakAssertions.assertBounded(
       "Video.frames",
       n = 100,
-      leakBytesPerIteration = frameCount * ClipFrameBytes
+      leakBytesPerIteration = FrameCount * ClipFrameBytes
     ): () =>
       Video
         .open(avi)
         .orFail
         .use: capture =>
           val decoded = Video.frames(capture)(_.count(frame => frame.rows == ClipHeight))
-          assertEquals(decoded, frameCount)
+          assertEquals(decoded, FrameCount)
 
   test("Image.reading with sequential copies and transforms releases through the scope registry"):
     // Every `copy` registers a 640×480×3 clone (921,600 B) with the reading scope's registry and `gray`
@@ -159,12 +160,12 @@ class LeakTest extends SuiteTempDirectories:
     LeakAssertions.assertBounded(
       "Camera.recordTo",
       n = 100,
-      leakBytesPerIteration = frameCount * ClipFrameBytes
+      leakBytesPerIteration = FrameCount * ClipFrameBytes
     ): () =>
       val camera = Camera.openFile(avi).orFail
       try
         val written = camera.recordTo(reEncoded, attemptsPerFrame = 1)(identity).orFail
-        assertEquals(written, frameCount.toLong)
+        assertEquals(written, FrameCount.toLong)
       finally camera.close()
 
   test("zio processFrames releases every clone"):
@@ -175,7 +176,7 @@ class LeakTest extends SuiteTempDirectories:
     LeakAssertions.assertBounded(
       "zio processFrames",
       n = 100,
-      leakBytesPerIteration = frameCount * ClipFrameBytes
+      leakBytesPerIteration = FrameCount * ClipFrameBytes
     ): () =>
       Video
         .open(avi)
@@ -183,7 +184,7 @@ class LeakTest extends SuiteTempDirectories:
         .use: capture =>
           val processed =
             runZio(processFrames(capture, attemptsPerFrame = 1)(frame => ZIO.succeed(frame.rows)).runCount)
-          assertEquals(processed, frameCount.toLong)
+          assertEquals(processed, FrameCount.toLong)
 
   test("Animation.frames closes the canvases it already rendered when a later frame throws"):
     // Frames 0-2 are rendered before frame 3 throws. A regression that dropped them would leak at least one

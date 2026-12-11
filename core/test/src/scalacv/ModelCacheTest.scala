@@ -255,7 +255,7 @@ class ModelCacheTest extends munit.FunSuite:
       val root = dir.resolve("cache")
       for i <- 0 until 96 do
         val original = source(dir, s"revision-$i")
-        val spec = ModelSpec(".lock", original.urls, original.sha256.get)
+        val spec = ModelSpec(".lock", original.urls, original.sha256.orFail("a pinned sha256"))
         Models.fetchCached(spec, root).orFail
       assert(lockFileCount(root) <= ModelCache.StripeCount.toLong)
 
@@ -289,7 +289,7 @@ class ModelCacheTest extends munit.FunSuite:
 
   /** Where the cache publishes `spec` under `root`. */
   private def entryPath(root: Path, spec: ModelSpec): Path =
-    root.resolve("sha256").resolve(spec.sha256.get).resolve(spec.fileName)
+    root.resolve("sha256").resolve(spec.sha256.orFail("a pinned sha256")).resolve(spec.fileName)
 
   /** The persistent lock files the cache has created under `root`. */
   private def lockFileCount(root: Path): Long = Using.resource(Files.list(root.resolve(".locks")))(_.count())
@@ -367,7 +367,7 @@ class ModelCacheTest extends munit.FunSuite:
       val spec = source(dir, "file-lock cancellation")
       val root = dir.resolve("cache")
       val locks = Files.createDirectories(root.resolve(".locks"))
-      val lock = locks.resolve(ModelCache.lockFileName(spec.sha256.get))
+      val lock = locks.resolve(ModelCache.lockFileName(spec.sha256.orFail("a pinned sha256")))
       val ready = dir.resolve("ready")
       val process = child(dir, "lock", lock.toString, ready.toString)
       var worker: Option[Thread] = None
@@ -512,10 +512,16 @@ class ModelCacheTest extends munit.FunSuite:
     withDirectory: dir =>
       val good = source(dir, "bytes")
       val invalid = Seq(ModelSpec.unverified("model.bin", good.urls)) ++
-        Seq("../escape", " " + good.sha256.get, good.sha256.get + "\n", "g" * 64, "0" * 63)
+        Seq(
+          "../escape",
+          " " + good.sha256.orFail("a pinned sha256"),
+          good.sha256.orFail("a pinned sha256") + "\n",
+          "g" * 64,
+          "0" * 63
+        )
           .map(pin => ModelSpec(good.fileName, good.urls, pin)) ++
         Seq("../escape", "nested/model.bin", "/absolute", "..", ".", "x\\y", "C:escape", "x\u0000y")
-          .map(name => ModelSpec(name, good.urls, good.sha256.get))
+          .map(name => ModelSpec(name, good.urls, good.sha256.orFail("a pinned sha256")))
       invalid.zipWithIndex.foreach: (spec, i) =>
         val root = dir.resolve(s"invalid-$i")
         Models.fetchCached(spec, root).leftOrFail match
@@ -525,7 +531,7 @@ class ModelCacheTest extends munit.FunSuite:
       val lower = Models.fetchCached(good, dir.resolve("valid"))
       assertEquals(
         Models.fetchCached(
-          ModelSpec(good.fileName, good.urls, good.sha256.get.toUpperCase(Locale.ROOT)),
+          ModelSpec(good.fileName, good.urls, good.sha256.orFail("a pinned sha256").toUpperCase(Locale.ROOT)),
           dir.resolve("valid")
         ),
         lower

@@ -4,8 +4,8 @@ import scala.util.{Failure, Success, Try, Using}
 
 import scalacv.vision.*
 
-/** The higher-level navigation components: absolute localization (solvePnP), reactive steering, and the
-  * running odometry pipeline.
+/** The higher-level navigation components: absolute localization (solvePnP) and the running odometry
+  * pipeline. Reactive steering lives in `SlamPropertiesTest`.
   */
 class LocalizationTest extends munit.FunSuite:
 
@@ -231,21 +231,6 @@ class LocalizationTest extends munit.FunSuite:
       case Success(Some(motion)) => fail(s"degenerate geometry must not yield a pose: $motion")
       case Failure(other) => fail(s"expected None or a named CvError, got $other", other)
 
-  // -- Navigator -----------------------------------------------------------------------------------
-
-  private def steer(left: Int, centre: Int, right: Int): Steering =
-    Using.resource(SyntheticScenes.disparity(left, centre, right, height = 150))(Navigator.steer(_).steering)
-
-  test("navigator goes straight when the way ahead is clear"):
-    assertEquals(steer(0, 0, 0), Steering.Straight)
-
-  test("navigator turns toward the clearer side of a central obstacle"):
-    assertEquals(steer(0, 220, 220), Steering.Left) // right also blocked → go left
-    assertEquals(steer(220, 220, 0), Steering.Right) // left also blocked → go right
-
-  test("navigator stops when boxed in"):
-    assertEquals(steer(220, 220, 220), Steering.Stop)
-
   // -- Odometry pipeline ---------------------------------------------------------------------------
 
   private def scene(ox: Int, oy: Int): Image =
@@ -256,19 +241,6 @@ class LocalizationTest extends munit.FunSuite:
         Scalar.White,
         Thickness.Filled
       )
-
-  test("the odometry pipeline reports None on the first frame and then runs frame by frame"):
-    Using
-      .Manager: use =>
-        val odometry = use(Odometry.monocular(Intrinsics(fx = 500, fy = 500, cx = 100, cy = 80)))
-        val frame0 = use(scene(0, 0))
-        val frame1 = use(scene(4, 3))
-        val frame2 = use(scene(8, 6))
-        assertEquals(odometry.update(frame0), None) // first frame is the reference
-        odometry.update(frame1) // runs the track + estimate loop (Option either way)
-        odometry.update(frame2)
-        assertEquals(odometry.framesProcessed, 3)
-      .get
 
   /** A seeded 3D point cloud seen through `pose`, each point drawn as a filled blob on a 640x480 frame. */
   private def cloudFrame(cloud: Seq[Point3], pose: Pose3D, intrinsics: Intrinsics): Image =

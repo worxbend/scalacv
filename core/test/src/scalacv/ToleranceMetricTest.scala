@@ -1,6 +1,6 @@
 package scalacv
 
-import scala.util.Using
+import scala.util.{Random, Using}
 
 import org.opencv.core.Core
 
@@ -26,13 +26,10 @@ class ToleranceMetricTest extends munit.FunSuite:
 
   /** A deterministic, detailed BGR scene — gradients and shapes, so a lossy codec has something to lose. */
   private def scene(): Image =
-    var img = Image.blank(160, 120, Scalar(20, 40, 60))
-    val rnd = new scala.util.Random(11)
-    for _ <- 0 until 12 do
+    val rnd = new Random(11)
+    (0 until 12).foldLeft(Image.blank(160, 120, Scalar(20, 40, 60))): (img, _) =>
       val c = Scalar(rnd.nextInt(256).toDouble, rnd.nextInt(256).toDouble, rnd.nextInt(256).toDouble)
-      img =
-        img.drawCircle(Point(rnd.nextInt(160), rnd.nextInt(120)), 4 + rnd.nextInt(20), c, Thickness.Filled)
-    img
+      img.drawCircle(Point(rnd.nextInt(160), rnd.nextInt(120)), 4 + rnd.nextInt(20), c, Thickness.Filled)
 
   test("identical images: PSNR is very high and max-abs-diff is zero"):
     Using.Manager { use =>

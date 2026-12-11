@@ -7,6 +7,7 @@ import org.opencv.core as cv
 import org.opencv.core.{Core, CvType, Mat}
 import org.opencv.imgproc.Imgproc
 
+import scalacv.Rejects.rejects
 import scalacv.TestEither.{leftOrFail, orFail}
 import scalacv.vision.*
 
@@ -245,6 +246,6 @@ class CalibrationTest extends munit.FunSuite:
     finally out.close()
 
   test("ChessboardPattern rejects a degenerate grid or non-positive square"):
-    intercept[IllegalArgumentException](ChessboardPattern(1, 6))
-    intercept[IllegalArgumentException](ChessboardPattern(9, 6, squareSize = 0))
+    rejects("at least a 2×2 inner grid, got 1×6")(ChessboardPattern(1, 6))
+    rejects("squareSize must be finite and positive, got 0.0")(ChessboardPattern(9, 6, squareSize = 0))
     assertEquals(ChessboardPattern(9, 6).corners, 54)

@@ -2,6 +2,7 @@ package scalacv
 
 import java.nio.file.{Files, Path}
 
+import scala.collection.mutable
 import scala.concurrent.duration.DurationInt
 
 import org.opencv.core.{CvType, Mat, Scalar as CvScalar, Size as CvSize}
@@ -106,7 +107,7 @@ class VideoTest extends SuiteTempDirectories:
     val file = writeFixtureVideo()
     val (distinctBuffers, backgrounds) = withFixtureCapture(file): capture =>
       Video.frames(capture): frames =>
-        val buffers = scala.collection.mutable.Set.empty[Long]
+        val buffers = mutable.Set.empty[Long]
         val values = Vector.newBuilder[Double]
         while frames.hasNext do
           val frame = frames.next()

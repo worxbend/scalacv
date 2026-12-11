@@ -269,7 +269,10 @@ final case class ThresholdResult(value: Double)
   * `pipe` extension on `Managed[Mat]` and left every call site spelling `._1`. A named pair destructures the
   * same (`val Thresholded(out, result) = ...`) but reads as `.image` / `.computed` everywhere else.
   */
-final case class Thresholded(image: Managed[Mat], computed: ThresholdResult)
+final case class Thresholded(image: Managed[Mat], computed: ThresholdResult) extends AutoCloseable:
+
+  /** Releases `image`. Idempotent, like [[Managed.release]]. */
+  def close(): Unit = image.release()
 
 /** How `imread`/`imdecode` should decode a pixel's colour. */
 enum ImreadColor:

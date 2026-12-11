@@ -116,7 +116,7 @@ class VisionContractsTest extends munit.ScalaCheckSuite:
   test("project of an empty point list needs no natives and never reads the intrinsics"):
     val coefficients = ExplodingDistortion(index => IllegalStateException(s"distortion($index) was read"))
     val intr = Intrinsics(100, 200, 50, 60).copy(distortion = coefficients)
-    coefficients.armed = true
+    coefficients.arm()
     assertEquals(Ar.project(Seq.empty, Pose3D(Seq(0, 0, 0), Seq(0, 0, 2)), intr), Seq.empty)
 
   test("Pose3D and MarkerPose are 3-vectors with a Euclidean distance, and markerLength must be positive"):

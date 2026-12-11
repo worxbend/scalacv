@@ -1,6 +1,6 @@
 package scalacv
 
-import scala.util.Using
+import scala.util.{Random, Using}
 
 import org.opencv.core.{Core, CvType, Mat, Scalar as CvScalar}
 
@@ -85,7 +85,7 @@ class VisionNumericalRegressionTest extends munit.FunSuite:
         assertEquals(Screen.findAll(image, image, minScore = -1, maxMatches = 3).size, 1)
 
   private val scene: Seq[Point3] =
-    val random = new scala.util.Random(174)
+    val random = new Random(174)
     Vector.fill(60)(
       Point3(random.nextDouble() * 4 - 2, random.nextDouble() * 3 - 1.5, random.nextDouble() * 5 + 4)
     )
@@ -179,7 +179,7 @@ class VisionNumericalRegressionTest extends munit.FunSuite:
         assertEquals(Navigator.steerMeasured(d, 8, 20.1).steering, Steering.Stop)
 
   test("stereo measurement owns buffers independently and closes idempotently"):
-    val random = new scala.util.Random(123)
+    val random = new Random(123)
     Using
       .Manager: use =>
         val image = use(Image.wrap(Managed(Mat(48, 160, CvType.CV_8UC1))))

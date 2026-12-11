@@ -1,6 +1,7 @@
 package scalacv
 
-import java.io.File
+import java.io.{File, IOException, InterruptedIOException}
+import java.nio.channels.ClosedByInterruptException
 import java.nio.file.{Files, Path}
 
 import scalacv.Rejects.interceptAny
@@ -176,32 +177,32 @@ class OpenCvLoaderTest extends munit.FunSuite:
     assert(OpenCv.withinRoot(null, new File("/anything")), "no root means no containment claim")
 
   test("withinRoot drops a path whose canonicalization fails for a non-interrupt reason"):
-    val denied = new java.io.IOException("denied")
+    val denied = new IOException("denied")
     assert(!Thread.currentThread().isInterrupted)
     assert(!OpenCv.withinRoot(new File("scalacv-root"), new CanonicalFailure("libopencv_core.so", denied)))
     assert(!Thread.currentThread().isInterrupted)
 
   test("withinRoot rethrows an interrupt from canonicalization and restores the flag"):
-    val closed = new java.nio.channels.ClosedByInterruptException
-    val blocked = new java.io.InterruptedIOException("blocked")
+    val closed = new ClosedByInterruptException
+    val blocked = new InterruptedIOException("blocked")
     try
-      val closedObserved = intercept[java.nio.channels.ClosedByInterruptException]:
+      val closedObserved = intercept[ClosedByInterruptException]:
         OpenCv.withinRoot(new File("scalacv-root"), new CanonicalFailure("libopencv_core.so", closed))
       assert(closedObserved eq closed)
       assert(Thread.currentThread().isInterrupted)
       Thread.interrupted(): Unit
-      val blockedObserved = intercept[java.io.InterruptedIOException]:
+      val blockedObserved = intercept[InterruptedIOException]:
         OpenCv.withinRoot(new File("scalacv-root"), new CanonicalFailure("libopencv_core.so", blocked))
       assert(blockedObserved eq blocked)
       assert(Thread.currentThread().isInterrupted)
     finally Thread.interrupted(): Unit
 
   test("collectLibs propagates an interrupt instead of dropping the library"):
-    val closed = new java.nio.channels.ClosedByInterruptException
+    val closed = new ClosedByInterruptException
     val root = new File("scalacv-extraction-root")
     val lib = new CanonicalFailure(new File(root, "libopencv_core.so").getPath, closed)
     try
-      val observed = intercept[java.nio.channels.ClosedByInterruptException](OpenCv.collectLibs(root, lib))
+      val observed = intercept[ClosedByInterruptException](OpenCv.collectLibs(root, lib))
       assert(observed eq closed)
       assert(Thread.currentThread().isInterrupted)
     finally Thread.interrupted(): Unit
@@ -221,5 +222,5 @@ class OpenCvLoaderTest extends munit.FunSuite:
         List(real.toFile.getName)
       )
 
-  private final class CanonicalFailure(path: String, failure: java.io.IOException) extends File(path):
+  private final class CanonicalFailure(path: String, failure: IOException) extends File(path):
     override def getCanonicalPath: String = throw failure

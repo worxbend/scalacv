@@ -7,6 +7,7 @@ import scala.util.Using
 import org.opencv.core.{CvType, Mat, Point as CvPoint, Scalar as CvScalar, Size as CvSize}
 import org.opencv.imgproc.Imgproc
 
+import scalacv.Rejects.rejects
 import scalacv.TestEither.{leftOrFail, orFail}
 import scalacv.TestPlatform.cascadesShipped
 import scalacv.vision.*
@@ -93,8 +94,8 @@ class CascadesTest extends munit.FunSuite:
     val m = Cascades.load(CascadeName.FrontalFaceAlt).orFail
     m.use: c =>
       Managed.use(blank(64, 64)): img =>
-        intercept[IllegalArgumentException](img.detect(c, scaleFactor = 1.0))
-        intercept[IllegalArgumentException](img.detect(c, minNeighbors = -1))
+        rejects("scaleFactor must be greater than 1, was 1.0")(img.detect(c, scaleFactor = 1.0))
+        rejects("minNeighbors cannot be negative, was -1")(img.detect(c, minNeighbors = -1))
 
   test("detect on an empty Mat returns no rectangles rather than throwing"):
     assume(cascadesShipped, "this platform ships no Haar cascades")

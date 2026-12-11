@@ -2,6 +2,7 @@ package scalacv
 
 import scala.util.Using
 
+import scalacv.Rejects.rejects
 import scalacv.vision.*
 
 /** Unit tests for [[Features]] — ORB detection and cross-image matching. The existing coverage in
@@ -14,7 +15,7 @@ class FeaturesTest extends munit.FunSuite:
 
   test("detect rejects a non-positive maxFeatures"):
     Using.resource(SyntheticScenes.fourBlocks(0, 0)): img =>
-      intercept[IllegalArgumentException](Features.detect(img, 0))
+      rejects("maxFeatures must be positive, got 0")(Features.detect(img, 0))
 
   test("detect finds ORB features in a textured scene"):
     Using.Manager { use =>

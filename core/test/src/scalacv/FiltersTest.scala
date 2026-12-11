@@ -109,9 +109,7 @@ class FiltersTest extends munit.FunSuite:
   test("pencilSketchBoth returns both the colour and the grey sketch, each with its channel count"):
     Using.Manager { use =>
       val img = use(sample())
-      val pair = img.mat.pencilSketchBoth() // borrows img's Mat; img stays alive
-      use(pair.colour)
-      use(pair.grey)
+      val pair = use(img.mat.pencilSketchBoth()) // borrows img's Mat; img stays alive
       assertEquals(pair.colour.get.`type`(), CvType.CV_8UC3, "the colour sketch keeps 3 channels")
       assertEquals(pair.grey.get.`type`(), CvType.CV_8UC1, "the grey sketch is single-channel")
       assertEquals(pair.colour.get.size(), img.mat.size())
@@ -119,6 +117,14 @@ class FiltersTest extends munit.FunSuite:
       assertNotEquals(pair.colour.get.dataAddr(), pair.grey.get.dataAddr(), "two independent outputs")
       assert(pair.color eq pair.colour, "`color` is the preferred spelling of the same handle, not a copy")
     }.get
+
+  test("closing a PencilSketchPair releases both plates, and a second close is a no-op"):
+    Using.resource(sample()): img =>
+      val pair = img.mat.pencilSketchBoth()
+      pair.close()
+      assert(pair.colour.isReleased, "close must release the colour plate")
+      assert(pair.grey.isReleased, "close must release the grey plate")
+      pair.close()
 
   test("the photo-module effects reject a grey image as a named precondition, not a native failure"):
     val effects: Seq[(String, Image => Image)] = Seq(

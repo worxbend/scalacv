@@ -1,7 +1,6 @@
 package scalacv
 
-import java.io.{IOException, InterruptedIOException}
-import java.nio.channels.ClosedByInterruptException
+import java.io.IOException
 import java.nio.file.{AccessDeniedException, Files, InvalidPathException, NoSuchFileException, Path}
 
 import org.opencv.core.{Mat, MatOfByte}
@@ -274,7 +273,7 @@ object Images:
   private def io[A](step: => A): Either[String, A] =
     try Right(step)
     catch
-      case interrupted: (InterruptedIOException | ClosedByInterruptException) =>
+      case interrupted: Interrupts.InterruptedIo =>
         Interrupts.rethrow(interrupted)
       case e: IOException => Left(Causes.describe(e))
 
@@ -287,6 +286,6 @@ object Images:
       // Both of these extend IOException, so they have to be matched ahead of it.
       case _: NoSuchFileException => Left("the parent directory does not exist")
       case _: AccessDeniedException => Left("the destination is not writable")
-      case interrupted: (InterruptedIOException | ClosedByInterruptException) =>
+      case interrupted: Interrupts.InterruptedIo =>
         Interrupts.rethrow(interrupted)
       case e: IOException => Left(Causes.describe(e))

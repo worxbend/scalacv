@@ -58,8 +58,8 @@ class DepthTest extends munit.FunSuite:
   test("fromDisparity validates its ranges"):
     val disparity = Image.wrap(Managed(canvas(1)))
     try
-      intercept[IllegalArgumentException](Obstacles.fromDisparity(disparity, minNearness = 1.5))
-      intercept[IllegalArgumentException](Obstacles.fromDisparity(disparity, minArea = -1))
+      rejects("minNearness must be in [0, 1], got 1.5")(Obstacles.fromDisparity(disparity, minNearness = 1.5))
+      rejects("minArea cannot be negative, got -1")(Obstacles.fromDisparity(disparity, minArea = -1))
     finally disparity.close()
 
   test("a thin diagonal obstacle reads its own nearness, not that of its mostly empty bounding box"):
@@ -95,7 +95,9 @@ class DepthTest extends munit.FunSuite:
       val l = use(Image.wrap(Managed(canvas(3))))
       val r = use(Image.wrap(Managed(canvas(3))))
       val wide = use(Image.wrap(Managed(Mat.zeros(rows, cols + 40, CvType.CV_8UC3))))
-      intercept[IllegalArgumentException](StereoDepth.disparity(l, r, numDisparities = 63))
-      intercept[IllegalArgumentException](StereoDepth.disparity(l, r, blockSize = 4))
-      intercept[IllegalArgumentException](StereoDepth.disparity(l, wide))
+      rejects("numDisparities must be a positive multiple of 16, got 63")(
+        StereoDepth.disparity(l, r, numDisparities = 63)
+      )
+      rejects("blockSize must be odd and ≥ 3, got 4")(StereoDepth.disparity(l, r, blockSize = 4))
+      rejects("the stereo pair must match in size")(StereoDepth.disparity(l, wide))
     }.get

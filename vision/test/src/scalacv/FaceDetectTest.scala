@@ -7,6 +7,7 @@ import org.opencv.core.{Core, CvType, Mat, Point as CvPoint, Scalar as CvScalar,
 import org.opencv.imgproc.Imgproc
 import org.opencv.objdetect.FaceDetectorYN
 
+import scalacv.Rejects.rejects
 import scalacv.TestEither.orFail
 import scalacv.vision.*
 
@@ -138,9 +139,13 @@ class FaceDetectTest extends munit.FunSuite:
 
   test("create from a Path applies the same preconditions as the String form"):
     val ignored = Path.of("ignored.onnx")
-    intercept[IllegalArgumentException](FaceDetect.create(ignored, Size(0, 320)))
-    intercept[IllegalArgumentException](FaceDetect.create(ignored, Size(320, 320), 1.5f, 0.3f))
-    intercept[IllegalArgumentException](FaceDetect.create(ignored, Size(320, 320), 0.9f, -0.1f))
+    rejects("got 0x320 after truncation")(FaceDetect.create(ignored, Size(0, 320)))
+    rejects("scoreThreshold is a confidence in [0, 1], was 1.5")(
+      FaceDetect.create(ignored, Size(320, 320), 1.5f, 0.3f)
+    )
+    rejects("nmsThreshold is an IoU in [0, 1], was -0.1")(
+      FaceDetect.create(ignored, Size(320, 320), 0.9f, -0.1f)
+    )
 
   test("create from a Path builds a working detector from the downloaded model"):
     FaceDetect.create(Path.of(modelPath), Size(320, 320)).orFail.use(detector => assert(detector != null))
@@ -155,11 +160,11 @@ class FaceDetectTest extends munit.FunSuite:
           fail("create accepted a file that is not a network")
 
   test("create rejects a degenerate input size and out-of-range thresholds"):
-    intercept[IllegalArgumentException](FaceDetect.create("ignored.onnx", Size(0, 320)))
-    intercept[IllegalArgumentException](
+    rejects("got 0x320 after truncation")(FaceDetect.create("ignored.onnx", Size(0, 320)))
+    rejects("scoreThreshold is a confidence in [0, 1], was 1.5")(
       FaceDetect.create("ignored.onnx", Size(320, 320), scoreThreshold = 1.5f)
     )
-    intercept[IllegalArgumentException](
+    rejects("nmsThreshold is an IoU in [0, 1], was -0.1")(
       FaceDetect.create("ignored.onnx", Size(320, 320), nmsThreshold = -0.1f)
     )
 
@@ -250,15 +255,15 @@ class FaceDetectTest extends munit.FunSuite:
   test("detect rejects inputs YuNet cannot take, before they reach the DNN module"):
     withDetector() { det =>
       Managed.use(Mat()): empty =>
-        intercept[IllegalArgumentException](FaceDetect.detect(det, empty))
+        rejects("FaceDetect.detect needs a non-empty image")(FaceDetect.detect(det, empty))
       Managed.use(Mat(320, 320, CvType.CV_8UC1, CvScalar(0))): gray =>
-        intercept[IllegalArgumentException](FaceDetect.detect(det, gray))
+        rejects("needs an 8-bit 3-channel BGR image, got CV_8UC1")(FaceDetect.detect(det, gray))
       Managed.use(Mat(320, 320, CvType.CV_32FC3, CvScalar(0, 0, 0))): float =>
-        intercept[IllegalArgumentException](FaceDetect.detect(det, float))
+        rejects("needs an 8-bit 3-channel BGR image, got CV_32FC3")(FaceDetect.detect(det, float))
     }
 
   test("a Face always carries exactly five landmarks, in a fixed order"):
-    intercept[IllegalArgumentException](Face(Rect(0, 0, 10, 10), Seq(Point(1, 1)), 0.9f))
+    rejects("a YuNet face has exactly 5 landmarks, got 1")(Face(Rect(0, 0, 10, 10), Seq(Point(1, 1)), 0.9f))
     val ok = Face(Rect(0, 0, 10, 10), (1 to 5).map(i => Point(i.toDouble, i.toDouble)), 0.9f)
     assertEquals(ok.landmarks.size, FaceDetect.LandmarkCount)
     assertEquals(ok.rightEye, Point(1, 1))

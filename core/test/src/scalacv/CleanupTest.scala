@@ -2,7 +2,7 @@ package scalacv
 
 import java.util.concurrent.atomic.AtomicBoolean
 
-import scala.collection.mutable.ArrayBuffer
+import scala.collection.mutable.{ArrayBuffer, ListBuffer}
 import scala.util.control.ControlThrowable
 
 import scalacv.Rejects.interceptAny
@@ -15,34 +15,35 @@ import scalacv.Rejects.interceptAny
   */
 class CleanupTest extends munit.FunSuite:
 
-  private final class Probe:
-    var releases = 0
+  private final class Probe
 
   private def wrapKept(keep: Probe => Probe, probe: Probe): Either[String, Probe] = Right(keep(probe))
 
   test("producing returns the body's wrapped result without releasing the kept value"):
     val probe = Probe()
-    val result = Cleanup.producing[Probe, Either[String, Probe]](_.releases += 1)(wrapKept(_, probe))
+    val releases = CountingRelease[Probe]()
+    val result = Cleanup.producing[Probe, Either[String, Probe]](releases.release)(wrapKept(_, probe))
     assertEquals(result, Right(probe))
-    assertEquals(probe.releases, 0)
+    assertEquals(releases.count, 0)
 
   test("producing releases a kept value when the body throws after keeping it"):
     val probe = Probe()
+    val releases = CountingRelease[Probe]()
     val scratchFailure = IllegalStateException("scratch release failed")
     val thrown = intercept[IllegalStateException]:
-      Cleanup.producing[Probe, Either[String, Probe]](_.releases += 1): keep =>
+      Cleanup.producing[Probe, Either[String, Probe]](releases.release): keep =>
         wrapKept(keep, probe)
         throw scratchFailure
     assert(thrown eq scratchFailure)
-    assertEquals(probe.releases, 1)
+    assertEquals(releases.count, 1)
 
   test("producing propagates the failure unchanged when nothing was kept"):
     val bodyFailure = IllegalArgumentException("bad input")
-    var releases = 0
+    val releases = CountingRelease[Probe]()
     val thrown = intercept[IllegalArgumentException]:
-      Cleanup.producing[Probe, Either[String, Probe]](_ => releases += 1)(_ => throw bodyFailure)
+      Cleanup.producing[Probe, Either[String, Probe]](releases.release)(_ => throw bodyFailure)
     assert(thrown eq bodyFailure)
-    assertEquals(releases, 0)
+    assertEquals(releases.count, 0)
 
   test("producing suppresses a throwing release on the primary failure"):
     val bodyFailure = IllegalStateException("scratch release failed")
@@ -60,11 +61,11 @@ class CleanupTest extends munit.FunSuite:
     assertEquals(releases.count, 0)
 
   test("releasingUnlessRight releases once on a Left and returns that same Left"):
-    var releases = 0
+    val releases = CountingRelease[Unit]()
     val left = Left("refused")
-    val outcome = Cleanup.releasingUnlessRight(releases += 1)(left)
+    val outcome = Cleanup.releasingUnlessRight(releases.release(()))(left)
     assert(outcome eq left)
-    assertEquals(releases, 1)
+    assertEquals(releases.count, 1)
 
   test("releasingUnlessRight releases once and rethrows the same failure"):
     val releases = CountingRelease[Unit]()
@@ -98,9 +99,9 @@ class CleanupTest extends munit.FunSuite:
     assertEquals(thrown.getSuppressed.toSeq, Seq.empty[Throwable])
 
   test("releasingAfter releases once after a successful body and returns its result"):
-    var releases = 0
-    assertEquals(Cleanup.releasingAfter(releases += 1)(42), 42)
-    assertEquals(releases, 1)
+    val releases = CountingRelease[Unit]()
+    assertEquals(Cleanup.releasingAfter(releases.release(()))(42), 42)
+    assertEquals(releases.count, 1)
 
   test("releasingAfter propagates a release failure after a successful body"):
     val releaseFailure = IllegalStateException("release failed")
@@ -110,14 +111,11 @@ class CleanupTest extends munit.FunSuite:
   test("releasingAfter suppresses a release failure onto the body failure, releasing once"):
     val body = IllegalArgumentException("body")
     val cleanup = IllegalStateException("release")
-    var releases = 0
+    val releases = CountingRelease[Unit](_ => throw cleanup)
     val observed = intercept[IllegalArgumentException]:
-      Cleanup.releasingAfter {
-        releases += 1
-        throw cleanup
-      }(throw body)
+      Cleanup.releasingAfter(releases.release(()))(throw body)
     assert(observed eq body)
-    assertEquals(releases, 1)
+    assertEquals(releases.count, 1)
     assertEquals(body.getSuppressed.toSeq, Seq(cleanup))
 
   test("releasingEachAfter releases every item after a successful body"):
@@ -126,14 +124,14 @@ class CleanupTest extends munit.FunSuite:
     assertEquals(released.toSeq, Seq(1, 2, 3))
 
   test("releasingEachAfter evaluates its items after the body"):
-    val filled = scala.collection.mutable.ListBuffer.empty[String]
-    val released = scala.collection.mutable.ListBuffer.empty[String]
+    val filled = ListBuffer.empty[String]
+    val released = ListBuffer.empty[String]
     Cleanup.releasingEachAfter(filled.toList)(released += _)(filled += "a" += "b")
     assertEquals(released.toList, List("a", "b"))
 
   test("releasingEachAfter releases every item when the first release throws"):
     val releaseFailure = IllegalStateException("first release failed")
-    val released = scala.collection.mutable.ListBuffer.empty[String]
+    val released = ListBuffer.empty[String]
     def release(item: String): Unit =
       released += item
       if item == "a" then throw releaseFailure
@@ -156,31 +154,28 @@ class CleanupTest extends munit.FunSuite:
     assertEquals(body.getSuppressed.toSeq, Seq(cleanup))
 
   test("releasingOnFailure leaves the result unreleased on success"):
-    var releases = 0
-    val result = Cleanup.releasingOnFailure(releases += 1)("owned")
+    val releases = CountingRelease[Unit]()
+    val result = Cleanup.releasingOnFailure(releases.release(()))("owned")
     assertEquals(result, "owned")
-    assertEquals(releases, 0)
+    assertEquals(releases.count, 0)
 
   test("releasingOnFailure releases once and rethrows the body failure"):
     val failure = IllegalStateException("body")
-    var releases = 0
+    val releases = CountingRelease[Unit]()
     val observed = intercept[IllegalStateException]:
-      Cleanup.releasingOnFailure(releases += 1)(throw failure)
+      Cleanup.releasingOnFailure(releases.release(()))(throw failure)
     assert(observed eq failure)
-    assertEquals(releases, 1)
+    assertEquals(releases.count, 1)
     assertEquals(observed.getSuppressed.toSeq, Seq.empty)
 
   test("releasingOnFailure suppresses a throwing release on the body failure"):
     val body = IllegalArgumentException("body")
     val cleanup = IllegalStateException("release")
-    var releases = 0
+    val releases = CountingRelease[Unit](_ => throw cleanup)
     val observed = intercept[IllegalArgumentException]:
-      Cleanup.releasingOnFailure {
-        releases += 1
-        throw cleanup
-      }(throw body)
+      Cleanup.releasingOnFailure(releases.release(()))(throw body)
     assert(observed eq body)
-    assertEquals(releases, 1)
+    assertEquals(releases.count, 1)
     assertEquals(body.getSuppressed.toSeq, Seq(cleanup))
 
   test("releaseEach releases every item even when one throws, and returns the ranked failure"):
@@ -205,13 +200,10 @@ class CleanupTest extends munit.FunSuite:
   test("releaseEach answers None when nothing failed, and releaseAll throws the ranked failure"):
     assertEquals(Cleanup.releaseEach(Seq(1, 2))(_ => ()), None)
     val failure = IllegalStateException("release")
-    var attempts = 0
-    val observed = intercept[IllegalStateException]:
-      Cleanup.releaseAll(Seq(1, 2)): _ =>
-        attempts += 1
-        throw failure
+    val attempts = CountingRelease[Int](_ => throw failure)
+    val observed = intercept[IllegalStateException](Cleanup.releaseAll(Seq(1, 2))(attempts.release))
     assert(observed eq failure)
-    assertEquals(attempts, 2)
+    assertEquals(attempts.count, 2)
 
   test("rethrowAfterRelease keeps the fill failure when release throws"):
     val primary = IllegalArgumentException("fill")

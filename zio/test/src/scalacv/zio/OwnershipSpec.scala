@@ -15,8 +15,8 @@ import scalacv.*
 object OwnershipSpec extends ZIOSpecDefault:
   import ZioFixtures.CountingMatReleases
 
-  // Real native decode buffer / clone path, deterministic source and injected decoder fault.
-  private final class Capture(failAt: Option[Int]) extends VideoCapture:
+  // Real native decode buffer / clone path, deterministic source, injected decoder fault and dropped reads.
+  private final class Capture(failAt: Option[Int], dropAt: Set[Int] = Set.empty) extends VideoCapture:
     private var reads = 0
     private var mode = true
     val restoredOn = new AtomicReference[String]("")
@@ -28,7 +28,7 @@ object OwnershipSpec extends ZIOSpecDefault:
     override def read(target: Mat): Boolean =
       reads += 1
       if failAt.contains(reads) then throw IllegalStateException("decode")
-      if reads > 4 then false
+      if reads > 4 || dropAt.contains(reads) then false
       else
         target.create(8, 8, CvType.CV_8UC1)
         Mats.fill(target, Scalar(reads.toDouble))
@@ -36,6 +36,9 @@ object OwnershipSpec extends ZIOSpecDefault:
 
   private def capture(failAt: Option[Int]): ZIO[Scope, Throwable, Capture] =
     acquireRelease(new Capture(failAt))
+
+  private def droppingCapture(dropAt: Set[Int]): ZIO[Scope, Throwable, Capture] =
+    acquireRelease(new Capture(failAt = None, dropAt))
 
   override def spec: Spec[TestEnvironment & Scope, Any] = suite("zio native ownership")(
     test("useZIO waits through suspension and releases exactly once on the blocking executor") {
@@ -47,7 +50,7 @@ object OwnershipSpec extends ZIOSpecDefault:
       yield assertTrue(
         rows == 8,
         owner.isReleased,
-        releases.count.get == 1,
+        releases.count == 1,
         releases.allFreed,
         releases.allBlocking
       )
@@ -60,14 +63,22 @@ object OwnershipSpec extends ZIOSpecDefault:
           managedScoped(ZIO.attemptBlocking(Managed(Mat(8, 8, CvType.CV_8UC1))(using releases)))
             .flatMap(m => ZIO.yieldNow *> ZIO.attemptBlocking(m.rows()))
         }
-      yield assertTrue(rows == 8, releases.count.get == 1, releases.allFreed, releases.allBlocking)
+      yield assertTrue(rows == 8, releases.count == 1, releases.allFreed, releases.allBlocking)
     },
     test("scopedZIO in an open scope lends the value and releases it once when the scope closes") {
       val releases = new CountingMatReleases
       for
         _ <- loadNatives
         rows <- ZIO.scoped(Managed(Mat(8, 8, CvType.CV_8UC1))(using releases).scopedZIO.map(_.rows()))
-      yield assertTrue(rows == 8, releases.count.get == 1, releases.allFreed)
+      yield assertTrue(rows == 8, releases.count == 1, releases.allFreed)
+    },
+    test("a typed acquire failure stays typed and never runs the body") {
+      val calls = new AtomicInteger()
+      val failedAcquire: IO[String, Managed[String]] = ZIO.fail("acquire")
+      for
+        used <- useManaged(failedAcquire)(_ => ZIO.succeed(calls.incrementAndGet())).exit
+        scoped <- ZIO.scoped(managedScoped(failedAcquire).map(_ => calls.incrementAndGet())).exit
+      yield assertTrue(used == Exit.fail("acquire"), scoped == Exit.fail("acquire"), calls.get == 0)
     },
     test("body failure and cleanup defect both survive, cleanup runs once") {
       val count = new AtomicInteger()
@@ -100,7 +111,7 @@ object OwnershipSpec extends ZIOSpecDefault:
         _ <- fiber.interruptFork
         _ <- deliver.succeed(())
         exit <- fiber.await
-      yield assertTrue(exit.isInterrupted, releases.count.get == 1, releases.allFreed, releases.allBlocking)
+      yield assertTrue(exit.isInterrupted, releases.count == 1, releases.allFreed, releases.allBlocking)
     },
     test("processFrames reduces live clones and releases before discarded or buffered results") {
       val releases = new CountingMatReleases
@@ -122,7 +133,7 @@ object OwnershipSpec extends ZIOSpecDefault:
           rows.toList == List(8, 8, 8, 8),
           observed.size == 4,
           observed.forall(identity),
-          releases.count.get == 8,
+          releases.count == 8,
           releases.allFreed,
           releases.allBlocking,
           cap.getExceptionMode,
@@ -141,17 +152,27 @@ object OwnershipSpec extends ZIOSpecDefault:
           body = RuntimeException("body")
           failed <- processFrames(cap)(_ => ZIO.yieldNow *> ZIO.fail(body))(using releases).runDrain.exit
           cap2 <- capture(failAt = None)
-          died <- processFrames(cap2)(_ => throw IllegalStateException("construction"))(using
-            releases
-          ).runDrain.exit
+          construction = IllegalStateException("construction")
+          died <- processFrames(cap2)(_ => throw construction)(using releases).runDrain.exit
         yield assertTrue(
           failed.causeOption.exists(_.failures == List(body)),
-          died.causeOption.exists(_.defects.nonEmpty),
-          releases.count.get == 2,
+          died.causeOption.exists(_.defects == List(construction)),
+          releases.count == 2,
           releases.allFreed,
           cap.getExceptionMode,
           cap2.getExceptionMode
         )
+      }
+    },
+    test("frameStream ends at the first dropped read with a bound of one and rides it out with two") {
+      ZIO.scoped {
+        for
+          _ <- loadNatives
+          cap <- droppingCapture(dropAt = Set(3))
+          strict <- frameStream(cap, 1).map(_.get(0, 0)(0)).runCollect
+          cap2 <- droppingCapture(dropAt = Set(3))
+          tolerant <- frameStream(cap2, 2).map(_.get(0, 0)(0)).runCollect
+        yield assertTrue(strict.toList == List(1.0, 2.0), tolerant.toList == List(1.0, 2.0, 4.0))
       }
     },
     test("decoder failure after a completed frame leaves no abandoned clone") {
@@ -167,7 +188,7 @@ object OwnershipSpec extends ZIOSpecDefault:
             case e: IllegalStateException => e.getMessage == "decode"
             case _ => false
           }),
-          releases.count.get == 1,
+          releases.count == 1,
           releases.allFreed,
           cap.getExceptionMode
         )
@@ -188,7 +209,7 @@ object OwnershipSpec extends ZIOSpecDefault:
         yield assertTrue(
           exit.isInterrupted,
           values.toList == List(8),
-          releases.count.get == 2,
+          releases.count == 2,
           releases.allFreed,
           releases.allBlocking,
           cap.getExceptionMode,
@@ -237,7 +258,7 @@ object OwnershipSpec extends ZIOSpecDefault:
             pending.isEmpty,
             exit.isInterrupted,
             entered.get == 0,
-            releases.count.get == 1,
+            releases.count == 1,
             releases.allFreed,
             releases.allBlocking,
             cap.getExceptionMode
@@ -260,7 +281,7 @@ object OwnershipSpec extends ZIOSpecDefault:
         yield assertTrue(
           result.toList == List(8),
           acquired.size() >= 1,
-          acquired.size() == releases.count.get,
+          acquired.size() == releases.count,
           acquired.asScala.forall(_.empty()),
           releases.allBlocking
         )
@@ -304,6 +325,6 @@ object OwnershipSpec extends ZIOSpecDefault:
         _ <- ZIO.scoped(acquireRelease(Mat(8, 8, CvType.CV_8UC1))(using releases) *> ZIO.yieldNow)
         raw <- ZIO.attemptBlocking(Mat(8, 8, CvType.CV_8UC1))
         _ <- ZIO.scoped(raw.scoped(using releases) *> ZIO.yieldNow)
-      yield assertTrue(releases.count.get == 2, releases.allFreed, releases.allBlocking)
+      yield assertTrue(releases.count == 2, releases.allFreed, releases.allBlocking)
     }
   )

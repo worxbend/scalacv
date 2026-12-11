@@ -193,7 +193,9 @@ object ScalacvZioSpec extends ZIOSpecDefault:
           assertTrue(afterEnd.swap.exists(_.isInstanceOf[IllegalStateException]))
     ,
 
-    test("frameStream exposes the core read step's retry bound, and rejects a bound below one"):
+    test(
+      "frameStream with a larger retry bound streams a healthy file unchanged and rejects a bound below one"
+    ):
       ZIO.scoped:
         for
           _ <- loadNatives
@@ -242,7 +244,11 @@ object ScalacvZioSpec extends ZIOSpecDefault:
       for
         _ <- loadNatives
         exit <- ZIO.scoped(captureScoped(MissingCameraIndex)).exit
-      yield assert(exit)(fails(isSubtype[CvError](anything)))
+        options = CaptureOptions.withTimeout(5.seconds.asFiniteDuration)
+        withOptions <- ZIO.scoped(captureScoped(MissingCameraIndex, options)).exit
+      yield assert(exit)(fails(isSubtype[CvError](anything))) &&
+        assert(withOptions)(fails(isSubtype[CvError](anything))) &&
+        assertTrue(withOptions.causeOption.exists(_.defects.isEmpty))
     ,
 
     test("frameStream on a capture that never opened fails rather than completing with zero frames"):
@@ -314,10 +320,7 @@ object ScalacvZioSpec extends ZIOSpecDefault:
       )
     ,
 
-    test(
-      "Mat.scoped frees the Mat when the fiber holding the scope is interrupted, and a throwing " +
-        "acquireRelease acquisition fails in the error channel"
-    ):
+    test("Mat.scoped frees the Mat when the fiber holding the scope is interrupted"):
       for
         _ <- loadNatives
         raw <- ZIO.succeed(Mat(16, 16, CvType.CV_8UC1))
@@ -329,26 +332,36 @@ object ScalacvZioSpec extends ZIOSpecDefault:
         _ <- acquired.await
         _ <- fiber.interrupt
         freedOnInterrupt <- ZIO.succeed(raw.dataAddr() == 0L)
-        exit <- ZIO.scoped(acquireRelease[Mat](throw RuntimeException("no"))).exit
-      yield assertTrue(freedOnInterrupt) &&
-        // A constructor that throws is a failure the caller can handle, not a defect that kills the fiber.
-        assert(exit)(fails(hasMessage(equalTo("no"))))
+      yield assertTrue(freedOnInterrupt)
     ,
 
-    test(
-      "fromCv keeps the CvError typed and is lazy; readImage hands back a caller-owned image; loadNatives " +
-        "is idempotent"
-    ):
+    test("a throwing acquireRelease acquisition fails in the error channel"):
+      for
+        _ <- loadNatives
+        exit <- ZIO.scoped(acquireRelease[Mat](throw RuntimeException("no"))).exit
+      // A constructor that throws is a failure the caller can handle, not a defect that kills the fiber.
+      yield assert(exit)(fails(hasMessage(equalTo("no"))))
+    ,
+
+    test("fromCv keeps the CvError typed and is lazy, so a throwing thunk dies"):
       val e = CvError.DecodeFailed("p", "d")
       // Building the effect must not run the thunk: if fromCv were eager this line would throw at
       // construction, outside any error channel.
       val deferred = fromCv[Int](throw RuntimeException("boom"))
+      for
+        ok <- fromCv(Right(7))
+        typed <- fromCv[Int](Left(e)).exit
+        thrown <- deferred.exit
+      yield assertTrue(ok == 7) &&
+        assert(typed)(fails(equalTo(e))) &&
+        // A thunk that throws is a defect of the run, never a typed CvError.
+        assert(thrown)(dies(anything))
+    ,
+
+    test("readImage returns a live caller-owned image and DecodeFailed for a missing path"):
       ZIO.scoped:
         for
-          _ <- loadNatives *> loadNatives
-          ok <- fromCv(Right(7))
-          typed <- fromCv[Int](Left(e)).exit
-          thrown <- deferred.exit
+          _ <- loadNatives
           path <- blankPng("scalacv-zio-read-")
           img <- readImage(path.toString)
           _ <- ZIO.addFinalizer(nativeFinalizer(img.close()))
@@ -357,12 +370,12 @@ object ScalacvZioSpec extends ZIOSpecDefault:
           // assertion), and closing it twice is the documented no-op.
           _ <- ZIO.succeed { img.close(); img.close() }
           missing <- readImage(MissingImage).exit
-        yield assertTrue(ok == 7) &&
-          assert(typed)(fails(equalTo(e))) &&
-          // A thunk that throws is a defect of the run, never a typed CvError.
-          assert(thrown)(dies(anything)) &&
-          assertTrue(dims == (8, 8)) &&
+        yield assertTrue(dims == (8, 8)) &&
           assert(missing)(fails(decodeFailedFor(MissingImage)))
+    ,
+
+    test("loadNatives is idempotent"):
+      (loadNatives *> loadNatives).exit.map(exit => assert(exit)(succeeds(anything)))
     ,
 
     test(
@@ -439,7 +452,8 @@ object ScalacvZioSpec extends ZIOSpecDefault:
           // Read now: assertTrue evaluates its operands lazily, after this scope has closed both images.
           channels = (grey.channels, colour.channels)
           scoped <- ZIO.scoped(imageScoped(path, ImreadFlags.Grayscale).map(_.channels))
-        yield assertTrue(channels == (1, 3), scoped == 1)
+          scopedColour <- ZIO.scoped(imageScoped(path).map(_.channels))
+        yield assertTrue(channels == (1, 3), scoped == 1, scopedColour == 3)
     ,
 
     test("captureScoped with explicit options streams every written frame"):
@@ -461,7 +475,7 @@ object ScalacvZioSpec extends ZIOSpecDefault:
           cap <- acquireRelease(VideoCapture(MissingVideo))
           exit <- processFrames(cap)(frame => ZIO.succeed(frame.rows())).runCount.exit
         yield assert(exit)(fails(isSubtype[CvError.LoadFailed](anything))) && assertTrue(
-          releases.count.get == 0
+          releases.count == 0
         )
     ,
 
@@ -474,6 +488,6 @@ object ScalacvZioSpec extends ZIOSpecDefault:
         exit <- owner.useZIO(m => ZIO.succeed(m.rows())).exit
       yield assertTrue(
         exit.causeOption.exists(_.defects.exists(_.isInstanceOf[IllegalStateException])),
-        releases.count.get == 1
+        releases.count == 1
       )
   )

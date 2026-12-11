@@ -4,6 +4,7 @@ import scala.util.Using
 
 import org.opencv.core.Mat
 
+import scalacv.TestEither.orFail
 import scalacv.graphs.*
 import scalacv.vision.*
 
@@ -26,7 +27,7 @@ class ScopedImageIntegrationTest extends munit.FunSuite:
             observed = Some(blurred.mat)
             blurred.width
           assertEquals(result, Right(8))
-          assertEquals(observed.get.dataAddr(), 0L)
+          assertEquals(observed.orFail("the transformed successor's pixels").dataAddr(), 0L)
           assertEquals(mask.width, 8, "a borrowed mask must stay alive")
 
   test("reading releases replacement output but not borrowed background and mask"):
@@ -42,7 +43,7 @@ class ScopedImageIntegrationTest extends munit.FunSuite:
               observed = Some(replaced.mat)
               replaced.height
             assertEquals(result, Right(8))
-            assertEquals(observed.get.dataAddr(), 0L)
+            assertEquals(observed.orFail("the transformed successor's pixels").dataAddr(), 0L)
             assertEquals(mask.width, 8)
             assertEquals(background.width, 8)
           .get
@@ -57,7 +58,7 @@ class ScopedImageIntegrationTest extends munit.FunSuite:
           observed = Some(gray.mat)
           gray.width
         assertEquals(result, Right(8))
-        assertEquals(observed.get.dataAddr(), 0L)
+        assertEquals(observed.orFail("the transformed successor's pixels").dataAddr(), 0L)
       finally observed.foreach(_.release())
 
   test("animation closes a transformed canvas when its callback fails"):
@@ -70,5 +71,5 @@ class ScopedImageIntegrationTest extends munit.FunSuite:
           observed = Some(gray.mat)
           throw failure
       assert(thrown eq failure)
-      assertEquals(observed.get.dataAddr(), 0L)
+      assertEquals(observed.orFail("the transformed successor's pixels").dataAddr(), 0L)
     finally observed.foreach(_.release())

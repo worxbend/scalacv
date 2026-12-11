@@ -209,11 +209,14 @@ object Chart:
       // directly, with no side effect: it stays correct for any `Seq`, including a lazy or re-traversed one.
       val sweeps = positive.map(_ / total * FullTurnDegrees)
       val starts = sweeps.scanLeft(TwelveOClockDegrees)(_ + _)
-      Picture.all(sweeps.zip(starts).zipWithIndex.map { case ((sweep, start), i) =>
-        Picture
-          .sector(center, radius, radius, start, start + sweep)
-          .fillColor(palette(i % palette.size))
-          .noStroke
+      // A zero-value slice keeps its palette index but draws nothing: a zero-sweep sector would still paint
+      // a spoke from the centre to the rim in its colour.
+      Picture.all(sweeps.zip(starts).zipWithIndex.collect {
+        case ((sweep, start), i) if sweep > 0 =>
+          Picture
+            .sector(center, radius, radius, start, start + sweep)
+            .fillColor(palette(i % palette.size))
+            .noStroke
       })
 
   /** A histogram: bins `data` into `bins` equal-width buckets across its range, then draws the counts as

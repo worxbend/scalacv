@@ -1,6 +1,7 @@
 package scalacv
 
 import scala.collection.immutable.ArraySeq
+import scala.util.Random
 
 import scalacv.Rejects.rejects
 
@@ -143,7 +144,7 @@ class RigidTransformTest extends munit.FunSuite:
       assertEqualsDouble(restored.rotation(i)(j), transform.rotation(i)(j), 1e-12)
 
   test("composition is associative and inverse identities hold across general rotations"):
-    val random = new scala.util.Random(42L)
+    val random = new Random(42L)
     def sample(): RigidTransform = RigidTransform.fromRotationVector(
       Vector.fill(3)(random.nextDouble() * 6.0 - 3.0),
       Vector.fill(3)(random.nextDouble() * 20.0 - 10.0)
@@ -170,8 +171,7 @@ class RigidTransformTest extends munit.FunSuite:
     )
     val composed = near.compose(near)
     assertPoint(composed.transformPoint(Point3(1.0, 2.0, 3.0)), Point3(1.0, 2.0, 3.0))
-    var accumulated = RigidTransform.identity
-    for _ <- 0 until 1000 do accumulated = near.compose(accumulated)
+    val accumulated = (0 until 1000).foldLeft(RigidTransform.identity)((acc, _) => near.compose(acc))
     assertPoint(accumulated.transformPoint(Point3(1.0, 2.0, 3.0)), Point3(1.0, 2.0, 3.0))
 
   test("inverse accepts a near-orthogonal input whose transpose exceeds the input tolerance"):

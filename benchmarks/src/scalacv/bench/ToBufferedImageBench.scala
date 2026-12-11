@@ -25,7 +25,8 @@ object ToBufferedImageBench:
       case bytes: DataBufferByte => bytes.getData
       case other =>
         throw IllegalStateException(
-          s"expected a byte-backed raster for BufferedImage type ${img.getType}, got ${other.getClass.getName}"
+          s"expected a byte-backed raster for BufferedImage type ${img.getType}, " +
+            s"got ${other.getClass.getName}"
         )
 
   private def hashOf(img: BufferedImage): Long = Arrays.hashCode(pixels(img)).toLong
@@ -49,6 +50,6 @@ object ToBufferedImageBench:
     val results =
       for FrameSize(w, h) <- sizes; ch <- channels yield Using.resource(fixture(w, h, ch)): img =>
         Bench.measureFrame(s"toBufferedImage ${w}x$h ch=$ch", w, Iterations):
-          Bench.blackhole(pixels(img.toBufferedImage))
+          Bench.blackhole(pixels(img.toBufferedImage).length)
 
     Bench.report("toBufferedImage", results)

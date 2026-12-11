@@ -29,12 +29,17 @@ private inline val LutEntries = 256
   * names, not positions, say which plate is which. Both Mats are owned by the receiver of the pair and must
   * be released independently.
   */
-final case class PencilSketchPair(colour: Managed[Mat], grey: Managed[Mat]):
+final case class PencilSketchPair(colour: Managed[Mat], grey: Managed[Mat]) extends AutoCloseable:
 
   /** The colour sketch under the preferred spelling; `colour` is kept for compatibility. The same handle, not
     * a copy: releasing either releases both.
     */
   def color: Managed[Mat] = colour
+
+  /** Releases both plates, grey first, then colour. Idempotent, like [[Managed.release]]. A throwing grey
+    * release still releases colour, and the highest-ranked failure is rethrown.
+    */
+  def close(): Unit = Cleanup.releaseAll(Seq(grey, colour))(_.release())
 
 extension (self: Mat)
 
@@ -202,6 +207,5 @@ extension (self: Mat)
 private def withConstant(operation: String, rows: Int, cols: Int, cvType: Int)(fill: Mat => Unit)(
     run: (Mat, Mat) => Unit
 ): Managed[Mat] =
-  Managed(Cv.orThrow(operation)(Mat(rows, cols, cvType))).replacing: constant =>
-    Cv.orThrow(operation)(fill(constant))
-    Mats.produce(operation)(dst => run(constant, dst))
+  Managed(Mats.fillNative(operation)(Mat(rows, cols, cvType))(fill))
+    .replacing(constant => Mats.produce(operation)(run(constant, _)))

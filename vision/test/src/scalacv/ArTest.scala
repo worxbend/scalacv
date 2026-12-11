@@ -137,7 +137,7 @@ class ArTest extends munit.FunSuite:
       val intr = Intrinsics.approx(scene.size)
       val coefficients = ExplodingDistortion(_ => Boom)
       val broken = intr.copy(distortion = coefficients)
-      coefficients.armed = true
+      coefficients.arm()
       val marker = scene.arucoMarkers().head
       assert(
         intercept[RuntimeException](Ar.estimatePose(marker, 0.1, broken)) eq Boom,

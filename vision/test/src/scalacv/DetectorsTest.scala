@@ -2,7 +2,7 @@ package scalacv
 
 import scala.util.Using
 
-import org.opencv.core.{Core, CvType, Mat, Scalar as CvScalar, Size as CvSize}
+import org.opencv.core.{Core, CvType, Mat, Point as CvPoint, Scalar as CvScalar, Size as CvSize}
 import org.opencv.imgproc.Imgproc
 import org.opencv.objdetect.QRCodeEncoder
 
@@ -100,7 +100,7 @@ class DetectorsTest extends munit.FunSuite:
 
   test("Qr.detectAndDecode on noise-free geometry that is not a QR code returns empty"):
     Managed(Mat(240, 320, CvType.CV_8UC1, CvScalar(255.0))).use: m =>
-      val (tl, br) = (org.opencv.core.Point(40, 40), org.opencv.core.Point(160, 160))
+      val (tl, br) = (CvPoint(40, 40), CvPoint(160, 160))
       Imgproc.rectangle(m, tl, br, CvScalar(0.0), -1)
       assertEquals(Qr.detectAndDecode(m), Seq.empty)
 

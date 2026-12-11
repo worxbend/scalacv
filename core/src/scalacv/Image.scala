@@ -132,11 +132,11 @@ final class Image private (private val handle: Managed[Mat]) extends AutoCloseab
     */
   def blur(radius: Int): Image =
     require(radius >= 0, s"blur radius cannot be negative, got $radius")
-    val side = Preconditions.kernelSide("blur", radius)
+    val kernel = Preconditions.squareKernel("blur", radius)
     // radius 0 is the identity, but it must still spend the receiver like every other branch: move the Mat
     // out of this handle into a fresh Image (no pixel copy) so the source is left spent, not aliased alive.
     if radius == 0 then Image(handle.move())
-    else transform(_.gaussianBlur(Size(side.toDouble, side.toDouble)))
+    else transform(_.gaussianBlur(kernel))
 
   /** Gaussian blur with an explicit kernel and sigmas — the mid-level `Ops` signature.
     *

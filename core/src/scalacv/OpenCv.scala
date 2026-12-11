@@ -1,7 +1,6 @@
 package scalacv
 
-import java.io.{File, IOException, InterruptedIOException}
-import java.nio.channels.ClosedByInterruptException
+import java.io.{File, IOException}
 
 import scala.annotation.tailrec
 import scala.collection.mutable
@@ -77,7 +76,7 @@ object OpenCv:
           )
     catch
       case e: CvError => throw e
-      case interrupted: (InterruptedIOException | ClosedByInterruptException) =>
+      case interrupted: Interrupts.InterruptedIo =>
         Interrupts.rethrow(interrupted)
       case e: IOException =>
         throw CvError.NativesMissing(
@@ -139,18 +138,7 @@ object OpenCv:
                   s"$what needs $missing, which is in the payload but does not satisfy it",
                   e
                 )
-              val dep = payload
-                .get(missing)
-                .orElse(payload.get(baseName(missing)))
-                .getOrElse:
-                  throw CvError.NativesMissing(
-                    s"""$what needs $missing, which is not in the extracted OpenCV payload.
-                     |
-                     |This is a dependency of OpenCV itself rather than of scalacv. It usually means
-                     |the platform-classifier jar is incomplete or was extracted only partially; try
-                     |clearing the javacpp cache (~/.javacpp) and running again.""".stripMargin,
-                    e
-                  )
+              val dep = payloadDependency(payload, missing, what, e)
               if !dependenciesLoaded.add(dep.getName) then throw e
               // Load the dependency on its own fresh path, then retry the original load — remembering this
               // round's missing soname, so a repeat of it means loading the dependency did not help.
@@ -172,6 +160,28 @@ object OpenCv:
               attempt(load, what, lastMissing)
 
     attempt(() => System.load(target.getAbsolutePath), target.getName, "")
+
+  /** The payload file for the `missing` soname, exact name first, then its base name. Absent from the
+    * payload, it throws [[CvError.NativesMissing]] for `what` with `cause` attached.
+    */
+  private def payloadDependency(
+      payload: Map[String, File],
+      missing: String,
+      what: String,
+      cause: UnsatisfiedLinkError
+  ): File =
+    payload
+      .get(missing)
+      .orElse(payload.get(baseName(missing)))
+      .getOrElse:
+        throw CvError.NativesMissing(
+          s"""$what needs $missing, which is not in the extracted OpenCV payload.
+           |
+           |This is a dependency of OpenCV itself rather than of scalacv. It usually means
+           |the platform-classifier jar is incomplete or was extracted only partially; try
+           |clearing the javacpp cache (~/.javacpp) and running again.""".stripMargin,
+          cause
+        )
 
   /** Whether the speculative bulk load is safe on `platform`, which is a javacpp platform string such as
     * `linux-x86_64`, `macosx-arm64` or `windows-x86_64`.
@@ -261,7 +271,7 @@ object OpenCv:
       case r =>
         try f.getCanonicalPath.startsWith(r.getCanonicalPath + File.separator)
         catch
-          case interrupted: (InterruptedIOException | ClosedByInterruptException) =>
+          case interrupted: Interrupts.InterruptedIo =>
             Interrupts.rethrow(interrupted)
           case _: IOException => false
 

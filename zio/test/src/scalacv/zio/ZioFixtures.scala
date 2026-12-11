@@ -28,14 +28,15 @@ object ZioFixtures:
 
   /** A `Releasable[Mat]` fake that releases each Mat and records it, the releasing thread and the count. */
   final class CountingMatReleases extends Releasable[Mat]:
-    val mats = new ConcurrentLinkedQueue[Mat]()
-    val threads = new ConcurrentLinkedQueue[String]()
-    val count = new AtomicInteger()
+    private val mats = new ConcurrentLinkedQueue[Mat]()
+    private val threads = new ConcurrentLinkedQueue[String]()
+    private val calls = new AtomicInteger()
     def release(mat: Mat): Unit =
       mats.add(mat)
       threads.add(Thread.currentThread().getName)
-      count.incrementAndGet()
+      calls.incrementAndGet()
       mat.release()
+    def count: Int = calls.get
     def allFreed: Boolean =
       mats.asScala.forall(_.empty())
     def allBlocking: Boolean =

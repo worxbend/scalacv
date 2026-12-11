@@ -1,6 +1,6 @@
 package scalacv.vision
 
-import org.opencv.core.{Core, CvType, Mat, Scalar as CvScalar}
+import org.opencv.core.{Core, CvType, Mat}
 import org.opencv.dnn.Net
 import org.opencv.imgproc.Imgproc
 
@@ -50,26 +50,23 @@ object BackgroundEffect:
       s"the background must be CV_8UC3, got ${CvType.typeToString(bg.`type`())}"
     )
     require(feather >= 0, s"feather cannot be negative, got $feather")
-    val side = Preconditions.kernelSide("alphaBlend", feather, "feather").toDouble
+    val featherKernel = Preconditions.squareKernel("alphaBlend", feather, "feather")
     // One `orThrow` around the whole block rather than eight around the individual calls. Every step below
     // is part of one operation from a caller's point of view, and OpenCV's own message already quotes the
     // failing C++ expression; what it cannot say is which scalacv call it came from. A `CvError` raised
     // further in (by `Mats.produce` at the end) is a `CvError` already and passes through unchanged.
     Cv.orThrow("alphaBlend"):
       Managed.scopeProducing: own =>
-        // A 1-channel float alpha in [0, 1] (feathered, or straight from the borrowed mask) and its
-        // complement, each widened to 3 channels only once computed.
+        // A 1-channel float alpha in [0, 1] (feathered, or straight from the borrowed mask), widened to 3
+        // channels; its complement 1 - alpha is then one scaled convertTo of the 3-channel alpha.
         val alpha1 = own(Mat())
         if feather > 0 then
-          own.adopt(mask.gaussianBlur(Size(side, side))).convertTo(alpha1, CvType.CV_32F, 1.0 / 255.0)
+          own.adopt(mask.gaussianBlur(featherKernel)).convertTo(alpha1, CvType.CV_32F, 1.0 / 255.0)
         else mask.convertTo(alpha1, CvType.CV_32F, 1.0 / 255.0)
         val alpha3 = own(Mat())
         Imgproc.cvtColor(alpha1, alpha3, Imgproc.COLOR_GRAY2BGR)
-        val ones = own(Mat(alpha1.size(), CvType.CV_32FC1, CvScalar.all(1.0)))
-        val inv1 = own(Mat())
-        Core.subtract(ones, alpha1, inv1)
         val inv3 = own(Mat())
-        Imgproc.cvtColor(inv1, inv3, Imgproc.COLOR_GRAY2BGR)
+        alpha3.convertTo(inv3, CvType.CV_32F, -1.0, 1.0)
         // fg*alpha + bg*(1-alpha), in float and in place, back to 8-bit.
         val fgF = own(Mat())
         fg.convertTo(fgF, CvType.CV_32F)
@@ -86,8 +83,9 @@ object BackgroundEffect:
   /** Blurs the background behind `mask`, keeping the person sharp. Borrows `image` and `mask`. */
   private[vision] def blur(image: Mat, mask: Mat, strength: Int, feather: Int): Managed[Mat] =
     require(strength >= 1, s"blur strength must be ≥ 1, got $strength")
-    val side = Preconditions.kernelSide("blurBackground", strength, "strength").toDouble
-    image.gaussianBlur(Size(side, side)).replacing(bg => alphaBlend(image, bg, mask, feather))
+    image
+      .gaussianBlur(Preconditions.squareKernel("blurBackground", strength, "strength"))
+      .replacing(bg => alphaBlend(image, bg, mask, feather))
 
   /** Replaces the background behind `mask` with `background` (resized to fit). Borrows all three. */
   private[vision] def replace(image: Mat, mask: Mat, background: Mat, feather: Int): Managed[Mat] =

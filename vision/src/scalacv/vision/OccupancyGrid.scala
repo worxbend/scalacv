@@ -125,7 +125,7 @@ final class OccupancyGrid private (val cols: Int, val rows: Int, val resolution:
       obstacleY: Double
   ): Option[ClippedRay] =
     require(
-      Seq(fromX, fromY, obstacleX, obstacleY).forall(_.isFinite),
+      fromX.isFinite && fromY.isFinite && obstacleX.isFinite && obstacleY.isFinite,
       s"ray coordinates must be finite, got ($fromX, $fromY) to ($obstacleX, $obstacleY)"
     )
     def coordinate(value: Double, offset: Int): Decimal =

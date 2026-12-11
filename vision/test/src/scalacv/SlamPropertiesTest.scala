@@ -5,6 +5,7 @@ import scala.util.Using
 import org.scalacheck.Gen
 import org.scalacheck.Prop.{forAll, propBoolean}
 
+import scalacv.Rejects.rejects
 import scalacv.SyntheticScenes.{disparity, steering}
 import scalacv.vision.*
 
@@ -183,8 +184,8 @@ class SlamPropertiesTest extends munit.ScalaCheckSuite:
   test("steer rejects out-of-range thresholds"):
     val g = disparity(0, 0, 0)
     try
-      intercept[IllegalArgumentException](Navigator.steer(g, dangerNearness = 1.5))
-      intercept[IllegalArgumentException](Navigator.steer(g, blockedNearness = -0.1))
+      rejects("dangerNearness must be in [0, 1], got 1.5")(Navigator.steer(g, dangerNearness = 1.5))
+      rejects("blockedNearness must be in [0, 1], got -0.1")(Navigator.steer(g, blockedNearness = -0.1))
     finally g.close()
 
   test("steer breaks a left/right tie to the Right"):

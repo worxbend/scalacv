@@ -1,10 +1,13 @@
 package scalacv
 
+import java.util.Arrays
+
 import scala.collection.immutable.ArraySeq
+import scala.collection.mutable.ArrayBuffer
 import scala.util.Using
 
 import munit.FunSuite
-import org.opencv.core.{CvType, Mat}
+import org.opencv.core.{Core, CvException, CvType, Mat, Scalar as CvScalar}
 
 class UndistorterTest extends FunSuite:
   override def beforeAll(): Unit = OpenCv.load()
@@ -24,7 +27,7 @@ class UndistorterTest extends FunSuite:
     Managed.use(fixture(161, 119)): src =>
       val expected = src.undistorted(calibration).use(PixelHash.of)
       Using.resource(Undistorter.prepare(calibration, Size(161, 119))): prepared =>
-        java.util.Arrays.fill(coefficients, 0.0)
+        Arrays.fill(coefficients, 0.0)
         // Since 0.4.4 `Intrinsics(...)` copies its coefficients, so zeroing the backing array no longer
         // reaches the stored calibration (IntrinsicsTest covers the copy); the one-shot path and the
         // prepared maps must therefore both still produce the original image.
@@ -67,7 +70,7 @@ class UndistorterTest extends FunSuite:
           val expected = own.adopt(src.undistorted(calibration))
           val result = own.adopt(prepared(src))
           assertEquals(result.`type`(), cvType)
-          assertEquals(org.opencv.core.Core.norm(result, expected, org.opencv.core.Core.NORM_INF), 0.0)
+          assertEquals(Core.norm(result, expected, Core.NORM_INF), 0.0)
 
   test("non-contiguous input is borrowed without treating parent padding as pixels"):
     Managed.scope: own =>
@@ -85,7 +88,7 @@ class UndistorterTest extends FunSuite:
       Using.resource(Undistorter.prepare(calibration, Size(161, 119))): prepared =>
         prepared(src).use: first =>
           val firstHash = PixelHash.of(first)
-          Mats.fill(src, org.opencv.core.Scalar(113, 57, 201))
+          Mats.fill(src, CvScalar(113, 57, 201))
           val expected = src.undistorted(calibration).use(PixelHash.of)
           assertNotEquals(expected, firstHash)
           prepared(src).use: second =>
@@ -151,7 +154,7 @@ class UndistorterTest extends FunSuite:
 
   for nativeFailure <- Seq(false, true) do
     test(s"partial preparation releases maps, matrices and stripe views (native failure: $nativeFailure)"):
-      val acquired = scala.collection.mutable.ArrayBuffer.empty[Mat]
+      val acquired = ArrayBuffer.empty[Mat]
       val sentinel = new IllegalStateException("second stripe acquisition failed")
       var primary: Throwable = sentinel
       val calibration = Intrinsics(140, 145, 71.2, 61.3, coefficients.take(5))
@@ -170,7 +173,7 @@ class UndistorterTest extends FunSuite:
               if nativeFailure then
                 // A real JNI bounds failure, not a fabricated CvException. The failing
                 // call is inside fillMaps' intermediate and current-stripe scopes.
-                primary = intercept[org.opencv.core.CvException]:
+                primary = intercept[CvException]:
                   mat.submat(-1, 1, 0, 1).release()
               throw primary)(_ => ())
         assertEquals(acquired.size, 10)

@@ -153,10 +153,7 @@ extension (self: Mat)
       kernelSize == ScharrKernel || (kernelSize > 0 && kernelSize % 2 == 1),
       s"sobel kernelSize must be odd and positive, or -1 for the 3x3 Scharr kernel, not $kernelSize"
     )
-    require(
-      kernelSize <= Preconditions.MaxSobelKernel,
-      s"sobel kernelSize must be at most ${Preconditions.MaxSobelKernel}, not $kernelSize"
-    )
+    Preconditions.requireSobelAperture("sobel", kernelSize)
     if kernelSize == ScharrKernel then
       require(dx + dy == 1, s"sobel kernelSize=-1 (Scharr) needs dx + dy == 1: dx=$dx dy=$dy")
     else
@@ -186,10 +183,7 @@ extension (self: Mat)
       kernelSize > 0 && kernelSize % 2 == 1,
       s"laplacian kernelSize must be odd and positive, not $kernelSize"
     )
-    require(
-      kernelSize <= Preconditions.MaxSobelKernel,
-      s"laplacian kernelSize must be at most ${Preconditions.MaxSobelKernel}, not $kernelSize"
-    )
+    Preconditions.requireSobelAperture("laplacian", kernelSize)
     BorderType.requireFilterSupport("laplacian", border)
     Mats.produce("laplacian"):
       Imgproc.Laplacian(self, _, depth.cvValue, kernelSize, scale, delta, border.cvValue)
@@ -542,9 +536,9 @@ extension (self: Mat)
     require(iterations >= 1, s"$op iterations must be ≥ 1, got $iterations")
     // `radius * 2 + 1` wraps negative past this bound and would be rejected as "a Size cannot be negative",
     // a message that names neither the radius nor the operation.
-    val side = Preconditions.kernelSide(op, radius)
+    val kernelSize = Preconditions.squareKernel(op, radius)
     val kernel = Cv.orThrow("getStructuringElement"):
-      Imgproc.getStructuringElement(shape.cvValue, Size(side.toDouble, side.toDouble).toCv)
+      Imgproc.getStructuringElement(shape.cvValue, kernelSize.toCv)
     Managed(kernel).replacing(f(_, iterations))
 
 extension (self: Managed[Mat])

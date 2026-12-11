@@ -3,6 +3,7 @@ package scalacv
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.atomic.AtomicInteger
 
+import scala.collection.mutable.ListBuffer
 import scala.util.Using
 
 import org.opencv.core.{CvType, Mat}
@@ -105,19 +106,19 @@ class ManagedTest extends munit.FunSuite:
     assert(m.isReleased, "the Mat must still be released when the body throws")
 
   test("scope releases every handle, in reverse acquisition order, and only at the end"):
-    val freed = List.newBuilder[String]
+    val freed = ListBuffer.empty[String]
     given Releasable[String] = s => { freed += s; () }
     val joined = Managed.scope: own =>
       val a = own("first")
       val b = own("second")
       val c = own("third")
-      assertEquals(freed.result(), Nil, "nothing may be released while the body is still running")
+      assertEquals(freed.toList, Nil, "nothing may be released while the body is still running")
       s"$a-$b-$c"
     assertEquals(joined, "first-second-third")
-    assertEquals(freed.result(), List("third", "second", "first"))
+    assertEquals(freed.toList, List("third", "second", "first"))
 
   test("scope releases what it acquired when the body throws, and rethrows the original error"):
-    val freed = List.newBuilder[String]
+    val freed = ListBuffer.empty[String]
     given Releasable[String] = s => { freed += s; () }
     val boom = RuntimeException("boom")
     val thrown = intercept[RuntimeException]:
@@ -127,18 +128,18 @@ class ManagedTest extends munit.FunSuite:
         throw boom
     assert(thrown eq boom, s"scope must rethrow the body's own exception, got $thrown")
     assertEquals(thrown.getSuppressed.toList, Nil, "the releases themselves did not fail")
-    assertEquals(freed.result(), List("second", "first"))
+    assertEquals(freed.toList, List("second", "first"))
 
   test("closing interleaves AutoCloseables with owned handles in one reverse-acquisition release order"):
-    val freed = List.newBuilder[String]
+    val freed = ListBuffer.empty[String]
     given Releasable[String] = s => { freed += s; () }
     def closeable(name: String): AutoCloseable = () => { freed += name; () }
     Managed.scope: own =>
       own("owned-first")
       own.closing(closeable("closing-second"))
       own("owned-third")
-      assertEquals(freed.result(), Nil, "nothing may be closed while the body is still running")
-    assertEquals(freed.result(), List("owned-third", "closing-second", "owned-first"))
+      assertEquals(freed.toList, Nil, "nothing may be closed while the body is still running")
+    assertEquals(freed.toList, List("owned-third", "closing-second", "owned-first"))
 
   test("closing still closes its resource and the owned Mat when the body throws"):
     var closed = false

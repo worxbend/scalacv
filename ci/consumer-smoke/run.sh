@@ -36,7 +36,9 @@ grep -q "^SCALA-VERSION=$SCALA\$" "$WORK/java.log"
 COMPILER_CP=$(cs fetch --classpath "org.scala-lang:scala3-compiler_3:$SCALA")
 java -cp "$COMPILER_CP" dotty.tools.dotc.Main -java-output-version 17 \
   -classpath "$CP" -d "$WORK" "$ROOT/ci/consumer-smoke/ScalaConsumerSmoke.scala"
-java -cp "$WORK:$CP" ScalaConsumerSmoke | tee "$WORK/scala.log"
+# Same teardown policy as the Java smoke: the marker lines below are the pass criterion.
+out=$(java -cp "$WORK:$CP" ScalaConsumerSmoke 2>&1) || true
+printf '%s\n' "$out" | tee "$WORK/scala.log"
 grep -q '^SCALA-CONSUMER-OK' "$WORK/scala.log"
 grep -q "^OPENCV-ARTIFACT=$OPENCV\$" "$WORK/scala.log"
 grep -q "^OPENBLAS-ARTIFACT=$OPENBLAS\$" "$WORK/scala.log"

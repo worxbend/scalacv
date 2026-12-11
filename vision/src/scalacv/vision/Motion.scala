@@ -257,11 +257,16 @@ object MotionDetector:
         previous = None
         prev
 
-    /** The first frame becomes the baseline; kept, not released. */
+    /** The first frame becomes the baseline; kept, not released. A baseline another call installed meanwhile
+      * is displaced and released, outside the lock.
+      */
     private def installFirstBaseline(current: Managed[Mat]): Motion =
-      gate.locked:
+      val displaced = gate.locked:
         rejectIfClosed()
+        val installed = previous
         previous = Some(current)
+        installed
+      displaced.foreach(_.release())
       Motion.still
 
     /** Diffs `current` against the taken baseline, then makes `current` the new baseline. On failure the
@@ -282,16 +287,20 @@ object MotionDetector:
         if previous.isEmpty then previous = Some(prev)
         else prev.release()
 
-    /** This frame is the new baseline — or, once closed, nobody would release it, so it is freed now. */
+    /** This frame is the new baseline — or, once closed, nobody would release it, so it is freed now. A
+      * baseline another call installed meanwhile is displaced and released. Both release outside the lock.
+      */
     private def installBaseline(current: Managed[Mat]): Unit =
-      gate.locked:
-        if closed then current.release()
-        else previous = Some(current)
+      val displaced = gate.locked:
+        if closed then Some(current)
+        else
+          val installed = previous
+          previous = Some(current)
+          installed
+      displaced.foreach(_.release())
 
     /** The pre-blur kernel. `blurRadius` was validated by the factory, so this cannot throw. */
-    private val blurKernel: Size =
-      val side = Preconditions.kernelSide("frameDifference", blurRadius, "blurRadius").toDouble
-      Size(side, side)
+    private val blurKernel: Size = Preconditions.squareKernel("frameDifference", blurRadius, "blurRadius")
 
     /** FrameDiff's front end: grayscale plus optional blur. A 2-channel `mat` is rejected by the grayscale
       * step, before anything is allocated.

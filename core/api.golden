@@ -622,11 +622,12 @@ final class scalacv.NativeScope
   def size(): int
 final class scalacv.PencilSketchPair
   extends java.lang.Object
-  implements java.io.Serializable, scala.Product
+  implements java.io.Serializable, java.lang.AutoCloseable, scala.Product
   def <init>(scalacv.Managed<org.opencv.core.Mat>, scalacv.Managed<org.opencv.core.Mat>): void
   def _1(): scalacv.Managed<org.opencv.core.Mat>
   def _2(): scalacv.Managed<org.opencv.core.Mat>
   def canEqual(java.lang.Object): boolean
+  def close(): void
   def color(): scalacv.Managed<org.opencv.core.Mat>
   def colour(): scalacv.Managed<org.opencv.core.Mat>
   def copy$default$1(): scalacv.Managed<org.opencv.core.Mat>
@@ -943,11 +944,12 @@ final class scalacv.ThresholdResult
   def value(): double
 final class scalacv.Thresholded
   extends java.lang.Object
-  implements java.io.Serializable, scala.Product
+  implements java.io.Serializable, java.lang.AutoCloseable, scala.Product
   def <init>(scalacv.Managed<org.opencv.core.Mat>, scalacv.ThresholdResult): void
   def _1(): scalacv.Managed<org.opencv.core.Mat>
   def _2(): scalacv.ThresholdResult
   def canEqual(java.lang.Object): boolean
+  def close(): void
   def computed(): scalacv.ThresholdResult
   def copy$default$1(): scalacv.Managed<org.opencv.core.Mat>
   def copy$default$2(): scalacv.ThresholdResult
@@ -1791,6 +1793,9 @@ object scalacv.Preconditions
   def requireRasterPoint(java.lang.String, java.lang.String, scalacv.Point): void
   def requireRasterPoints(java.lang.String, scala.collection.immutable.Seq<scalacv.Point>): void
   def requireRasterRect(java.lang.String, scalacv.Rect): void
+  def requireSobelAperture(java.lang.String, int): void
+  def squareKernel$default$3(): java.lang.String
+  def squareKernel(java.lang.String, int, java.lang.String): scalacv.Size
 object scalacv.Recorder
   extends java.lang.Object
   implements java.io.Serializable

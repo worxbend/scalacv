@@ -3,6 +3,8 @@ package scalacv.vision
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.{CountDownLatch, TimeUnit}
 
+import scalacv.Rejects.interceptAny
+
 import internal.InFlightGate
 
 /** [[internal.InFlightGate]]: drain waits for every entered call, a refused entry is not counted, an
@@ -42,13 +44,7 @@ class InFlightGateTest extends munit.FunSuite:
     gate.enter(())
     Thread.currentThread().interrupt()
     try
-      // munit's intercept treats InterruptedException as fatal and rethrows it, so catch it by hand.
-      val thrown =
-        try
-          gate.drain(())
-          None
-        catch case interrupted: InterruptedException => Some(interrupted)
-      assert(thrown.isDefined, "drain must throw InterruptedException")
+      interceptAny[InterruptedException](gate.drain(())): Unit
       assert(Thread.currentThread().isInterrupted, "the interrupt flag must be restored")
     finally
       Thread.interrupted(): Unit

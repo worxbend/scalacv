@@ -51,7 +51,9 @@ object Ocr:
     */
   def read(image: Image, engine: OcrEngine, preprocess: Boolean = true): OcrResult =
     if preprocess then
-      val prepared = image.copy.forOcr()
+      // A colour input goes straight to grey: cloning it first would copy every channel only to drop them.
+      val start = if image.channels >= 3 then Image.wrap(Mats.grayscale(image.mat)) else image.copy
+      val prepared = start.forOcr()
       Cleanup.releasingAfter(prepared.close())(engine.recognize(prepared))
     else engine.recognize(image)
 

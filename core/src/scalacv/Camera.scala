@@ -143,8 +143,8 @@ final class Camera private[scalacv] (private val handle: Managed[VideoCapture], 
     * path).
     *
     * @param fps
-    *   frames per second for the output; `0` derives it from the source, falling back to 30 when the source
-    *   does not report one (common for a camera).
+    *   frames per second for the output; any value not above 0 (`0`, a negative, `NaN`, `-Infinity`) derives
+    *   it from the source, falling back to 30 when the source rate is unusable (common for a camera).
     * @param codec
     *   defaults to `Codec.Mjpg`, the one codec videoio can always write — which means `path` should end in
     *   `.avi`, since MJPG does not open in an `.mp4` or `.mkv` container.
@@ -154,7 +154,8 @@ final class Camera private[scalacv] (private val handle: Managed[VideoCapture], 
     *   blocking reads at EOF.
     * @throws IllegalArgumentException
     *   if `transform` returns a frame that is not 8-bit ([[Recorder.write]] rejects it), if
-    *   `attemptsPerFrame` is less than 1, or if `fps` is infinite.
+    *   `attemptsPerFrame` is less than 1, or if `fps` is `+Infinity` and at least one frame is written
+    *   ([[Recorder.open]] rejects it).
     */
   def recordTo(
       path: String,

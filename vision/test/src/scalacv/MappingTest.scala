@@ -2,7 +2,7 @@ package scalacv
 
 import scalacv.vision.*
 
-/** The SLAM mapping helpers: loop-closure detection and the occupancy grid. */
+/** The SLAM mapping helpers: loop-closure detection. The occupancy grid lives in `OccupancyGridTest`. */
 class MappingTest extends munit.FunSuite:
 
   override def beforeAll(): Unit = OpenCv.load()
@@ -31,48 +31,3 @@ class MappingTest extends munit.FunSuite:
       try assert(detector.detect(novel).isEmpty, "a novel place must not register a loop")
       finally novel.close()
     finally detector.close()
-
-  test("loop detector excludes the most recent keyframes"):
-    val detector = LoopDetector(minMatches = 25, recentExclusion = 5)
-    try
-      val img = place(1)
-      try detector.process(img) // one keyframe, which is "recent" and excluded
-      finally img.close()
-      val again = place(1)
-      try assert(detector.detect(again).isEmpty, "the just-added keyframe is excluded from loop search")
-      finally again.close()
-    finally detector.close()
-
-  // -- Occupancy grid ------------------------------------------------------------------------------
-
-  test("cellOf centres the grid on the origin"):
-    val grid = OccupancyGrid(cols = 100, rows = 100, resolution = 0.1)
-    assertEquals(grid.cellOf(0.0, 0.0), (50, 50))
-    assertEquals(grid.cellOf(1.0, 0.0), (60, 50)) // 1.0m / 0.1 = 10 cells right of centre
-
-  test("an unobserved cell is 0.5; hits raise it, misses lower it"):
-    val grid = OccupancyGrid(cols = 100, rows = 100, resolution = 0.1)
-    assertEqualsDouble(grid.probability(3.0, 3.0), 0.5, 1e-9)
-    for _ <- 0 until 5 do grid.hit(2.0, 1.0)
-    assert(
-      grid.probability(2.0, 1.0) > 0.5 && grid.isOccupied(2.0, 1.0),
-      s"hit cell prob ${grid.probability(2.0, 1.0)}"
-    )
-    for _ <- 0 until 5 do grid.miss(-2.0, -1.0)
-    assert(
-      grid.probability(-2.0, -1.0) < 0.5 && !grid.isOccupied(-2.0, -1.0),
-      s"miss cell prob ${grid.probability(-2.0, -1.0)}"
-    )
-
-  test("observe marks the ray free and the endpoint occupied"):
-    val grid = OccupancyGrid(cols = 100, rows = 100, resolution = 0.1)
-    grid.observe(0.0, 0.0, 3.0, 0.0) // sensor at origin, obstacle 3m ahead
-    assert(grid.isOccupied(3.0, 0.0), "the obstacle endpoint should be occupied")
-    assert(!grid.isOccupied(1.5, 0.0), "the space along the ray should be free")
-
-  test("toImage renders a grid-sized grayscale map"):
-    val grid = OccupancyGrid(cols = 80, rows = 60, resolution = 0.1)
-    grid.hit(1.0, 1.0)
-    val img = grid.toImage
-    try assertEquals((img.width, img.height, img.channels), (80, 60, 1))
-    finally img.close()

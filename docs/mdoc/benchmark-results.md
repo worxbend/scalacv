@@ -147,6 +147,8 @@ Benchmark: `ToBufferedImageBench`, across sizes and channel counts.
 | 3840×2160, ch=3 | 12540.3 ±111 µs | 5446.1 ±68 µs | **−57%** |
 | 3840×2160, ch=4 | 12965.6 ±134 µs | 8121.1 ±75 µs | **−37%** |
 
+These figures were measured with a full-array hash of the output in the timed body, so both columns include that hash's cost; the bench now consumes only the array length there.
+
 The commit records that the confidence intervals are non-overlapping at every point — this is the one place on the page where the reading rule was applied row by row and written down.
 
 **What it means for you.** Displaying a live 1080p feed costs about half what it used to per frame. It is still ~1 ms of pure copying at 1080p, though, so on-screen display remains a real per-frame cost you should measure rather than assume away.

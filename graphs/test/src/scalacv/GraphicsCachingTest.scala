@@ -1,5 +1,6 @@
 package scalacv
 
+import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.{Callable, CountDownLatch, Executors, TimeUnit}
 
 import scalacv.BoundsAssertions.assertBoundsNear
@@ -10,10 +11,11 @@ import scalacv.graphs.*
 class GraphicsCachingTest extends munit.FunSuite:
   /** [[LinearMeasurer]] metrics at a glyph width the test can change, counting every measurement. */
   private class CountingMeasurer extends TextMeasurer:
-    var calls = 0
+    private val counter = AtomicInteger()
     var width = 10.0
+    def calls: Int = counter.get
     def measure(text: String, font: Font, scale: Double): TextMetrics =
-      calls += 1
+      counter.incrementAndGet(): Unit
       LinearMeasurer(width, lineHeight = 8).measure(text, font, scale)
 
   test("session metrics reuse exact keys and clear releases retained text and invalidates results"):

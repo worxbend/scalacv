@@ -7,7 +7,13 @@ import scalacv.vision.*
 /** Encodes a payload into a QR code, then decodes it back — a round trip with no fixture file. */
 object QrDecode:
 
-  /** Decodes every QR code in the image. Pure. */
+  /** Decodes every QR code in the image.
+    *
+    * @throws IllegalArgumentException
+    *   if `image` is empty.
+    * @throws CvError.NativeCall
+    *   if OpenCV detection fails.
+    */
   def run(image: Mat): Seq[String] = Qr.detectAndDecode(image).map(_.text)
 
   /** Loads the natives, encodes `payload` into a QR code and returns every payload decoded back from it. */
