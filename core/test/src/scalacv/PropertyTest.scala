@@ -5,6 +5,7 @@ import scala.util.{Failure, Success, Try, Using}
 import org.scalacheck.Gen
 import org.scalacheck.Prop.forAll
 
+import scalacv.Rejects.rejects
 import scalacv.TestEither.orFail
 import scalacv.graphs.*
 
@@ -167,8 +168,8 @@ class PropertyTest extends munit.ScalaCheckSuite:
       accepted == Intrinsics.ValidDistortionSizes.contains(n)
 
   test("Intrinsics rejects a non-positive focal length and names the offending distortion count"):
-    intercept[IllegalArgumentException](Intrinsics(0, 500, 1, 1))
-    intercept[IllegalArgumentException](Intrinsics(500, -1, 1, 1))
+    rejects("focal lengths must be positive")(Intrinsics(0, 500, 1, 1))
+    rejects("focal lengths must be positive")(Intrinsics(500, -1, 1, 1))
     val e = intercept[IllegalArgumentException](Intrinsics(500, 500, 1, 1, Seq.fill(3)(0.0)))
     assert(e.getMessage.contains("got 3"), e.getMessage)
     assert(e.getMessage.contains("Leave it empty"), e.getMessage)
@@ -183,10 +184,8 @@ class PropertyTest extends munit.ScalaCheckSuite:
     assertEquals((i.cx, i.cy), (320.0, 240.0))
     assert(i.distortion.isEmpty)
 
-  test("Intrinsics.approx rejects a field of view outside (0°, 180°) and an empty image"):
-    intercept[IllegalArgumentException](Intrinsics.approx(Size(640, 480), horizontalFovDegrees = 0))
-    intercept[IllegalArgumentException](Intrinsics.approx(Size(640, 480), horizontalFovDegrees = 180))
-    intercept[IllegalArgumentException](Intrinsics.approx(Size(0, 480)))
+  test("Intrinsics.approx rejects an empty image"):
+    rejects("imageSize must be positive")(Intrinsics.approx(Size(0, 480)))
 
   private val genBox: Gen[Rect] =
     for

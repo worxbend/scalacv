@@ -8,7 +8,8 @@ import scalacv.Size
 private[vision] object TensorShape:
   def validate(output: Mat, imageSize: Size): Vector[Int] =
     require(
-      imageSize.width.isFinite && imageSize.height.isFinite && imageSize.width >= 1 && imageSize.height >= 1 &&
+      imageSize.width.isFinite && imageSize.height.isFinite &&
+        imageSize.width >= 1 && imageSize.height >= 1 &&
         imageSize.width <= Int.MaxValue && imageSize.height <= Int.MaxValue,
       s"image size must be finite and at least one pixel, got ${imageSize.width}x${imageSize.height}"
     )

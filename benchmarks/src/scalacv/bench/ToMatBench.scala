@@ -15,6 +15,8 @@ import scalacv.*
   */
 object ToMatBench:
 
+  private val Iterations = Bench.FrameIterations(uhd = 500, fhd = 2000, vga = 8000)
+
   private def bgr(w: Int, h: Int): BufferedImage =
     val bi = BufferedImage(w, h, BufferedImage.TYPE_3BYTE_BGR)
     val g = bi.getGraphics
@@ -45,18 +47,17 @@ object ToMatBench:
 
     // Correctness: hash the resulting Mat so before/after is provably pixel-exact.
     println("=== fromBufferedImage output hashes (must be identical before/after) ===")
-    for (w, h) <- sizes; (name, mk) <- Sources do
+    for FrameSize(w, h) <- sizes; (name, mk) <- Sources do
       Using.resource(Image.fromBufferedImage(mk(w, h))): img =>
         println(f"${w}x$h%-9s $name%-10s hash=${PixelHash.of(img.mat)}%d")
 
     val results =
       for
-        (w, h) <- sizes
+        FrameSize(w, h) <- sizes
         (name, mk) <- Sources
       yield
         val src = mk(w, h)
-        val iters = Bench.iterationsFor(w, uhd = 500, fhd = 2000, vga = 8000)
-        Bench.measure(f"fromBufferedImage ${w}x$h $name", warmup = iters / 3, iterations = iters):
+        Bench.measureFrame(f"fromBufferedImage ${w}x$h $name", w, Iterations):
           Using.resource(Image.fromBufferedImage(src))(img => Bench.blackhole(img.width))
 
     Bench.report("fromBufferedImage", results)

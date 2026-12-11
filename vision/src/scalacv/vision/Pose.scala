@@ -78,14 +78,20 @@ object PoseTopology:
     )
   )
 
-  /** [[Hand21]]'s wrist landmark index. */
-  private[vision] val Hand21Wrist: Int = 0
+  /** [[Hand21]]'s wrist landmark index: the first keypoint of a hand pose, the root every finger hangs from.
+    */
+  val Hand21Wrist: Int = 0
 
-  /** The tip landmark index of `finger` in [[Hand21]]. */
-  private[vision] def hand21Tip(finger: Hand21Finger): Int = hand21FingerBase(finger) + 3
+  /** The tip landmark index of `finger` in [[Hand21]], e.g. `8` for [[Hand21Finger.Index]]. Index a hand
+    * [[Pose]]'s keypoints with it instead of hard-coding MediaPipe's numbering.
+    */
+  def hand21Tip(finger: Hand21Finger): Int = hand21FingerBase(finger) + 3
 
-  /** The joint two landmarks below the tip of `finger` in [[Hand21]]: the thumb's MCP, or a finger's PIP. */
-  private[vision] def hand21Pip(finger: Hand21Finger): Int = hand21FingerBase(finger) + 1
+  /** The joint two landmarks below the tip of `finger` in [[Hand21]]: the thumb's MCP, or a finger's PIP,
+    * e.g. `6` for [[Hand21Finger.Index]]. A finger whose tip lies farther from the wrist than this joint is
+    * extended — the test [[GestureRecognizer]] uses.
+    */
+  def hand21Pip(finger: Hand21Finger): Int = hand21FingerBase(finger) + 1
 
   /** Each finger's four landmarks follow the wrist, base joint first. */
   private def hand21FingerBase(finger: Hand21Finger): Int = 1 + finger.ordinal * 4
@@ -102,8 +108,10 @@ object PoseTopology:
       Seq((Hand21Wrist, base)) ++ (0 until 3).map(k => (base + k, base + k + 1))
     PoseTopology(names, edges)
 
-/** The five fingers of a [[PoseTopology.Hand21]] hand, in landmark order (thumb first). */
-private[vision] enum Hand21Finger:
+/** The five fingers of a [[PoseTopology.Hand21]] hand, in landmark order (thumb first). Pass one to
+  * [[PoseTopology.hand21Tip]] or [[PoseTopology.hand21Pip]] for its landmark indices.
+  */
+enum Hand21Finger:
   case Thumb, Index, Middle, Ring, Pinky
 
   /** The lowercase prefix of this finger's landmark names, e.g. `thumb` in `thumb_tip`. */

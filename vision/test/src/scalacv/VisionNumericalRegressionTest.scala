@@ -14,7 +14,7 @@ class VisionNumericalRegressionTest extends munit.FunSuite:
   test("navigation local support does not sample neighboring bands"):
     Using.resource(Image.blank(15, 10, Scalar.Black)): image =>
       Managed.use(image.mat.submat(Rect(0, 0, 5, 10).toCv)): left =>
-        val _ = left.setTo(CvScalar.all(255))
+        Mats.fill(left, CvScalar.all(255))
       val result = Navigator.steer(image, 0.3, 0.8)
       assertEquals(result.centreNearness, 0.0)
       assertEquals(result.steering, Steering.Straight)
@@ -169,11 +169,11 @@ class VisionNumericalRegressionTest extends munit.FunSuite:
 
   test("measured navigation keeps pixel thresholds and treats unknown as blocked"):
     Managed.use(Mat(40, 300, CvType.CV_32F, CvScalar(1))): pixels =>
-      Managed.use(pixels.submat(0, 40, 145, 155))(_.setTo(CvScalar(10))): Unit
+      Managed.use(pixels.submat(0, 40, 145, 155))(Mats.fill(_, CvScalar(10)))
       Using.resource(DisparityMeasurement.fromPixels(pixels)): d =>
         assert(Navigator.steerMeasured(d, 8, 20).steering != Steering.Straight)
         assertEqualsDouble(d.at(150, 10).orFail("a measured disparity at (150, 10)"), 10, 1e-9)
-      val _ = pixels.setTo(CvScalar(-1))
+      Mats.fill(pixels, CvScalar(-1))
       Using.resource(DisparityMeasurement.fromPixels(pixels)): d =>
         assertEquals(Navigator.steerMeasured(d, 8, 20).steering, Steering.Stop)
         assertEquals(Navigator.steerMeasured(d, 8, 20.1).steering, Steering.Stop)
@@ -232,7 +232,7 @@ class VisionNumericalRegressionTest extends munit.FunSuite:
     try
       image.mat.put(20, 150, Array(255.toByte))
       assertEquals(Navigator.steer(image).steering, Steering.Straight)
-      Managed.use(image.mat.submat(0, 40, 145, 155))(_.setTo(CvScalar(255))): Unit
+      Managed.use(image.mat.submat(0, 40, 145, 155))(Mats.fill(_, CvScalar(255)))
       assert(Navigator.steer(image).steering != Steering.Straight)
     finally image.close()
 
@@ -256,6 +256,6 @@ class VisionNumericalRegressionTest extends munit.FunSuite:
 
   test("narrow persistent obstacle is not diluted by the whole band"):
     Managed.use(Mat.zeros(60, 300, CvType.CV_8UC1)): m =>
-      Managed.use(m.submat(0, 60, 145, 155))(_.setTo(CvScalar(255))): Unit
+      Managed.use(m.submat(0, 60, 145, 155))(Mats.fill(_, CvScalar(255)))
       Using.resource(Image.wrap(Managed(m.clone()))): image =>
         assert(Navigator.steer(image).steering != Steering.Straight)

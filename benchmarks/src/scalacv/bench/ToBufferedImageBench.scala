@@ -17,6 +17,8 @@ import scalacv.*
   */
 object ToBufferedImageBench:
 
+  private val Iterations = Bench.FrameIterations(uhd = 400, fhd = 1500, vga = 6000)
+
   /** The backing bytes of an 8-bit `img`; every image `toBufferedImage` returns here is byte-backed. */
   private def pixels(img: BufferedImage): Array[Byte] =
     img.getRaster.getDataBuffer match
@@ -40,16 +42,13 @@ object ToBufferedImageBench:
 
     // Correctness: print a hash per (size, channels) so before/after can be diffed by eye and in CI.
     println("=== toBufferedImage output hashes (must be identical before/after) ===")
-    for (w, h) <- sizes; ch <- channels do
+    for FrameSize(w, h) <- sizes; ch <- channels do
       Using.resource(fixture(w, h, ch)): img =>
         println(f"${w}x$h%-9s ch=$ch  hash=${hashOf(img.toBufferedImage)}%d")
 
     val results =
-      for (w, h) <- sizes; ch <- channels yield
-        // Warmup/iteration counts scale down for the big frames so the run stays a few seconds.
-        val iters = Bench.iterationsFor(w, uhd = 400, fhd = 1500, vga = 6000)
-        Using.resource(fixture(w, h, ch)): img =>
-          Bench.measure(f"toBufferedImage ${w}x$h ch=$ch", warmup = iters / 3, iterations = iters):
-            Bench.blackhole(pixels(img.toBufferedImage))
+      for FrameSize(w, h) <- sizes; ch <- channels yield Using.resource(fixture(w, h, ch)): img =>
+        Bench.measureFrame(f"toBufferedImage ${w}x$h ch=$ch", w, Iterations):
+          Bench.blackhole(pixels(img.toBufferedImage))
 
     Bench.report("toBufferedImage", results)

@@ -223,6 +223,15 @@ final class Image private (private val handle: Managed[Mat]) extends AutoCloseab
     */
   def rotate(degrees: Double, scale: Double = 1.0): Image = transform(_.rotated(degrees, scale))
 
+  /** Rotates by an arbitrary angle (degrees, counter-clockwise) at scale 1, expanding the canvas so no corner
+    * is clipped and filling the exposed corners with `color` — white for a scanned page, say.
+    *
+    * @throws IllegalArgumentException
+    *   if `degrees` is not finite, or if the expanded canvas would be empty or wider or taller than
+    *   `Int.MaxValue` pixels.
+    */
+  def rotate(degrees: Double, color: Scalar): Image = transform(_.rotated(degrees, color = color))
+
   /** Removes lens distortion using calibrated camera [[Intrinsics]], straightening the lines a real lens
     * bends. With an uncalibrated [[Intrinsics.approx]] guess (no distortion) this is a plain copy. Given a
     * `scalacv.vision.Calibration` value, the `undistort(calibration)` extension overload (in

@@ -10,6 +10,7 @@ from support import load_script
 
 release = load_script("validate-release")
 published = load_script("verify-published")
+RELEASE_SUFFIXES = published.RELEASE_SUFFIXES
 compatibility = load_script("binary-compatibility")
 
 
@@ -123,8 +124,8 @@ class PublishedFilesTest(unittest.TestCase):
 
     def test_exact_release_payload(self):
         data = {"meta": {"group": "com.worxbend", "id": "scalacv_3", "version": "0.4.3"},
-                "payload": [["ref:v0:hash:/tmp/out.jar", f"scalacv_3-0.4.3{suffix}"] for suffix in
-                            (".pom", ".jar", "-sources.jar", "-javadoc.jar")]}
+                "payload": [["ref:v0:hash:/tmp/out.jar", f"scalacv_3-0.4.3{suffix}"]
+                            for suffix in RELEASE_SUFFIXES]}
         files = published.artifact_files(data, "scalacv_3", "0.4.3")
         self.assertEqual(4, len(files))
         self.assertTrue(all(path == Path("/tmp/out.jar") for path, _ in files))

@@ -119,7 +119,7 @@ class ExamplesTest extends munit.FunSuite:
     TempDirs.withTempDirectory("scalacv-readme-"): dir =>
       val input = dir.resolve("shapes.png")
       Fixtures.shapes().use(m => Images.write(input, m)).orFail
-      try
+      Cleanup.releasingAfter(Files.deleteIfExists(edges): Unit):
         snippets.foreach: (name, snippet) =>
           Files.deleteIfExists(edges): Unit
           snippet(input.toString).orFail
@@ -127,7 +127,6 @@ class ExamplesTest extends munit.FunSuite:
             assertEquals(m.channels, 1, name)
             assert(Core.countNonZero(m) > 0, s"$name wrote a blank edges.png")
           }
-      finally Files.deleteIfExists(edges): Unit
 
   test("every README edge snippet answers a missing input with a DecodeFailed naming the path"):
     val missing = "/no/such/scalacv-readme.png"

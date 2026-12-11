@@ -619,11 +619,17 @@ final class scalacv.vision.OccupancyGrid
   def cellOf(double, double): scala.Tuple2<java.lang.Object, java.lang.Object>
   def cols(): int
   def hit(double, double): void
+  def hit(scalacv.Point): void
   def isOccupied$default$3(): double
   def isOccupied(double, double, double): boolean
+  def isOccupied(scalacv.Point): boolean
+  def isOccupied(scalacv.Point, double): boolean
   def miss(double, double): void
+  def miss(scalacv.Point): void
   def observe(double, double, double, double): void
+  def observe(scalacv.Point, scalacv.Point): void
   def probability(double, double): double
+  def probability(scalacv.Point): double
   def resolution(): double
   def rows(): int
   def toImage(): scalacv.Image
@@ -1121,6 +1127,7 @@ object scalacv.vision.FaceDetect
   def create(java.lang.String, scalacv.Size, float, float): scala.util.Either<scalacv.CvError, scalacv.Managed<org.opencv.objdetect.FaceDetectorYN>>
   def create(java.nio.file.Path, scalacv.Size): scala.util.Either<scalacv.CvError, scalacv.Managed<org.opencv.objdetect.FaceDetectorYN>>
   def create(java.nio.file.Path, scalacv.Size, float, float): scala.util.Either<scalacv.CvError, scalacv.Managed<org.opencv.objdetect.FaceDetectorYN>>
+  def decodeFaces(org.opencv.core.Mat): scala.collection.immutable.Seq<scalacv.vision.Face>
   def detect(org.opencv.objdetect.FaceDetectorYN, org.opencv.core.Mat): scala.collection.immutable.Seq<scalacv.vision.Face>
   def downloadModel(java.nio.file.Path): scala.util.Either<scalacv.CvError, java.nio.file.Path>
   def fromRow(float[]): scalacv.vision.Face
@@ -1386,6 +1393,7 @@ object scalacv.vision.OccupancyGrid
   def apply$default$3(): double
   def apply(int, int, double): scalacv.vision.OccupancyGrid
   static final val scalacv$vision$OccupancyGrid$$$Clamp: double
+  static final val scalacv$vision$OccupancyGrid$$$DefaultOccupiedThreshold: double
   static final val scalacv$vision$OccupancyGrid$$$LogHit: double
   static final val scalacv$vision$OccupancyGrid$$$LogMiss: double
   static final val scalacv$vision$OccupancyGrid$$$MaxIntCell: java.math.BigDecimal
@@ -1537,6 +1545,7 @@ object scalacv.vision.Segmenter
   implements java.io.Serializable
   def decodeMask$default$3(): float
   def decodeMask(org.opencv.core.Mat, scalacv.Size, float): scalacv.Image
+  def requireThreshold(float): void
 object scalacv.vision.Steering
   extends java.lang.Object
   implements java.io.Serializable, scala.deriving.Mirror$Sum

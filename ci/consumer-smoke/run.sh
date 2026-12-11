@@ -10,11 +10,13 @@ export COURSIER_CACHE="$WORK/cache"
 printf 'Consumer evidence: %s\n' "$WORK"
 java -version
 # The natives coordinates a consumer adds by hand (the published POMs carry only the classifier-less
-# opencv). Both smoke programs print the OpenCV artifact version baked into scalacv.Build, and the
-# greps below pin it to this value: a Scala Steward bump of Deps.opencv that leaves this script behind
-# fails here instead of silently testing the new library against the old natives.
+# opencv), and the Scala floor compiler. Both smoke programs print the OpenCV and OpenBLAS artifact
+# versions and the Scala version baked into scalacv.Build, and the greps below pin them to these
+# values: a Scala Steward bump in build.mill's Deps that leaves this script behind fails here instead
+# of silently testing the new library against the old natives or compiler.
 OPENCV=4.14.0-1.5.14
 OPENBLAS=0.3.34-1.5.14
+SCALA=3.3.8
 CP=$(cs fetch --classpath --no-default -r "$REPOSITORY" -r https://repo.maven.apache.org/maven2 \
   "com.worxbend:scalacv_3:$VERSION" \
   "com.worxbend:scalacv-vision_3:$VERSION" \
@@ -28,10 +30,14 @@ out=$(java -cp "$WORK:$CP" ConsumerSmoke 2>&1) || true
 printf '%s\n' "$out" | tee "$WORK/java.log"
 grep -q '^CONSUMER-OK' "$WORK/java.log"
 grep -q "^OPENCV-ARTIFACT=$OPENCV\$" "$WORK/java.log"
+grep -q "^OPENBLAS-ARTIFACT=$OPENBLAS\$" "$WORK/java.log"
+grep -q "^SCALA-VERSION=$SCALA\$" "$WORK/java.log"
 # Exact floor compiler, kept OFF the consumer runtime classpath.
-COMPILER_CP=$(cs fetch --classpath org.scala-lang:scala3-compiler_3:3.3.8)
+COMPILER_CP=$(cs fetch --classpath "org.scala-lang:scala3-compiler_3:$SCALA")
 java -cp "$COMPILER_CP" dotty.tools.dotc.Main -java-output-version 17 \
   -classpath "$CP" -d "$WORK" "$ROOT/ci/consumer-smoke/ScalaConsumerSmoke.scala"
 java -cp "$WORK:$CP" ScalaConsumerSmoke | tee "$WORK/scala.log"
 grep -q '^SCALA-CONSUMER-OK' "$WORK/scala.log"
 grep -q "^OPENCV-ARTIFACT=$OPENCV\$" "$WORK/scala.log"
+grep -q "^OPENBLAS-ARTIFACT=$OPENBLAS\$" "$WORK/scala.log"
+grep -q "^SCALA-VERSION=$SCALA\$" "$WORK/scala.log"

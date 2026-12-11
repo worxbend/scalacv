@@ -103,12 +103,14 @@ trait MotionDetector extends AutoCloseable:
     * @throws CvError.NativeCall
     *   for [[MotionDetector.backgroundSubtraction]], if OpenCV cannot build the replacement model; the
     *   detector keeps its previous model.
+    * @throws java.lang.InterruptedException
+    *   if interrupted while waiting for an in-flight [[detect]] to finish; the interrupt flag is restored and
+    *   the detector keeps its state.
     */
   def reset(): Unit
 
   /** Releases native memory. Idempotent. After `close`, [[detect]] throws `IllegalStateException` rather than
-    * quietly re-arming on a frame that nothing would ever release ([[MotionDetector.backgroundSubtraction]]'s
-    * detector already did so, through its `Managed` model); [[reset]] stays legal.
+    * quietly re-arming on a frame that nothing would ever release; [[reset]] stays legal and is a no-op.
     */
   def close(): Unit = ()
 

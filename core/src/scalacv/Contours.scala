@@ -40,10 +40,16 @@ final case class Contour(points: Seq[Point]):
     * re-deriving that convention by hand is how the two drift apart.
     *
     * An empty contour yields a zero rect instead of reaching native code, which would throw.
+    *
+    * @throws IllegalArgumentException
+    *   if a point is non-finite or outside `Int` range: native code casts each coordinate to `int`, so the
+    *   box would be built from wrapped values.
     */
   lazy val boundingRect: Rect =
     if isEmpty then Rect(0, 0, 0, 0)
-    else withPoint2fMat(m => Rect.from(Cv.orThrow("boundingRect")(Imgproc.boundingRect(m))))
+    else
+      Preconditions.requireRasterPoints("boundingRect", points)
+      withPoint2fMat(m => Rect.from(Cv.orThrow("boundingRect")(Imgproc.boundingRect(m))))
 
   /** Enclosed area in pixels, via the shoelace formula (`Imgproc.contourArea`).
     *
@@ -81,12 +87,16 @@ final case class Contour(points: Seq[Point]):
     * selected as indices into this contour, which are mapped back to the original points (so the hull's
     * vertices are exactly points of this contour, not re-derived), with OpenCV's default orientation.
     *
-    * Integral points go to `Imgproc.convexHull`. Its Java binding takes only an integer `MatOfPoint`, which
-    * would truncate fractional coordinates and keep or drop the wrong vertices, so a contour with any
-    * fractional point is hulled in Scala instead (Andrew's monotone chain, interior collinear points
-    * excluded).
+    * Whole points within `Int` range go to `Imgproc.convexHull`. Its Java binding takes only an integer
+    * `MatOfPoint`, which would truncate fractional coordinates and wrap ones beyond `Int` range, keeping or
+    * dropping the wrong vertices, so any other contour is hulled in Scala instead (Andrew's monotone chain,
+    * interior collinear points excluded).
+    *
+    * @throws IllegalArgumentException
+    *   if a point is NaN or infinite: no hull is defined for it.
     */
   lazy val convexHull: Contour =
+    requireFinitePoints("convexHull")
     if isEmpty then this
     else Contour(hullIndices.iterator.map(i => indexed(i)).toIndexedSeq)
 
@@ -96,8 +106,15 @@ final case class Contour(points: Seq[Point]):
     */
   private lazy val indexed: IndexedSeq[Point] = points.toIndexedSeq
 
+  /** Finite only, unlike [[Preconditions.requireRasterPoints]]: whole points beyond `Int` range are valid for
+    * the Scala hull. The message is by-name, so `points(firstBad)` is only read on failure.
+    */
+  private def requireFinitePoints(op: String): Unit =
+    val firstBad = points.indexWhere(p => !p.isFinite)
+    require(firstBad < 0, s"$op: points($firstBad) must be finite, got ${points(firstBad)}")
+
   private def hullIndices: IndexedSeq[Int] =
-    if points.forall(p => p.x.isWhole && p.y.isWhole) then
+    if points.forall(p => p.x.isWhole && p.y.isWhole && Preconditions.inRasterRange(p)) then
       withPointMat: m =>
         Managed(MatOfInt()).use: idx =>
           Cv.orThrow("convexHull")(Imgproc.convexHull(m, idx))

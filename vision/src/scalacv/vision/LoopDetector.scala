@@ -25,10 +25,9 @@ final case class LoopClosure(keyframe: Int, matches: Int, score: Double)
   *
   * Each keyframe owns a native ORB descriptor Mat, so an unbounded run accumulates native memory. Pass
   * `maxKeyframes` to cap the number kept **live**: once exceeded, the oldest keyframes are evicted and their
-  * descriptors freed. A bounded deque stores (stable ID, descriptors), without permanent tombstones. A
+  * descriptors freed. Only live keyframes take memory; an evicted one leaves nothing behind. A
   * [[LoopClosure.keyframe]] ID is never reassigned during a run; evicted IDs are no longer searchable. The
-  * default is unbounded, preserving the original behaviour; a bounded detector trades old-place recall for a
-  * fixed memory ceiling.
+  * default is unbounded; a bounded detector trades old-place recall for a fixed memory ceiling.
   */
 final class LoopDetector private (
     maxFeatures: Int,
@@ -47,10 +46,13 @@ final class LoopDetector private (
   private var nextId = 0
 
   /** Stores a keyframe with a stable monotonic ID. Eviction does not renumber surviving IDs. After close,
-    * this reusable store starts again at ID zero, as before.
+    * this reusable store starts again at ID zero.
     *
     * @throws IllegalArgumentException
-    *   if keyframe IDs are exhausted; [[close]] the detector to start again at zero.
+    *   if keyframe IDs are exhausted ([[close]] the detector to start again at zero), or `image` has 2
+    *   channels (neither grey nor convertible to grey).
+    * @throws CvError.NativeCall
+    *   if ORB feature detection fails; the store is unchanged.
     */
   def addKeyframe(image: Image): Int =
     checkId()
@@ -66,7 +68,17 @@ final class LoopDetector private (
     while keyframes.size > maxKeyframes do keyframes.removeHead().descriptors.close()
     id
 
-  /** Matches without storing the image, ignoring the most recent `recentExclusion` IDs. */
+  /** Matches without storing the image, ignoring the most recent `recentExclusion` IDs.
+    *
+    * Returns `None` when the frame yields no features, when no stored keyframe is old enough to be eligible
+    * (an empty store, or every keyframe within `recentExclusion`), or when the best keyframe has fewer than
+    * `minMatches` matches.
+    *
+    * @throws IllegalArgumentException
+    *   if `image` has 2 channels (neither grey nor convertible to grey).
+    * @throws CvError.NativeCall
+    *   if ORB feature detection or matching fails; the store is unchanged.
+    */
   def detect(image: Image): Option[LoopClosure] =
     val current = Features.detect(image, maxFeatures)
     Cleanup.releasingAfter(current.close())(score(current))
@@ -85,10 +97,14 @@ final class LoopDetector private (
         .filter(_.matches >= minMatches)
         .map(c => LoopClosure(c.keyframe, c.matches, c.matches.toDouble / math.max(1, current.size)))
 
-  /** Detects then records a keyframe, extracting its owned descriptors only once.
+  /** Detects then records a keyframe, extracting its owned descriptors only once. The result is what
+    * [[detect]] would return before the keyframe is added.
     *
     * @throws IllegalArgumentException
-    *   if keyframe IDs are exhausted; [[close]] the detector to start again at zero.
+    *   if keyframe IDs are exhausted ([[close]] the detector to start again at zero), or `image` has 2
+    *   channels (neither grey nor convertible to grey).
+    * @throws CvError.NativeCall
+    *   if ORB feature detection or matching fails; the store is unchanged.
     */
   def process(image: Image): Option[LoopClosure] =
     checkId()
@@ -97,7 +113,7 @@ final class LoopDetector private (
     store(current): Unit
     loop
 
-  /** Number of live keyframes; both descriptor and heap-entry storage are bounded by the cap. */
+  /** Number of live keyframes; never more than `maxKeyframes`. */
   def keyframeCount: Int = keyframes.size
 
   /** Releases the store and resets IDs. Idempotent; the detector remains reusable. */
@@ -119,7 +135,7 @@ object LoopDetector:
     *   how many of the most recent keyframes to ignore (they are always similar to now).
     * @param maxKeyframes
     *   the most keyframes to keep live before evicting the oldest and freeing their descriptors. Defaults to
-    *   unbounded (the original behaviour); set it to cap native memory over a long run.
+    *   unbounded; set it to cap native memory over a long run.
     * @throws IllegalArgumentException
     *   if `maxFeatures`, `minMatches` or `maxKeyframes` is not positive, or `recentExclusion` is negative.
     */

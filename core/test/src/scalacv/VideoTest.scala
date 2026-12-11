@@ -207,7 +207,7 @@ class VideoTest extends SuiteTempDirectories:
   test("framesCopied hands back owned Mats that outlive the iterator and the scope"):
     val file = writeFixtureVideo()
     val copies = withFixtureCapture(file)(capture => Video.framesCopied(capture)(_.take(4).toVector))
-    try
+    Cleanup.releasingEachAfter(copies)(_.release()):
       assertEquals(copies.size, 4)
       val mats = copies.map(_.get)
       assertEquals(mats.map(_.getNativeObjAddr).distinct.size, 4, "the copies alias each other")
@@ -216,13 +216,12 @@ class VideoTest extends SuiteTempDirectories:
       for (m, i) <- mats.zipWithIndex do
         assert(!m.empty(), s"copy $i was released with the iterator")
         assertIsFrame(m, i)
-    finally copies.foreach(_.release())
 
   test("framesCopied only copies what is pulled"):
     val file = writeFixtureVideo()
     val copies = withFixtureCapture(file)(capture => Video.framesCopied(capture)(_.take(2).toVector))
-    try assertEquals(copies.size, 2)
-    finally copies.foreach(_.release())
+    Cleanup.releasingEachAfter(copies)(_.release()):
+      assertEquals(copies.size, 2)
 
   test("opening a nonexistent path is a Left, not a capture that yields no frames"):
     val missing = suiteTempDirectory("scalacv-video").resolve("no-such-video.avi").toString

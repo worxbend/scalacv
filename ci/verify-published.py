@@ -15,6 +15,9 @@ import urllib.request
 
 from release_modules import ARTIFACTS, mill, pathref, release_tag_from_env
 CENTRAL = "https://repo.maven.apache.org/maven2"
+GROUP = "com.worxbend"
+# The POM, binary, source and javadoc jar every published module must carry, as file-name suffixes.
+RELEASE_SUFFIXES = (".pom", ".jar", "-sources.jar", "-javadoc.jar")
 
 
 def request_headers(repository: str) -> dict[str, str]:
@@ -27,14 +30,14 @@ def request_headers(repository: str) -> dict[str, str]:
 
 
 def artifact_files(data: dict, artifact: str, version: str) -> list[tuple[Path, str]]:
-    if data["meta"] != {"group": "com.worxbend", "id": artifact, "version": version}:
+    if data["meta"] != {"group": GROUP, "id": artifact, "version": version}:
         raise ValueError(f"wrong published coordinates for {artifact}")
-    expected = {f"{artifact}-{version}{suffix}" for suffix in
-                (".pom", ".jar", "-sources.jar", "-javadoc.jar")}
+    expected = {f"{artifact}-{version}{suffix}" for suffix in RELEASE_SUFFIXES}
     payload = data["payload"]
-    if len(payload) != 4 or {name for _, name in payload} != expected:
+    if len(payload) != len(expected) or {name for _, name in payload} != expected:
         raise ValueError(f"{artifact}: expected POM, binary, source and javadoc jars")
-    return [(Path(pathref(ref)), f"com/worxbend/{artifact}/{version}/{name}")
+    group_path = GROUP.replace(".", "/")
+    return [(Path(pathref(ref)), f"{group_path}/{artifact}/{version}/{name}")
             for ref, name in payload]
 
 

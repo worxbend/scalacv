@@ -298,8 +298,8 @@ object FaceDetect:
     *   `CV_8UC3` and fails inside the DNN module otherwise, with a message about layer shapes that says
     *   nothing about the real mistake. Convert with `image.cvtColor(ColorConversion.GrayToBgr)` first.
     * @throws CvError.NativeCall
-    *   if the result Mat is not `ResultColumns` wide or its element type is not `CV_32F` — i.e. a model that
-    *   is not this YuNet.
+    *   if the result Mat is not `ResultColumns` wide or its element type is not `CV_32F`, or a row carries a
+    *   non-finite box origin or a negative or non-finite box extent — i.e. a model that is not this YuNet.
     */
   def detect(detector: FaceDetectorYN, image: Mat): Seq[Face] =
     require(!image.empty(), "FaceDetect.detect needs a non-empty image")
@@ -326,9 +326,10 @@ object FaceDetect:
   /** The [[Face]]s in YuNet's non-empty result Mat, one per row, after checking it is the shape YuNet makes.
     *
     * @throws CvError.NativeCall
-    *   if `faces` is not `ResultColumns` wide or not `CV_32F`.
+    *   if `faces` is not `ResultColumns` wide or not `CV_32F`, or a row's box is not a finite origin with a
+    *   finite, non-negative extent.
     */
-  private def decodeFaces(faces: Mat): Seq[Face] =
+  private[vision] def decodeFaces(faces: Mat): Seq[Face] =
     if faces.cols != ResultColumns || faces.depth() != CvType.CV_32F then
       throw internal.ModelOutput.mismatch(
         "decoding the FaceDetectorYN result",
@@ -339,7 +340,21 @@ object FaceDetect:
     val row = Array.ofDim[Float](ResultColumns)
     (0 until faces.rows).map: r =>
       faces.get(r, 0, row)
+      if !isDecodableBox(row) then
+        throw internal.ModelOutput.mismatch(
+          "decoding the FaceDetectorYN result",
+          s"row $r has box origin (${row(0)}, ${row(1)}) and extent ${row(2)}x${row(3)}.",
+          "YuNet"
+        )
       fromRow(row)
+
+  /** Whether `row`'s box can become a [[Rect]]: a finite origin and a finite, non-negative extent. Checked
+    * before decoding so a malformed row surfaces as the documented `CvError.NativeCall`, not as `Rect`'s
+    * `IllegalArgumentException`.
+    */
+  private def isDecodableBox(row: Array[Float]): Boolean =
+    def isExtent(v: Float): Boolean = v.isFinite && v >= 0f
+    row(0).isFinite && row(1).isFinite && isExtent(row(2)) && isExtent(row(3))
 
   /** Downloads the YuNet model into the directory `into` and returns the file it wrote.
     *

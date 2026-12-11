@@ -13,13 +13,13 @@ import scalacv.*
   */
 final case class Color(red: Int, green: Int, blue: Int, alpha: Int = 255):
   require(
-    Color.inChannelRange(red) && Color.inChannelRange(green) && Color.inChannelRange(blue) &&
-      Color.inChannelRange(alpha),
+    Color.isChannelValue(red) && Color.isChannelValue(green) && Color.isChannelValue(blue) &&
+      Color.isChannelValue(alpha),
     s"colour channels must be in [0, 255], got ($red, $green, $blue, $alpha)"
   )
 
   /** True when fully opaque. */
-  def opaque: Boolean = alpha >= 255
+  def opaque: Boolean = alpha >= Color.MaxChannel
 
   /** The same colour at a new alpha, clamped to `[0, 255]` — unlike the constructor, which rejects
     * out-of-range channels.
@@ -132,18 +132,21 @@ object Color:
   /** Clamps `v` into `[0, 1]`, so `±Infinity` and out-of-range values saturate; NaN has no place to clamp to
     * and is rejected, naming the parameter.
     */
-  private[graphs] def clampUnitChecked(name: String, v: Double): Double =
+  private def clampUnitChecked(name: String, v: Double): Double =
     require(!v.isNaN, s"$name must not be NaN, got $v")
     math.max(0.0, math.min(1.0, v))
 
+  /** The largest channel value: fully saturated, or fully opaque for alpha. */
+  private[graphs] val MaxChannel = 255
+
   /** True when `v` is a valid channel value in `[0, 255]`. */
-  private[graphs] def inChannelRange(v: Int): Boolean = v >= 0 && v <= 255
+  private def isChannelValue(v: Int): Boolean = v >= 0 && v <= MaxChannel
 
   /** Clamps a channel value into `[0, 255]`. */
-  private[graphs] def clampChannel(v: Int): Int = math.max(0, math.min(255, v))
+  private def clampChannel(v: Int): Int = clampChannel(v.toLong)
 
   // Clamps before narrowing: a rounded Double can exceed Int range and wrap on `.toInt`.
-  private[graphs] def clampChannel(v: Long): Int = math.max(0L, math.min(255L, v)).toInt
+  private[graphs] def clampChannel(v: Long): Int = math.max(0L, math.min(MaxChannel.toLong, v)).toInt
 
   /** An opaque colour from its red, green and blue channels.
     *

@@ -2,10 +2,6 @@ package scalacv
 
 import scala.util.Using
 
-import org.opencv.core as cv
-import org.opencv.core.CvType
-import org.opencv.imgproc.Imgproc
-
 import scalacv.vision.*
 
 /** Tracking-by-detection, headless: two blobs drift across a synthetic clip, are re-detected each frame by
@@ -16,18 +12,16 @@ import scalacv.vision.*
 
   // A frame with two moving squares — think "two people crossing a room".
   def frame(step: Int): Image =
+    val halfSide = 12
     val ax = 30 + step * 12
     val bx = 280 - step * 10
-    Image.wrap(Fixtures.drawn(rows = 200, cols = 320, CvType.CV_8UC3, cv.Scalar(0, 0, 0)): m =>
-      Imgproc
-        .rectangle(m, cv.Point(ax - 12, 60), cv.Point(ax + 12, 90), cv.Scalar(255, 255, 255), Imgproc.FILLED)
-      Imgproc.rectangle(
-        m,
-        cv.Point(bx - 12, 120),
-        cv.Point(bx + 12, 150),
-        cv.Scalar(255, 255, 255),
-        Imgproc.FILLED
-      ))
+    Image
+      .blank(320, 200, Scalar.Black)
+      .drawRects(
+        Seq(Rect(ax - halfSide, 60, 2 * halfSide + 1, 31), Rect(bx - halfSide, 120, 2 * halfSide + 1, 31)),
+        Scalar.White,
+        Thickness.Filled
+      )
 
   Using.resource(ObjectTracker.create(iouThreshold = 0.2, maxAge = 3)): tracker =>
     for step <- 0 until 8 do

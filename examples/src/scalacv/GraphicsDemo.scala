@@ -14,7 +14,7 @@ import scalacv.graphs.*
   val overlay = Picture.all(
     Seq(
       Picture.rectangle(box).strokeColor(Color.Green).strokeWidth(2).dashed,
-      Picture.text("face 0.98", Point(box.x.toDouble, box.y - 8.0)).strokeColor(Color.Green).fontScale(0.5),
+      Picture.text("face 0.98", box.topLeft + Point(0, -8)).strokeColor(Color.Green).fontScale(0.5),
       Picture.marker(Point(85, 80), Color.Red),
       Picture.marker(Point(125, 80), Color.Red)
     )

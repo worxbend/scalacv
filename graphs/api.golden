@@ -583,6 +583,7 @@ object scalacv.graphs.Color
   def Green(): scalacv.graphs.Color
   def LightGray(): scalacv.graphs.Color
   def Magenta(): scalacv.graphs.Color
+  def MaxChannel(): int
   def Orange(): scalacv.graphs.Color
   def Pink(): scalacv.graphs.Color
   def Purple(): scalacv.graphs.Color
@@ -592,17 +593,17 @@ object scalacv.graphs.Color
   def Yellow(): scalacv.graphs.Color
   def apply(int, int, int, int): scalacv.graphs.Color
   def categorical(): scala.collection.immutable.Seq<scalacv.graphs.Color>
-  def clampChannel(int): int
   def clampChannel(long): int
-  def clampUnitChecked(java.lang.String, double): double
   def fromProduct(scala.Product): scalacv.graphs.Color
   def gray(int): scalacv.graphs.Color
   def hsl$default$4(): int
   def hsl(double, double, double, int): scalacv.graphs.Color
-  def inChannelRange(int): boolean
   def ramp(scalacv.graphs.Color, scalacv.graphs.Color, int): scala.collection.immutable.Seq<scalacv.graphs.Color>
   def rgb(int, int, int): scalacv.graphs.Color
   def rgba(int, int, int, int): scalacv.graphs.Color
+  def scalacv$graphs$Color$$$clampChannel(int): int
+  def scalacv$graphs$Color$$$clampUnitChecked(java.lang.String, double): double
+  def scalacv$graphs$Color$$$isChannelValue(int): boolean
   def unapply(scalacv.graphs.Color): scalacv.graphs.Color
   def wheel$default$2(): double
   def wheel$default$3(): double
@@ -800,6 +801,8 @@ object scalacv.graphs.Picture.Transformed
 object scalacv.graphs.PictureLayout
   extends java.lang.Object
   implements java.io.Serializable
+  def DefaultGap(): double
+  def DefaultLabelPadding(): int
   def circleCorners(scalacv.Point, double): scala.collection.immutable.Seq<scalacv.Point>
   def enclosing(scala.collection.immutable.Seq<scalacv.Point>): scalacv.graphs.Bounds
   def openCv(): scalacv.graphs.PictureLayout
@@ -823,9 +826,10 @@ object scalacv.graphs.PictureStyle
   def <init>$default$5(): scalacv.Font
   def <init>$default$6(): double
   def <init>$default$7(): boolean
+  def DefaultFont(): scalacv.Font
+  def DefaultFontScale(): double
   def apply(scala.Option<scalacv.graphs.Color>, int, scala.Option<scalacv.graphs.Dash>, scala.Option<scalacv.graphs.Color>, scalacv.Font, double, boolean): scalacv.graphs.PictureStyle
   def fromProduct(scala.Product): scalacv.graphs.PictureStyle
-  def toString(): java.lang.String
   def unapply(scalacv.graphs.PictureStyle): scalacv.graphs.PictureStyle
 object scalacv.graphs.PictureTraversal
   extends java.lang.Object
@@ -835,7 +839,7 @@ object scalacv.graphs.PictureTraversal
 object scalacv.graphs.Rejected
   extends java.lang.Object
   implements java.io.Serializable
-  def nonNegativeFinite(double): boolean
+  def isNonNegativeFinite(double): boolean
   def requireAll<A>(scala.collection.immutable.Seq<A>, java.lang.String, scala.Function1<A, java.lang.Object>): void
   def requireRadius(double): void
 object scalacv.graphs.RenderPrimitive
@@ -893,6 +897,9 @@ object scalacv.graphs.TextMetricCache
   implements java.io.Serializable
   def <init>$default$2(): int
   def <init>$default$3(): int
+  static final val scalacv$graphs$TextMetricCache$$$AccessOrder: boolean
+  static final val scalacv$graphs$TextMetricCache$$$InitialCapacity: int
+  static final val scalacv$graphs$TextMetricCache$$$LoadFactor: float
 object scalacv.graphs.TextMetricCache.Key
   extends java.lang.Object
   implements java.io.Serializable, scala.deriving.Mirror$Product

@@ -17,6 +17,9 @@ object Chart:
   /** Pie slices start at the top; OpenCV angles grow clockwise from 3 o'clock. */
   private val TwelveOClockDegrees = -90.0
 
+  /** Degrees in a whole pie, shared out between the slices. */
+  private val FullTurnDegrees = 360.0
+
   /** Pixels between histogram bars, so adjacent bins stay distinguishable. */
   private val HistogramBarGap = 1
 
@@ -201,10 +204,11 @@ object Chart:
       val radius = math.max(0.0, math.min(width, height) / 2.0 - StrokeInset)
       // Each slice's start angle is the running total of the ones before it, so `scanLeft` states it
       // directly, with no side effect: it stays correct for any `Seq`, including a lazy or re-traversed one.
-      val starts = positive.scanLeft(TwelveOClockDegrees)((angle, v) => angle + v / total * 360)
-      Picture.all(positive.zip(starts).zipWithIndex.map { case ((v, start), i) =>
+      val sweeps = positive.map(_ / total * FullTurnDegrees)
+      val starts = sweeps.scanLeft(TwelveOClockDegrees)(_ + _)
+      Picture.all(sweeps.zip(starts).zipWithIndex.map { case ((sweep, start), i) =>
         Picture
-          .sector(center, radius, radius, start, start + v / total * 360)
+          .sector(center, radius, radius, start, start + sweep)
           .fillColor(palette(i % palette.size))
           .noStroke
       })

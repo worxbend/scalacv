@@ -44,7 +44,7 @@ object OwnershipSpec extends ZIOSpecDefault:
       if reads > 4 then false
       else
         target.create(8, 8, CvType.CV_8UC1)
-        target.setTo(Scalar(reads.toDouble))
+        Mats.fill(target, Scalar(reads.toDouble))
         true
 
   private def capture(failAt: Option[Int]): ZIO[Scope, Throwable, Capture] =

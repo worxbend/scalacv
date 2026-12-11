@@ -3,6 +3,7 @@ package scalacv
 import org.opencv.core.Core
 import org.opencv.imgcodecs.Imgcodecs
 import org.opencv.imgproc.Imgproc
+import org.opencv.videoio.VideoWriter
 
 /** These guard against mis-wired cases: a case mapped to the wrong OpenCV constant, or two cases mapped to
   * the same one. They compare against OpenCV's own constants, so they do not detect an upstream renumbering;
@@ -128,3 +129,14 @@ class EnumsTest extends munit.FunSuite:
   test("geometry rejects impossible values"):
     intercept[IllegalArgumentException](Rect(0, 0, -1, 5))
     intercept[IllegalArgumentException](Size(-1, 5))
+
+  test("each Codec carries the fourcc OpenCV computes for its tag"):
+    OpenCv.load()
+    val expected = Map(
+      Codec.Mp4v -> VideoWriter.fourcc('m', 'p', '4', 'v'),
+      Codec.Avc1 -> VideoWriter.fourcc('a', 'v', 'c', '1'),
+      Codec.Mjpg -> VideoWriter.fourcc('M', 'J', 'P', 'G'),
+      Codec.Xvid -> VideoWriter.fourcc('X', 'V', 'I', 'D')
+    )
+    assertEquals(expected.keySet, Codec.values.toSet, "the table must cover every Codec")
+    expected.foreach((codec, fourcc) => assertEquals(codec.fourcc, fourcc, codec.toString))

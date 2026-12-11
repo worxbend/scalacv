@@ -100,11 +100,23 @@ object Cascades:
     *
     * Needs no native library: this is pure resource extraction, so it can be called before `OpenCv.load()`.
     * The extracted file is cached by javacpp, so repeated calls are cheap and return the same path.
+    *
+    * A `Left(CvError.LoadFailed)` when javacpp cannot name the running platform, when the cascade is not on
+    * the classpath for it (always so on `windows-x86_64`), or when it cannot be extracted.
     */
   def resolve(name: CascadeName): Either[CvError, File] =
-    val platform =
-      try Loader.getPlatform
-      catch case _: (RuntimeException | LinkageError) => "<unknown>"
+    currentPlatform(name).flatMap(platform => resolveOn(platform, name))
+
+  /** javacpp's name for the running platform, the directory the classifier jar keys its resources by. */
+  private def currentPlatform(name: CascadeName): Either[CvError, String] =
+    try Right(Loader.getPlatform)
+    catch
+      case e: (RuntimeException | LinkageError) =>
+        val detail = s"cannot determine the javacpp platform: ${Causes.describe(e)}"
+        Left(Causes.attaching(CvError.LoadFailed(name.fileName, detail), e))
+
+  /** Extracts `name` from the classifier jar for `platform`. */
+  private def resolveOn(platform: String, name: CascadeName): Either[CvError, File] =
     val resource = s"/org/bytedeco/opencv/$platform/$ResourceDir/${name.fileName}"
     try
       // cacheResource returns null — rather than throwing — when the resource is not on the classpath,
@@ -162,7 +174,8 @@ object Cascades:
     if platform.startsWith("windows") then
       s"""the bytedeco OpenCV jar for $platform ships no Haar cascades at all — its
          |share/ directory is empty, unlike every other platform's. Ship the cascade XML with your own
-         |application and use Cascades.loadFrom(path), or use a detector that does not need one.""".stripMargin
+         |application and use Cascades.loadFrom(path), or use a detector """.stripMargin +
+        "that does not need one."
     else s"""not found in the OpenCV classifier jar for $platform. The cascades ship in the
          |per-platform classifier artifact, so this usually means only the classifier-less
          |org.bytedeco:opencv jar is on the classpath. Add:

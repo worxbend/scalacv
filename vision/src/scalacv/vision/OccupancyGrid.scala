@@ -18,10 +18,13 @@ import scalacv.*
   *
   * Feed it from stereo/obstacle readings — a robot at a known pose turns each [[Obstacle]] into a ray via
   * [[observe]]. It is a plain in-memory structure (no native memory); [[toImage]] renders it for viewing.
+  *
+  * Mutable and not thread-safe: [[hit]], [[miss]] and [[observe]] update the grid in place, so confine an
+  * instance to one thread or synchronise access externally.
   */
 final class OccupancyGrid private (val cols: Int, val rows: Int, val resolution: Double):
 
-  import OccupancyGrid.{Clamp, LogHit, LogMiss, MaxIntCell, MinIntCell}
+  import OccupancyGrid.{Clamp, DefaultOccupiedThreshold, LogHit, LogMiss, MaxIntCell, MinIntCell}
 
   /** A clipping parameter kept as an exact `numerator / denominator` fraction. */
   private final case class Fraction(numerator: Decimal, denominator: Decimal)
@@ -70,6 +73,13 @@ final class OccupancyGrid private (val cols: Int, val rows: Int, val resolution:
     val (cx, cy) = cellOf(x, y)
     bump(cx, cy, LogHit)
 
+  /** [[hit(x:Double,y:Double)* hit(x, y)]] at world point `at`.
+    *
+    * @throws IllegalArgumentException
+    *   as [[cellOf]].
+    */
+  def hit(at: Point): Unit = hit(at.x, at.y)
+
   /** Records free space (a "miss") at world `(x, y)`.
     *
     * @throws IllegalArgumentException
@@ -78,6 +88,13 @@ final class OccupancyGrid private (val cols: Int, val rows: Int, val resolution:
   def miss(x: Double, y: Double): Unit =
     val (cx, cy) = cellOf(x, y)
     bump(cx, cy, -LogMiss)
+
+  /** [[miss(x:Double,y:Double)* miss(x, y)]] at world point `at`.
+    *
+    * @throws IllegalArgumentException
+    *   as [[cellOf]].
+    */
+  def miss(at: Point): Unit = miss(at.x, at.y)
 
   /** Integrates one range reading: the cells along the ray from the sensor at `(fromX, fromY)` to the
     * obstacle at `(obstacleX, obstacleY)` are marked free, and an in-grid obstacle cell is occupied. Clips
@@ -92,6 +109,14 @@ final class OccupancyGrid private (val cols: Int, val rows: Int, val resolution:
       bresenham(ray.enterX, ray.enterY, ray.leaveX, ray.leaveY): (cx, cy) =>
         val isHit = ray.hitInside && cx == ray.leaveX && cy == ray.leaveY
         bump(cx, cy, if isHit then LogHit else -LogMiss)
+
+  /** [[observe(fromX:Double,fromY:Double,obstacleX:Double,obstacleY:Double)* observe]] with the sensor at
+    * world point `from` and the obstacle at `obstacle`.
+    *
+    * @throws IllegalArgumentException
+    *   if a coordinate, or its scaled cell index, is nonfinite.
+    */
+  def observe(from: Point, obstacle: Point): Unit = observe(from.x, from.y, obstacle.x, obstacle.y)
 
   private def clippedRay(
       fromX: Double,
@@ -194,11 +219,39 @@ final class OccupancyGrid private (val cols: Int, val rows: Int, val resolution:
     * @throws IllegalArgumentException
     *   if `threshold` is NaN, or as [[cellOf]].
     */
-  def isOccupied(x: Double, y: Double, threshold: Double = 0.5): Boolean =
+  def isOccupied(x: Double, y: Double, threshold: Double = DefaultOccupiedThreshold): Boolean =
     require(!threshold.isNaN, "threshold must not be NaN")
     probability(x, y) >= threshold
 
-  /** Renders the grid as a grayscale [[Image]]: occupied → white, free → black, unknown → mid-grey. */
+  /** [[probability(x:Double,y:Double)* probability(x, y)]] at world point `at`.
+    *
+    * @throws IllegalArgumentException
+    *   as [[cellOf]].
+    */
+  def probability(at: Point): Double = probability(at.x, at.y)
+
+  /** [[isOccupied(x:Double,y:Double,threshold:Double)* isOccupied(x, y)]] at world point `at`, with the
+    * default `0.5` threshold.
+    *
+    * @throws IllegalArgumentException
+    *   as [[cellOf]].
+    */
+  def isOccupied(at: Point): Boolean = isOccupied(at.x, at.y, DefaultOccupiedThreshold)
+
+  /** [[isOccupied(x:Double,y:Double,threshold:Double)* isOccupied(x, y, threshold)]] at world point `at`.
+    *
+    * @throws IllegalArgumentException
+    *   if `threshold` is NaN, or as [[cellOf]].
+    */
+  def isOccupied(at: Point, threshold: Double): Boolean = isOccupied(at.x, at.y, threshold)
+
+  /** Renders the grid as a grayscale [[Image]]: occupied → white, free → black, unknown → mid-grey.
+    *
+    * The result is a fresh snapshot, owned by the caller, who must close it; later updates do not change it.
+    *
+    * @throws CvError.NativeCall
+    *   if OpenCV cannot allocate or fill the image (for example, an enormous grid).
+    */
   def toImage: Image =
     // The pixels are built before the Mat, not after. Between a raw `Mat(...)` and the `Managed` that
     // adopts it there is no owner, so anything thrown in that window strands a native buffer — and
@@ -262,6 +315,9 @@ object OccupancyGrid:
     * beyond what a few contrary ones can undo.
     */
   private val Clamp = 4.0
+
+  /** The probability at or above which [[OccupancyGrid.isOccupied]] calls a cell occupied by default. */
+  private val DefaultOccupiedThreshold = 0.5
 
   /** A `cols`×`rows` grid, each cell `resolution` world-units square, centred on the origin.
     *

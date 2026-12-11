@@ -149,13 +149,12 @@ class GraphicsTest extends munit.FunSuite:
       rendered += 1
       Picture.marker(Point(16, 16), Color.White, radius = 2 + i)
     }
-    try
+    Cleanup.releasingEachAfter(images)(_.close()):
       assertEquals(rendered, 3, "every canvas must exist before the Seq reaches the caller")
       assertEquals(images.size, 3)
       assertEquals(images.map(_.width).toList, List(32, 32, 32))
       // Reference equality: Image is a final class, so this is identity, not pixel comparison.
       assertEquals(images.distinct.size, 3, "each frame must be its own canvas")
-    finally images.foreach(_.close())
 
   test("Animation.frames rejects a negative count"):
     intercept[IllegalArgumentException](Animation.frames(-1, 16, 16)(_ => Picture.empty))

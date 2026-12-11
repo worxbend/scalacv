@@ -26,6 +26,7 @@ object ArenaReuseBench:
   private val CannyLow = 50.0
   private val CannyHigh = 150.0
   private val CvKernel = CvSize(KernelSide, KernelSide) // a plain JVM value: no native handle to free
+  private val Iterations = Bench.FrameIterations(uhd = 300, fhd = 1200, vga = 4000)
 
   /** The pure API: every stage allocates a fresh destination. */
   private def chainOut(frame: Mat): Managed[Mat] =
@@ -57,10 +58,11 @@ object ArenaReuseBench:
       val (g, b, e) = scratchTriple(own)
       val chained = own.adopt(chainOut(frame))
       reuseInto(frame, g, b, e)
-      val chainHash = PixelHash.of(chained)
-      val reuseHash = PixelHash.of(e)
-      println(f"${width}x$height%-9s chain=$chainHash  reuse=$reuseHash")
-      require(chainHash == reuseHash, s"chain and reuse outputs differ at ${width}x$height")
+      Bench.requireIdentical(
+        s"${width}x$height",
+        "chain" -> PixelHash.of(chained),
+        "reuse" -> PixelHash.of(e)
+      )
 
   def main(args: Array[String]): Unit =
     OpenCv.load()
@@ -68,18 +70,17 @@ object ArenaReuseBench:
     val sizes = BenchImages.StandardSizes
 
     println("=== gray->blur->canny output hashes (chain vs reuse; must match) ===")
-    for (w, h) <- sizes do verifyEquivalence(w, h)
+    for size <- sizes do verifyEquivalence(size.width, size.height)
 
     val results =
-      for (w, h) <- sizes yield Managed.scope: own =>
+      for FrameSize(w, h) <- sizes yield Managed.scope: own =>
         val frame = own(BenchImages.scene(w, h))
-        val iters = Bench.iterationsFor(w, uhd = 300, fhd = 1200, vga = 4000)
         // Fresh-allocation path (current pure API).
-        val alloc = Bench.measure(f"chain(alloc) ${w}x$h", warmup = iters / 3, iterations = iters):
+        val alloc = Bench.measureFrame(f"chain(alloc) ${w}x$h", w, Iterations):
           chainOut(frame).release()
         // Reused-destination path (what an arena would do): allocate the three dsts once, reuse them.
         val (g, b, e) = scratchTriple(own)
-        val reuse = Bench.measure(f"reuse(arena) ${w}x$h", warmup = iters / 3, iterations = iters):
+        val reuse = Bench.measureFrame(f"reuse(arena) ${w}x$h", w, Iterations):
           reuseInto(frame, g, b, e)
           Bench.blackhole(e.rows)
         (alloc, reuse)

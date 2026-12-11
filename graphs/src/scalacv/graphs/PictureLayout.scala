@@ -42,7 +42,7 @@ final class PictureLayout(val textMeasurer: TextMeasurer):
     * @throws IllegalArgumentException
     *   if measuring a picture fails as [[bounds]] does.
     */
-  def beside(first: Picture, that: Picture, gap: Double = 8): Picture =
+  def beside(first: Picture, that: Picture, gap: Double = PictureLayout.DefaultGap): Picture =
     place(first, that, gap, horizontal = true)
 
   /** Places `that` below `first`, with centres aligned horizontally.
@@ -50,7 +50,7 @@ final class PictureLayout(val textMeasurer: TextMeasurer):
     * @throws IllegalArgumentException
     *   if measuring a picture fails as [[bounds]] does.
     */
-  def above(first: Picture, that: Picture, gap: Double = 8): Picture =
+  def above(first: Picture, that: Picture, gap: Double = PictureLayout.DefaultGap): Picture =
     place(first, that, gap, horizontal = false)
 
   /** Places `that` after `first` along the packing axis; an empty side contributes nothing. */
@@ -70,7 +70,8 @@ final class PictureLayout(val textMeasurer: TextMeasurer):
     * @throws IllegalArgumentException
     *   if measuring a picture fails as [[bounds]] does.
     */
-  def row(pictures: Seq[Picture], gap: Double = 8): Picture = pack(pictures, gap, horizontal = true)
+  def row(pictures: Seq[Picture], gap: Double = PictureLayout.DefaultGap): Picture =
+    pack(pictures, gap, horizontal = true)
 
   /** Tight vertical packing, like a left fold of [[above]], measuring each input at most twice without
     * rescanning the placed prefix. Empty inputs take no space; the first non-empty input keeps its position.
@@ -79,7 +80,8 @@ final class PictureLayout(val textMeasurer: TextMeasurer):
     * @throws IllegalArgumentException
     *   if measuring a picture fails as [[bounds]] does.
     */
-  def column(pictures: Seq[Picture], gap: Double = 8): Picture = pack(pictures, gap, horizontal = false)
+  def column(pictures: Seq[Picture], gap: Double = PictureLayout.DefaultGap): Picture =
+    pack(pictures, gap, horizontal = false)
 
   private def pack(pictures: Seq[Picture], gap: Double, horizontal: Boolean): Picture =
     import PictureLayout.Packing
@@ -92,7 +94,7 @@ final class PictureLayout(val textMeasurer: TextMeasurer):
             val translated = picture.translate(dx, dy)
             // Measure in the actual transform context: translating an existing box changes floating-point
             // association (e.g. (center + dx) + radius versus (center + radius) + dx).
-            Packing(state.placed :+ translated, union(state.accumulated, bounds(translated)))
+            Packing(state.placed :+ translated, union(Some(a), bounds(translated)))
       }
     }
     Picture.all(packed.placed)
@@ -108,11 +110,12 @@ final class PictureLayout(val textMeasurer: TextMeasurer):
     * @throws IllegalArgumentException
     *   if `columns` is below 1, or measuring a picture fails as [[bounds]] does.
     */
-  def grid(pictures: Seq[Picture], columns: Int, gap: Double = 8): Picture =
+  def grid(pictures: Seq[Picture], columns: Int, gap: Double = PictureLayout.DefaultGap): Picture =
     require(columns >= 1, s"a grid needs at least one column, got $columns")
     val measured = pictures.map(bounds)
-    val cellW = measured.flatten.map(_.width).maxOption.getOrElse(0.0) + gap
-    val cellH = measured.flatten.map(_.height).maxOption.getOrElse(0.0) + gap
+    val present = measured.flatten
+    val cellW = present.map(_.width).maxOption.getOrElse(0.0) + gap
+    val cellH = present.map(_.height).maxOption.getOrElse(0.0) + gap
     Picture.all(pictures.zip(measured).zipWithIndex.map { case ((p, measuredBounds), i) =>
       measuredBounds match
         case Some(b) => p.translate((i % columns) * cellW - b.minX, (i / columns) * cellH - b.minY)
@@ -130,23 +133,23 @@ final class PictureLayout(val textMeasurer: TextMeasurer):
       at: Point,
       textColor: Color = Color.White,
       background: Color = Color.Black,
-      padding: Int = 4,
-      fontScale: Double = 0.5,
-      font: Font = Font.Simplex
+      padding: Int = PictureLayout.DefaultLabelPadding,
+      fontScale: Double = PictureStyle.DefaultFontScale,
+      font: Font = PictureStyle.DefaultFont
   ): Picture =
     require(padding >= 0, s"label padding must be non-negative, got $padding")
     require(
-      Rejected.nonNegativeFinite(fontScale),
+      Rejected.isNonNegativeFinite(fontScale),
       s"label font scale must be finite and non-negative, got $fontScale"
     )
     require(
-      at.isFinite && fitsInt(at.x.round) && fitsInt(at.y.round),
+      at.isFinite && isWithinIntRange(at.x.round) && isWithinIntRange(at.y.round),
       s"label anchor `at` must be finite and within the Int range, got $at"
     )
     val m = textMeasurer.measure(text, font, fontScale)
     val w = m.size.width.round + 2L * padding
     val h = m.size.height.round + m.baseline + 2L * padding
-    require(fitsInt(w) && fitsInt(h), s"label box size exceeds the Int range, got ${w}x$h")
+    require(isWithinIntRange(w) && isWithinIntRange(h), s"label box size exceeds the Int range, got ${w}x$h")
     val box = Rect(at.x.round.toInt, at.y.round.toInt, w.toInt, h.toInt)
     val baseline = Point(at.x + padding, at.y + padding + m.size.height)
     Picture
@@ -156,7 +159,7 @@ final class PictureLayout(val textMeasurer: TextMeasurer):
       .font(font)
       .on(Picture.rectangle(box).fillColor(background).noStroke)
 
-  private def fitsInt(value: Long): Boolean = value >= Int.MinValue && value <= Int.MaxValue
+  private def isWithinIntRange(value: Long): Boolean = value >= Int.MinValue && value <= Int.MaxValue
 
   private def union(a: Option[Bounds], b: Option[Bounds]): Option[Bounds] = (a, b) match
     case (Some(x), Some(y)) => Some(x.union(y))
@@ -179,6 +182,12 @@ final class PictureLayout(val textMeasurer: TextMeasurer):
       Some(PictureLayout.enclosing(points))
 
 object PictureLayout:
+
+  /** Pixels between neighbouring pictures in a packed or gridded layout. */
+  private[graphs] val DefaultGap: Double = 8
+
+  /** Pixels between a label's text and the edge of its background box. */
+  private[graphs] val DefaultLabelPadding: Int = 4
 
   /** `PictureLayout.pack`'s fold state: the pictures placed so far and the union of their bounds. */
   private final case class Packing(placed: Vector[Picture], accumulated: Option[Bounds])

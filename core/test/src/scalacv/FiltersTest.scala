@@ -235,7 +235,9 @@ class FiltersTest extends munit.FunSuite:
   test("every built-in filter applies without error"):
     for f <- Filter.all do
       val out = sample().filter(f)
-      try assert(out.width == 100 && out.height == 80, s"filter ${f.name} changed the size unexpectedly")
+      try
+        assert(out.width == 100 && out.height == 80, s"filter ${f.name} changed the size unexpectedly")
+        assertEquals(out.channels, 3, f.name)
       finally out.close()
 
   test("filters compose with andThen"):
@@ -243,6 +245,15 @@ class FiltersTest extends munit.FunSuite:
     assert(combo.name.contains("sepia") && combo.name.contains("sharpen"))
     val out = sample().filter(combo)
     try assertEquals(out.channels, 3)
+    finally out.close()
+
+  test("andThen runs this filter before the next one"):
+    val seen = Seq.newBuilder[String]
+    def recording(name: String): Filter = Filter(name): image =>
+      seen += name
+      image
+    val out = sample().filter(recording("a").andThen(recording("b")))
+    try assertEquals(seen.result(), Seq("a", "b"))
     finally out.close()
 
   test("Filter.all contains exactly the named catalog — this assertion is the registry"):

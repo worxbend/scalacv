@@ -545,7 +545,7 @@ object docs extends ScalacvModule {
     // website/docs (Mill forbids a task writing into the source tree).
     val out = Task.dest / "site"
     os.makeDir.all(out)
-    runMdoc(runClasspath(), mdocSources(), out, Task.dest, mdocJvm())
+    runMdoc(mdocRun(), out)
     PathRef(out)
   }
 
@@ -553,35 +553,38 @@ object docs extends ScalacvModule {
     * This is what makes the docs a gate rather than a courtesy.
     */
   def mdocCheck = Task {
-    runMdoc(runClasspath(), mdocSources(), Task.dest / "check", Task.dest, mdocJvm(), Seq("--check"))
+    runMdoc(mdocRun(), Task.dest / "check", Seq("--check"))
   }
 
-  /** The module JDK and headless JVM flags mdoc runs with, the same ones `examples` forks with, so a snippet
-    * runs on the JDK the CI matrix rung selected and can never open a window.
+  /** Everything one mdoc subprocess needs: the natives runtime classpath, the markdown sources, and the
+    * module JDK and headless JVM flags — the same ones `examples` forks with, so a snippet runs on the JDK the
+    * CI matrix rung selected and can never open a window.
     */
-  private def mdocJvm = Task.Anon(MdocJvm(javaHome().map(_.path), Deps.headlessJvmArgs(jvmMajor())))
+  private def mdocRun = Task.Anon(
+    MdocRun(runClasspath(), mdocSources(), javaHome().map(_.path), Deps.headlessJvmArgs(jvmMajor()))
+  )
 
-  /** The JDK (`None` for Mill's own) and JVM flags of the mdoc subprocess. */
-  private final case class MdocJvm(javaHome: Option[os.Path], jvmArgs: Seq[String])
-
-  /** Runs `mdoc.Main` over `in` against the natives runtime classpath, writing into `out`. */
-  private def runMdoc(
+  /** The inputs of one mdoc subprocess; `javaHome` is `None` for Mill's own JDK. */
+  private final case class MdocRun(
       classpath: Seq[PathRef],
       in: PathRef,
-      out: os.Path,
-      cwd: os.Path,
-      jvm: MdocJvm,
-      extraArgs: Seq[String] = Seq.empty
-  )(using mill.api.TaskCtx): Unit = {
-    val cp = classpath.map(_.path)
+      javaHome: Option[os.Path],
+      jvmArgs: Seq[String]
+  )
+
+  /** Runs `mdoc.Main` over `run.in` against `run.classpath`, writing into `out`, from the task's dest. */
+  private def runMdoc(run: MdocRun, out: os.Path, extraArgs: Seq[String] = Seq.empty)(using
+      mill.api.TaskCtx
+  ): Unit = {
+    val cp = run.classpath.map(_.path)
     mill.util.Jvm.callProcess(
       mainClass = "mdoc.Main",
-      javaHome = jvm.javaHome,
-      jvmArgs = jvm.jvmArgs,
+      javaHome = run.javaHome,
+      jvmArgs = run.jvmArgs,
       classPath = cp,
       mainArgs = Seq(
         "--in",
-        in.path.toString,
+        run.in.path.toString,
         "--out",
         out.toString,
         "--classpath",
@@ -589,7 +592,7 @@ object docs extends ScalacvModule {
       ) ++ extraArgs,
       stdout = os.Inherit,
       stderr = os.Inherit,
-      cwd = cwd
+      cwd = Task.dest
     )
     ()
   }

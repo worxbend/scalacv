@@ -88,6 +88,12 @@ class TrackingTest extends munit.ScalaCheckSuite:
         assert(centreX > 65, s"the box should have followed the square rightward, centre x=$centreX")
       .get
 
+  test("update on a closed tracker that was never initialised throws IllegalStateException"):
+    val tracker = Tracker.create(TrackerKind.Kcf).orFail
+    tracker.close()
+    Using.resource(frame(50)): f0 =>
+      intercept[IllegalStateException](tracker.update(f0)): Unit
+
   test("ObjectTracker keeps a stable id for each object across frames"):
     val t = ObjectTracker.create()
     try

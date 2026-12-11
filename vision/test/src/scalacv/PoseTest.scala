@@ -41,6 +41,16 @@ class PoseTest extends munit.FunSuite:
     assertEquals(PoseTopology.Hand21.edges.size, 20) // 5 fingers x (1 base link + 3 joints)
     // the require in PoseTopology already guarantees edge indices are in range for both
 
+  test("the public Hand21 index accessors pin MediaPipe's wrist, tip and PIP numbering"):
+    val names = PoseTopology.Hand21.names
+    assertEquals(PoseTopology.Hand21Wrist, 0)
+    assertEquals(names(PoseTopology.Hand21Wrist), "wrist")
+    assertEquals(Hand21Finger.values.toSeq.map(PoseTopology.hand21Tip), Seq(4, 8, 12, 16, 20))
+    assertEquals(Hand21Finger.values.toSeq.map(PoseTopology.hand21Pip), Seq(2, 6, 10, 14, 18))
+    for finger <- Hand21Finger.values do
+      assertEquals(names(PoseTopology.hand21Tip(finger)), s"${finger.landmarkName}_tip")
+      assertEquals(names(PoseTopology.hand21Pip(finger)), s"${finger.landmarkName}_mcp")
+
   test("regression decode maps (y, x, score) rows to scaled keypoints"):
     val k = PoseTopology.CocoBody17.size
     // reshape(1, k) is a no-op on a k x 3 CV_32FC1

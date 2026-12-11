@@ -476,6 +476,7 @@ final class scalacv.Image
   def resizeTo(scalacv.Size, scalacv.Interpolation): scalacv.Image
   def rotate$default$2(): double
   def rotate(double, double): scalacv.Image
+  def rotate(double, scalacv.Scalar): scalacv.Image
   def rotate(scalacv.Rotation): scalacv.Image
   def saturate(double): scalacv.Image
   def scalacv$Image$$handle(): scalacv.Managed<org.opencv.core.Mat>
@@ -1537,6 +1538,8 @@ object scalacv.Mats
   def cloneOwned(java.lang.String, org.opencv.core.Mat, scalacv.Releasable<org.opencv.core.Mat>): scalacv.Managed<org.opencv.core.Mat>
   def cloneOwned(java.lang.String, scalacv.BorrowedMat, scalacv.Releasable<org.opencv.core.Mat>): scalacv.Managed<org.opencv.core.Mat>
   def column(scala.collection.immutable.Seq<java.lang.Object>): org.opencv.core.Mat
+  def fill(org.opencv.core.Mat, org.opencv.core.Scalar): void
+  def fill(org.opencv.core.Mat, org.opencv.core.Scalar, org.opencv.core.Mat): void
   def fillNative<M extends org.opencv.core.Mat>(java.lang.String, scala.Function0<M>, scala.Function1<M, scala.runtime.BoxedUnit>): M
   def grayscale(org.opencv.core.Mat): scalacv.Managed<org.opencv.core.Mat>
   def produce(java.lang.String, scala.Function1<org.opencv.core.Mat, scala.runtime.BoxedUnit>): scalacv.Managed<org.opencv.core.Mat>
@@ -1968,6 +1971,7 @@ object scalacv.Undistorter
 object scalacv.Video
   extends java.lang.Object
   implements java.io.Serializable
+  def FileAttemptsPerFrame(): int
   def frames$default$2(): int
   def frames<A>(org.opencv.videoio.VideoCapture, int, scala.Function1<scala.collection.Iterator<scalacv.BorrowedMat>, A>): A
   def framesCopied$default$2(): int

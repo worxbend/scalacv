@@ -57,17 +57,18 @@ class CoreOwnershipRegressionTest extends munit.FunSuite:
   test("native delete lookup failure leaves a subclass pointer recoverable"):
     val classifier = new CascadeClassifier() {}
     val address = classifier.getNativeObjAddr
-    try
-      intercept[CvError.NativesMissing](Releasable.nativeHandle[CascadeClassifier].release(classifier))
-      assertEquals(classifier.getNativeObjAddr, address)
-    finally
-      // Clean up even against the broken implementation, which has already erased the pointer.
+    // Clean up even against the broken implementation, which has already erased the pointer. A cleanup
+    // failure must not mask the assertion failure that explains it.
+    def deleteReflectively(): Unit =
       val field = classOf[CascadeClassifier].getDeclaredField("nativeObj")
       field.setAccessible(true)
       field.setLong(classifier, 0L)
       val delete = classOf[CascadeClassifier].getDeclaredMethod("delete", classOf[Long])
       delete.setAccessible(true)
       delete.invoke(null, Long.box(address)): Unit
+    Cleanup.releasingAfter(deleteReflectively()):
+      intercept[CvError.NativesMissing](Releasable.nativeHandle[CascadeClassifier].release(classifier))
+      assertEquals(classifier.getNativeObjAddr, address)
 
   test("an interrupted model download stops before a succeeding mirror and removes its temporary file"):
     TempDirs.withTempDirectory("scalacv-interrupt-"): dir =>
@@ -213,8 +214,8 @@ class CoreOwnershipRegressionTest extends munit.FunSuite:
     val capture = new FailingBatchCapture
     try
       val batch = Video.framesCopied(capture)(_.take(1).toList)
-      try assertEquals(batch.head.get.rows(), 8)
-      finally batch.foreach(_.release())
+      Cleanup.releasingEachAfter(batch)(_.release()):
+        assertEquals(batch.head.get.rows(), 8)
     finally capture.release()
 
   test("a frame-source cleanup failure is suppressed on the callback failure"):

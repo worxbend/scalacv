@@ -17,6 +17,8 @@ import scalacv.graphs.*
   */
 object GraphicsAlphaBench:
 
+  private val Iterations = Bench.FrameIterations(uhd = 800, fhd = 2500, vga = 8000)
+
   def main(args: Array[String]): Unit =
     OpenCv.load()
 
@@ -27,12 +29,11 @@ object GraphicsAlphaBench:
 
     val results =
       for
-        (w, h) <- sizes
+        FrameSize(w, h) <- sizes
         (name, a) <- Seq("opaque" -> 255, "translucent" -> 128)
       yield
-        val iters = Bench.iterationsFor(w, uhd = 800, fhd = 2500, vga = 8000)
         val pic = shape(a)
-        Bench.measure(f"draw $name%-11s ${w}x$h", warmup = iters / 3, iterations = iters):
+        Bench.measureFrame(f"draw $name%-11s ${w}x$h", w, Iterations):
           Using.resource(Image.blank(w, h, Color.DarkGray.toBgrScalar).draw(pic))(img =>
             Bench.blackhole(img.width)
           )

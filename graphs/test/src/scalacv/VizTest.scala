@@ -66,7 +66,7 @@ class VizTest extends munit.FunSuite:
   test("animation frames yields owned images"):
     val images =
       Animation.frames(3, 40, 40)(i => Picture.marker(Point(20, 20), Color.White, radius = 2 + i)).toList
-    try
+    Cleanup.releasingEachAfter(images)(_.close()):
       assertEquals(images.size, 3)
       images.foreach(img => assertEquals((img.width, img.height, img.channels), (40, 40, 3)))
       assertEquals(images.map(_.mat.dataAddr()).distinct.size, 3, "each frame must own its own buffer")
@@ -82,4 +82,3 @@ class VizTest extends munit.FunSuite:
         "closing one frame freed another"
       )
       intercept[IllegalStateException](images.head.mat)
-    finally images.foreach(_.close())

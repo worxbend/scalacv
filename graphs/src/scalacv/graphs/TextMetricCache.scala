@@ -30,10 +30,10 @@ final class TextMetricCache(
   require(maxEntries >= 0, s"maxEntries must be non-negative, got $maxEntries")
   require(maxChars >= 0, s"maxChars must be non-negative, got $maxChars")
 
+  import TextMetricCache.{AccessOrder, InitialCapacity, LoadFactor}
+
   private final case class Key(text: String, font: Font, scaleBits: Long)
-  // Access order makes iteration start at the least-recently-used key, which eviction removes first.
-  private val AccessOrder = true
-  private val entries = new LinkedHashMap[Key, TextMetrics](16, 0.75f, AccessOrder)
+  private val entries = new LinkedHashMap[Key, TextMetrics](InitialCapacity, LoadFactor, AccessOrder)
   private var characters = 0L
 
   /** The current number of retained metric keys. */
@@ -63,3 +63,12 @@ final class TextMetricCache(
         measured
       }
   }
+
+object TextMetricCache:
+
+  /** `LinkedHashMap`'s default sizing: the cache grows on demand up to its limits. */
+  private val InitialCapacity = 16
+  private val LoadFactor = 0.75f
+
+  // Access order makes iteration start at the least-recently-used key, which eviction removes first.
+  private val AccessOrder = true

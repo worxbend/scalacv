@@ -192,6 +192,23 @@ class ContoursTest extends munit.FunSuite:
     val run = Contour(Seq(Point(0.5, 0), Point(1.5, 0), Point(1.5, 0), Point(2.5, 0), Point(0.5, 0)))
     assertEquals(run.convexHull.points.toSet, Set(Point(0.5, 0), Point(2.5, 0)))
 
+  test("convex hull of whole points beyond Int range is not wrapped by the native int cast"):
+    val wide = Contour(Seq(Point(0, 0), Point(3e9, 0), Point(4e9, 0), Point(0, 10)))
+    val hull = wide.convexHull.points.toSet
+    assert(hull.contains(Point(4e9, 0)), hull)
+    assert(!hull.contains(Point(3e9, 0)), hull)
+
+  test("convex hull rejects a NaN point with an IllegalArgumentException naming it"):
+    val e = intercept[IllegalArgumentException](Contour(Seq(Point(0, 0), Point(Double.NaN, 1))).convexHull)
+    assert(e.getMessage.contains("points(1)"), e.getMessage)
+
+  test("boundingRect rejects out-of-range and NaN points with an IllegalArgumentException naming them"):
+    val outOfRange =
+      intercept[IllegalArgumentException](Contour(Seq(Point(0, 0), Point(4e9, 0))).boundingRect)
+    assert(outOfRange.getMessage.contains("points(1)"), outOfRange.getMessage)
+    val nan = intercept[IllegalArgumentException](Contour(Seq(Point(Double.NaN, 0))).boundingRect)
+    assert(nan.getMessage.contains("points(0)"), nan.getMessage)
+
   test("approx simplifies a full pixel chain back to four corners"):
     Using.resource(Managed(blackCanvas())): canvas =>
       fill(canvas.get, boxA)

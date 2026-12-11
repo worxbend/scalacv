@@ -116,7 +116,8 @@ private[scalacv] object Preconditions:
 
   /** `op` needs every point of `points` to survive the JNI `int` cast; see [[requireRasterPoint]]. */
   def requireRasterPoints(op: String, points: Seq[Point]): Unit =
-    points.iterator.zipWithIndex.foreach((p, i) => requireRasterPoint(op, s"points($i)", p))
+    val firstBad = points.indexWhere(p => !inRasterRange(p))
+    if firstBad >= 0 then requireRasterPoint(op, s"points($firstBad)", points(firstBad))
 
   /** The channel counts an 8-bit image can be built, encoded or shown with: grey, BGR and BGRA. */
   private val ImageChannelCounts: Set[Int] = Set(1, 3, 4)

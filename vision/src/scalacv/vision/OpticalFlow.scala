@@ -92,20 +92,21 @@ object OpticalFlow:
     val seeds = points.toIndexedSeq
     if seeds.isEmpty then Seq.empty
     else
-      Managed.scope: own =>
-        val prevPts = own(MatOfPoint2f())
-        prevPts.fromArray(seeds.map(_.toCv)*)
-        val nextPts = own(MatOfPoint2f())
-        val status = own(MatOfByte())
-        // `err` carries the per-point matching error, which this API does not expose; the tracker still
-        // needs somewhere to write it.
-        val err = own(MatOfFloat())
-        Cv.orThrow("calcOpticalFlowPyrLK")(
+      // The whole scope runs inside orThrow, as in Pnp.solve: staging the seed points is native work that
+      // can fail too, and so can the scope's releases.
+      Cv.orThrow("calcOpticalFlowPyrLK"):
+        Managed.scope: own =>
+          val prevPts = own(MatOfPoint2f())
+          prevPts.fromArray(seeds.map(_.toCv)*)
+          val nextPts = own(MatOfPoint2f())
+          val status = own(MatOfByte())
+          // `err` carries the per-point matching error, which this API does not expose; the tracker still
+          // needs somewhere to write it.
+          val err = own(MatOfFloat())
           CvVideo.calcOpticalFlowPyrLK(prevGray, currentGray, prevPts, nextPts, status, err)
-        )
-        val next = nextPts.toArray
-        val kept = status.toArray
-        seeds.indices.map(i => Track(seeds(i), Point.from(next(i)), kept(i) != 0))
+          val next = nextPts.toArray
+          val kept = status.toArray
+          seeds.indices.map(i => Track(seeds(i), Point.from(next(i)), kept(i) != 0))
 
   /** Seeds good features on `previous` and tracks them into `current` — the one-call form.
     *

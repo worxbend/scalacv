@@ -11,9 +11,10 @@ import org.opencv.imgproc.Imgproc
   OpenCv.load()
 
   def scene(): Image =
-    Image.wrap(Fixtures.drawn(rows = 90, cols = 120, CvType.CV_8UC3, cv.Scalar(60, 90, 140)): m =>
-      Imgproc.rectangle(m, cv.Point(15, 15), cv.Point(50, 50), cv.Scalar(40, 200, 60), Imgproc.FILLED)
-      Imgproc.circle(m, cv.Point(85, 45), 22, cv.Scalar(220, 80, 60), Imgproc.FILLED))
+    Image
+      .blank(120, 90, Scalar(60, 90, 140))
+      .drawRect(Rect(15, 15, 36, 36), Scalar(40, 200, 60), Thickness.Filled)
+      .drawCircle(Point(85, 45), 22, Scalar(220, 80, 60), Thickness.Filled)
 
   for f <- Filter.all do
     scene().filter(f).bytes(".png").map(b => println(f"${f.name}%-10s ${b.length} bytes")).getOrThrow

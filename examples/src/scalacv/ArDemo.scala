@@ -12,11 +12,11 @@ import scalacv.vision.*
 
   // A scene: marker id 7 on a white quiet zone (so the detector's dark-quad-on-light search finds it).
   val bordered =
-    Aruco
-      .generateMarker(ArucoDictionary.Dict4x4_50, id = 7, sizePixels = 240)
-      .use(_.border(80, 80, 80, 80, color = Scalar.White))
-  // Colour so the overlay reads. `convert` spends the wrapped grey image, so only `scene` needs closing.
-  Using.resource(Image.wrap(bordered).convert(ColorConversion.GrayToBgr)): scene =>
+    Image
+      .wrap(Aruco.generateMarker(ArucoDictionary.Dict4x4_50, id = 7, sizePixels = 240))
+      .pad(80, color = Scalar.White)
+  // Colour so the overlay reads. `convert` spends the padded grey image, so only `scene` needs closing.
+  Using.resource(bordered.convert(ColorConversion.GrayToBgr)): scene =>
     val intrinsics = Intrinsics.approx(scene.size, horizontalFovDegrees = 60)
     val markerLength = 0.05 // 5 cm tag
 

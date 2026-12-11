@@ -82,6 +82,10 @@ final class ObjectTracker private (
     *   after [[close]].
     * @throws CvError.NativeCall
     *   if a per-track Kalman filter fails to be created, predict or correct.
+    *
+    * An update is not atomic. If it throws, the frame is partly applied: tracks already predicted, corrected
+    * or spawned keep those changes, and stale tracks are not retired this frame. Every native filter stays
+    * owned by the tracker and is freed by [[close]]; the tracker stays usable for the next frame.
     */
   def update(detections: Seq[Rect]): Seq[ObjectTrack] =
     gate.enter:

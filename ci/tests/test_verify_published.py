@@ -11,6 +11,7 @@ from urllib.error import HTTPError, URLError
 from support import load_script
 
 published = load_script("verify-published")
+RELEASE_SUFFIXES = published.RELEASE_SUFFIXES
 
 
 class VerifyPublishedTest(unittest.TestCase):
@@ -19,8 +20,7 @@ class VerifyPublishedTest(unittest.TestCase):
         self.addCleanup(directory.cleanup)
         self.local = Path(directory.name) / "artifact"
         self.local.write_bytes(b"release bytes")
-        self.names = [f"scalacv_3-0.4.4{suffix}" for suffix in
-                      (".pom", ".jar", "-sources.jar", "-javadoc.jar")]
+        self.names = [f"scalacv_3-0.4.4{suffix}" for suffix in RELEASE_SUFFIXES]
         self.manifest = json.dumps({
             "meta": {"group": "com.worxbend", "id": "scalacv_3", "version": "0.4.4"},
             "payload": [[f"ref:v0:hash:{self.local}", name] for name in self.names],

@@ -11,15 +11,14 @@ import scalacv.vision.*
   OpenCv.load()
 
   // A skewed synthetic "scan": dark text-bars on white, tilted 9 degrees.
-  val scan = Using.resource(
-    Image
-      .blank(240, 160, Scalar.White)
-      .drawRects(
-        Seq(Rect(30, 30, 180, 10), Rect(30, 60, 180, 10), Rect(30, 90, 180, 10)),
-        Scalar.Black,
-        Thickness.Filled
-      )
-  )(page => Image.wrap(page.mat.rotated(9.0, color = Scalar.White)))
+  val scan = Image
+    .blank(240, 160, Scalar.White)
+    .drawRects(
+      Seq(Rect(30, 30, 180, 10), Rect(30, 60, 180, 10), Rect(30, 90, 180, 10)),
+      Scalar.Black,
+      Thickness.Filled
+    )
+    .rotate(9.0, Scalar.White)
 
   // A stand-in engine; swap in a real one that shells out to / binds Tesseract.
   val engine = new OcrEngine:

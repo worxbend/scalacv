@@ -22,6 +22,8 @@ object GrayBlurCloneBench:
 
   private val Side = Size(5, 5) // blurRadius = 2
 
+  private val Iterations = Bench.FrameIterations(uhd = 3000, fhd = 3000, vga = 8000)
+
   /** The old shape: clone the borrowed grey frame, then blur the clone. */
   private val CloneThenBlur: Mat => Managed[Mat] = g => Managed(g.clone()).pipe(_.gaussianBlur(Side))
 
@@ -46,10 +48,11 @@ object GrayBlurCloneBench:
       val g = own(BenchImages.gray(width, height))
       val cloned = own.adopt(CloneThenBlur(g))
       val direct = own.adopt(BlurDirect(g))
-      val clonedHash = PixelHash.of(cloned)
-      val directHash = PixelHash.of(direct)
-      println(f"${width}x$height%-9s cloned=$clonedHash  direct=$directHash")
-      require(clonedHash == directHash, s"clone+blur and blur outputs differ at ${width}x$height")
+      Bench.requireIdentical(
+        s"${width}x$height",
+        "cloned" -> PixelHash.of(cloned),
+        "direct" -> PixelHash.of(direct)
+      )
 
   def main(args: Array[String]): Unit =
     OpenCv.load()
@@ -57,15 +60,13 @@ object GrayBlurCloneBench:
     val sizes = BenchImages.BelowUhd
 
     println("=== gray+blur output hashes (must be identical for both shapes) ===")
-    for (w, h) <- sizes do verifyEquivalence(w, h)
+    for size <- sizes do verifyEquivalence(size.width, size.height)
 
     val results =
       for
-        (w, h) <- sizes
+        FrameSize(w, h) <- sizes
         (label, run) <- Shapes
-      yield
-        val iters = Bench.iterationsFor(w, uhd = 3000, fhd = 3000, vga = 8000)
-        Managed.use(BenchImages.gray(w, h)): g =>
-          Bench.measure(f"grayblur ${w}x$h $label", warmup = iters / 3, iterations = iters)(consume(run(g)))
+      yield Managed.use(BenchImages.gray(w, h)): g =>
+        Bench.measureFrame(f"grayblur ${w}x$h $label", w, Iterations)(consume(run(g)))
 
     Bench.report("gray+blur clone elimination", results)

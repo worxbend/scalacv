@@ -111,7 +111,8 @@ final class Odometry private (intrinsics: Intrinsics) extends AutoCloseable:
 
 object Odometry:
 
-  // VisualOdometry needs five correspondences; below eight, outliers leave too little support to trust a step.
+  // VisualOdometry needs five correspondences; below eight, outliers leave too little support to trust
+  // a step.
   private val MinTrackedPoints = 8
 
   /** A monocular odometry pipeline for a camera with the given pinhole [[Intrinsics]]. */

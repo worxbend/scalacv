@@ -88,7 +88,7 @@ private object CalibrationScene:
           marginPx + c * squarePx,
           marginPx + (c + 1) * squarePx
         )
-        Managed.use(cell)(roi => roi.setTo(cv.Scalar(0, 0, 0)): Unit))
+        Managed.use(cell)(Mats.fill(_, cv.Scalar(0, 0, 0))))
 
   /** Writes the known pinhole camera matrix into the 3x3 `k`. */
   def fillCameraMatrix(k: Mat): Unit =

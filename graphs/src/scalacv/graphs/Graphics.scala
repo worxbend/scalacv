@@ -51,11 +51,8 @@ private[graphs] object Graphics:
   private final class OpenCvDrawing(mat: Mat) extends Renderer:
     def textMeasurer: TextMeasurer = TextMeasurer.openCv
     protected def draw(primitive: RenderPrimitive, style: PictureStyle): Unit =
-      drawPrim(primitive, style)
-
-    private def drawPrim(prim: RenderPrimitive, style: PictureStyle): Unit =
       import RenderPrimitive.*
-      prim match
+      primitive match
         case Circle(c, radius) =>
           require(radius <= Int.MaxValue, s"circle radius exceeds raster range, got $radius")
           require(Preconditions.inRasterRange(c), s"circle centre exceeds raster range, got $c")
@@ -80,7 +77,7 @@ private[graphs] object Graphics:
             // Only a translucent colour needs the ROI, so an opaque label is never measured.
             lazy val roi =
               roiOf(
-                PictureLayout.textCorners(p, OpenCvRenderer.textMeasurer.measure(txt, style.font, scale)),
+                PictureLayout.textCorners(p, textMeasurer.measure(txt, style.font, scale)),
                 style.strokeWidth
               )
             alpha(mat, col, roi): dst =>
@@ -105,10 +102,11 @@ private[graphs] object Graphics:
       else
         val margin = inkMargin(strokeWidth)
         val box = PictureLayout.enclosing(points)
-        val x0 = math.max(0, math.min(mat.cols, math.floor(box.minX - margin).toInt))
-        val y0 = math.max(0, math.min(mat.rows, math.floor(box.minY - margin).toInt))
-        val x1 = math.max(0, math.min(mat.cols, math.ceil(box.maxX + margin).toInt))
-        val y1 = math.max(0, math.min(mat.rows, math.ceil(box.maxY + margin).toInt))
+        def clampTo(limit: Int)(v: Double): Int = math.max(0, math.min(limit, v.toInt))
+        val x0 = clampTo(mat.cols)(math.floor(box.minX - margin))
+        val y0 = clampTo(mat.rows)(math.floor(box.minY - margin))
+        val x1 = clampTo(mat.cols)(math.ceil(box.maxX + margin))
+        val y1 = clampTo(mat.rows)(math.ceil(box.maxY + margin))
         Rect(x0, y0, x1 - x0, y1 - y0)
 
     private def fillPoly(points: Seq[Point], col: Color, style: PictureStyle): Unit =
@@ -209,12 +207,12 @@ private[graphs] object Graphics:
     */
   private def alpha(mat: Mat, color: Color, roi: => Rect)(paint: Mat => Unit): Unit =
     if color.opaque then paint(mat)
-    else blendWithin(mat, color.alpha / 255.0, roi)(paint)
+    else blendWithin(mat, color.alpha / Color.MaxChannel.toDouble, roi)(paint)
 
   /** The translucent half of [[alpha]]: `region` is evaluated once, by the caller, only when blending. */
   private def blendWithin(mat: Mat, t: Double, region: Rect)(paint: Mat => Unit): Unit =
-    if region.width <= 0 || region.height <= 0 then () // clipped entirely off-canvas — nothing visible
-    else
+    // A region clipped entirely off-canvas has nothing visible to blend.
+    if region.width > 0 && region.height > 0 then
       Managed.use(mat.submat(region.toCv)): view =>
         // `backup` holds the original pixels of the ROI; `paint` then draws the shape opaquely onto `mat`
         // (through `view`'s shared data), and addWeighted blends the painted ROI back toward the backup.

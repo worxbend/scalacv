@@ -31,6 +31,8 @@ object ScalaConsumerSmoke:
       Runtime.default.unsafe.run(effect).getOrThrowFiberFailure()
     }
     assert(rows == 8, s"expected an 8-row scoped Mat, got $rows")
-    // run.sh pins its natives coordinate to this line (see ConsumerSmoke.java).
+    // run.sh pins its natives coordinates and floor compiler to these lines (see ConsumerSmoke.java).
     println(s"OPENCV-ARTIFACT=${Build.openCvArtifactVersion}")
+    println(s"OPENBLAS-ARTIFACT=${Build.openBlasArtifactVersion}")
+    println(s"SCALA-VERSION=${Build.scalaVersion}")
     println("SCALA-CONSUMER-OK")

@@ -32,8 +32,8 @@ object StereoDepth:
     * proximity scale. For measurement/navigation use [[measure]] instead.
     *
     * @throws IllegalArgumentException
-    *   if `numDisparities` is not a positive multiple of 16, `blockSize` is not odd and at least 3, or the
-    *   two images differ in size.
+    *   if `numDisparities` is not a positive multiple of 16, `blockSize` is not odd and at least 3, the two
+    *   images differ in size, or either has 2 channels (neither grey nor convertible to grey).
     * @throws CvError.NativeCall
     *   if OpenCV cannot create the stereo matcher or the match itself fails.
     */
@@ -50,8 +50,8 @@ object StereoDepth:
     * [[disparity]], values do not change when an unrelated scene extremum changes.
     *
     * @throws IllegalArgumentException
-    *   if `numDisparities` is not a positive multiple of 16, `blockSize` is not odd and at least 3, or the
-    *   two images differ in size.
+    *   if `numDisparities` is not a positive multiple of 16, `blockSize` is not odd and at least 3, the two
+    *   images differ in size, or either has 2 channels (neither grey nor convertible to grey).
     * @throws CvError.NativeCall
     *   if OpenCV cannot create the stereo matcher or the match itself fails.
     */
@@ -63,7 +63,8 @@ object StereoDepth:
   ): DisparityMeasurement =
     Producing[DisparityMeasurement]: keep =>
       withRaw(left, right, numDisparities, blockSize): raw =>
-        // Converted straight into the measurement's own storage: no defensive copy, since no one else holds it.
+        // Converted straight into the measurement's own storage: no defensive copy, since no one else
+        // holds it.
         val pixels = Mats.produce("StereoDepth.measure")(raw.convertTo(_, CvType.CV_32F, 1.0 / 16))
         keep(DisparityMeasurement.adoptPixels(pixels))
 
@@ -77,7 +78,8 @@ object StereoDepth:
     require(blockSize >= 3 && blockSize % 2 == 1, s"blockSize must be odd and ≥ 3, got $blockSize")
     require(
       left.width == right.width && left.height == right.height,
-      s"the stereo pair must match in size, got ${left.width}x${left.height} and ${right.width}x${right.height}"
+      s"the stereo pair must match in size, got ${left.width}x${left.height} and " +
+        s"${right.width}x${right.height}"
     )
     Mats.withGrayscale(left.mat): l =>
       Mats.withGrayscale(right.mat): r =>
@@ -98,9 +100,11 @@ object Obstacles:
   /** Radius, in pixels, of the morphological closing that fills small gaps inside a near region. */
   private val GapCloseRadius = 2
 
-  /** The near-field obstacles in a `disparity` map (as produced by [[StereoDepth.disparity]], brighter =
-    * nearer): connected regions closer than `minNearness`, each with its mean nearness. Nearest first
-    * (highest mean nearness).
+  /** The near-field obstacles in a `disparity` map: connected regions closer than `minNearness`, each with
+    * its mean nearness. Nearest first (highest mean nearness).
+    *
+    * The map must be 8-bit single-channel with brighter = nearer, as produced by [[StereoDepth.disparity]] or
+    * [[DisparityMeasurement.visualize]]. It is borrowed, not consumed.
     *
     * @param minNearness
     *   how near (`0`…`1`) a region must be to count as an obstacle.
@@ -108,6 +112,8 @@ object Obstacles:
     *   ignore blobs smaller than this many pixels.
     * @throws IllegalArgumentException
     *   if `minNearness` is outside `[0, 1]` or `minArea` is negative.
+    * @throws CvError.NativeCall
+    *   if a native thresholding, morphology or contour step fails.
     */
   def fromDisparity(disparity: Image, minNearness: Double = 0.5, minArea: Int = 200): Seq[Obstacle] =
     require(minNearness >= 0 && minNearness <= 1, s"minNearness must be in [0, 1], got $minNearness")

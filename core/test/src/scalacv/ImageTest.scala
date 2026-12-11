@@ -194,6 +194,11 @@ class ImageTest extends munit.FunSuite:
       assert(r.width > Width && r.height > Height, s"expected an expanded canvas, got ${r.width}x${r.height}")
     finally r.close()
 
+  test("an arbitrary rotation with a fill colour paints the exposed corners in it"):
+    Using.resource(Image.blank(40, 40, Scalar(128, 128, 128)).rotate(45.0, Scalar.White)): r =>
+      assert(r.width > 40 && r.height > 40, s"expected an expanded canvas, got ${r.width}x${r.height}")
+      assertEquals(r.mat.get(0, 0).toSeq, Seq(255.0, 255.0, 255.0))
+
   test("pad and border grow the image by the requested widths"):
     assertEquals(dims(sample().pad(10)), (Width + 20, Height + 20, 3))
     assertEquals(
@@ -222,6 +227,10 @@ class ImageTest extends munit.FunSuite:
     assertEquals(dims(sample().adjust(brightness = 40, contrast = 1.2)), (Width, Height, 3))
     assertEquals(dims(sample().sharpen()), (Width, Height, 3))
     assertEquals(dims(sample().normalize()), (Width, Height, 3))
+
+  test("invert maps every channel to 255 - v"):
+    Using.resource(Image.blank(3, 2, Scalar(10, 20, 30)).invert): inverted =>
+      assertEquals(pixel(inverted, 2, 1), Seq(245.0, 235.0, 225.0))
 
   test("toHsv keeps three channels; channel extracts one"):
     assertEquals(dims(sample().toHsv), (Width, Height, 3))

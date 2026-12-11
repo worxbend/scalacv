@@ -28,9 +28,9 @@ import scalacv.vision.*
 
   // Build an occupancy grid from two range readings taken at the origin.
   val grid = OccupancyGrid(cols = 60, rows = 60, resolution = 0.1)
-  grid.observe(0.0, 0.0, 2.0, 0.0) // obstacle 2m ahead
-  grid.observe(0.0, 0.0, 0.0, 1.5) // obstacle 1.5m to the side
+  grid.observe(Point(0, 0), Point(2.0, 0)) // obstacle 2m ahead
+  grid.observe(Point(0, 0), Point(0, 1.5)) // obstacle 1.5m to the side
   println(
-    s"occupancy: obstacle ahead=${grid.isOccupied(2.0, 0.0)}, path at 1m free=${!grid.isOccupied(1.0, 0.0)}"
+    s"occupancy: obstacle ahead=${grid.isOccupied(Point(2.0, 0))}, path at 1m free=${!grid.isOccupied(Point(1.0, 0))}"
   )
   println("OK")

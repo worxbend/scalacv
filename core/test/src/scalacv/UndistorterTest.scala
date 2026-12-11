@@ -85,7 +85,7 @@ class UndistorterTest extends FunSuite:
       Using.resource(Undistorter.prepare(calibration, Size(161, 119))): prepared =>
         prepared(src).use: first =>
           val firstHash = PixelHash.of(first)
-          src.setTo(org.opencv.core.Scalar(113, 57, 201))
+          Mats.fill(src, org.opencv.core.Scalar(113, 57, 201))
           val expected = src.undistorted(calibration).use(PixelHash.of)
           assertNotEquals(expected, firstHash)
           prepared(src).use: second =>

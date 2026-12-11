@@ -41,6 +41,9 @@ object Animation:
   /** Frame `i` as the picture `frame(i)` drawn on a fresh `width`×`height` `background` canvas, owned by the
     * caller.
     */
+  private def requireFrameCount(name: String, n: Int): Unit =
+    require(n >= 0, s"$name cannot be negative, got $n")
+
   private def renderer(width: Int, height: Int, background: Color)(frame: Int => Picture): Int => Image =
     i => frame(i).render(width, height, background)
 
@@ -87,7 +90,7 @@ object Animation:
       background: Color = Color.Black,
       codec: Codec = Codec.Mjpg
   )(frame: Int => Picture): Either[CvError, Long] =
-    require(frames >= 0, s"frames cannot be negative, got $frames")
+    requireFrameCount("frames", frames)
     if frames == 0 then Right(0L)
     else
       Recorder
@@ -164,7 +167,7 @@ object Animation:
   def frames(count: Int, width: Int, height: Int, background: Color = Color.Black)(
       frame: Int => Picture
   ): Seq[Image] =
-    require(count >= 0, s"count cannot be negative, got $count")
+    requireFrameCount("count", count)
     renderAll(count)(renderer(width, height, background)(frame))
 
   /** Renders `count` frames one at a time and hands each to `f` as an owned [[Image]] that is **closed for
@@ -187,7 +190,7 @@ object Animation:
   def foreach(count: Int, width: Int, height: Int, background: Color = Color.Black)(
       frame: Int => Picture
   )(f: Image => Unit): Unit =
-    require(count >= 0, s"count cannot be negative, got $count")
+    requireFrameCount("count", count)
     val render = renderer(width, height, background)(frame)
     (0 until count).foreach(i => Image.scoped(render(i))(f))
 
@@ -223,7 +226,7 @@ object Animation:
       background: Color = Color.Black,
       loop: Boolean = true
   )(frame: Int => Picture): Either[CvError, Long] =
-    require(frames >= 0, s"frames cannot be negative, got $frames")
+    requireFrameCount("frames", frames)
     require(fps > 0, s"fps must be positive, got $fps")
     if frames == 0 then Right(0L)
     else

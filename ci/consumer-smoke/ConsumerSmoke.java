@@ -32,9 +32,11 @@ public class ConsumerSmoke {
     System.out.println(
         "LINKED=" + scalacv.vision.QrCode.class.getName() + "," + scalacv.graphs.Color.class.getName());
 
-    // The OpenCV coordinate the library was built against; run.sh pins its own natives coordinate to
-    // this line so the two cannot drift apart unnoticed.
+    // The coordinates and Scala version the library was built against; run.sh pins its own natives
+    // coordinates and floor compiler to these lines so they cannot drift apart unnoticed.
     System.out.println("OPENCV-ARTIFACT=" + scalacv.Build.openCvArtifactVersion());
+    System.out.println("OPENBLAS-ARTIFACT=" + scalacv.Build.openBlasArtifactVersion());
+    System.out.println("SCALA-VERSION=" + scalacv.Build.scalaVersion());
 
     // The success signal is this line, not the exit code: OpenCV/OpenBLAS native teardown at JVM
     // shutdown occasionally exits non-zero after a fully successful run. CI greps for it.

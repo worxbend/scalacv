@@ -9,6 +9,7 @@ import org.opencv.core as cv
 import org.opencv.core.{CvException, CvType, Mat}
 import org.opencv.objdetect.CascadeClassifier
 
+import scalacv.Rejects.rejects
 import scalacv.TestEither.leftOrFail
 
 /** The behaviour here is not stylistic. Each assertion stands in for a way the JVM dies.
@@ -361,3 +362,47 @@ class ManagedTest extends munit.FunSuite:
     val bgra = Mat(8, 8, CvType.CV_8UC4, cv.Scalar(1, 2, 3, 4))
     try Mats.grayscale(bgra).use(m => assertEquals(m.`type`(), CvType.CV_8UC1))
     finally bgra.release()
+
+  test("Mats.withGrayscale lends a 1-channel Mat as itself"):
+    Managed.use(Mat(4, 4, CvType.CV_8UC1, cv.Scalar(5))): grey =>
+      assert(Mats.withGrayscale(grey)(lent => lent eq grey), "a grey input must be lent, not copied")
+      assertNotEquals(grey.dataAddr(), 0L, "lending must leave the borrowed receiver intact")
+
+  test("Mats.withGrayscale lends a CV_8UC1 temporary for a 3-channel Mat and frees it on return"):
+    Managed.use(Mat(4, 4, CvType.CV_8UC3, cv.Scalar(1, 2, 3))): bgr =>
+      val temporary = Mats.withGrayscale(bgr): lent =>
+        assertEquals(lent.`type`(), CvType.CV_8UC1)
+        lent
+      assertEquals(temporary.dataAddr(), 0L, "the temporary must be released once f returns")
+
+  test("Mats.withGrayscale frees the temporary and rethrows the original failure when f throws"):
+    Managed.use(Mat(4, 4, CvType.CV_8UC3, cv.Scalar(1, 2, 3))): bgr =>
+      var temporary: Option[Mat] = None
+      val boom = RuntimeException("boom")
+      val thrown = intercept[RuntimeException]:
+        Mats.withGrayscale(bgr): lent =>
+          temporary = Some(lent)
+          throw boom
+      assert(thrown eq boom, "the original failure must propagate unchanged")
+      assertEquals(temporary.map(_.dataAddr()), Some(0L), "the temporary must be released when f throws")
+
+  test("Mats.withGrayscale rejects a 2-channel Mat"):
+    Managed.use(Mat(4, 4, CvType.CV_8UC2)): twoChannel =>
+      rejects("2-channel")(Mats.withGrayscale(twoChannel)(identity))
+
+  test("Mats.fill writes every pixel and leaves the owner as the only handle to release"):
+    val m = Mat(4, 4, CvType.CV_8UC3)
+    try
+      Mats.fill(m, cv.Scalar(11, 22, 33))
+      assertEquals(m.get(3, 3).toSeq, Seq(11.0, 22.0, 33.0))
+      assertEquals(m.get(0, 0).toSeq, Seq(11.0, 22.0, 33.0))
+    finally m.release()
+    assertEquals(m.dataAddr(), 0L, "releasing the owner must empty it")
+
+  test("Mats.fill with a mask writes only the masked pixels"):
+    Managed.use(Mat(2, 2, CvType.CV_8UC1, cv.Scalar(0))): m =>
+      Managed.use(Mat(2, 2, CvType.CV_8UC1, cv.Scalar(0))): mask =>
+        mask.put(1, 1, 1.0): Unit
+        Mats.fill(m, cv.Scalar(9), mask)
+        assertEquals(m.get(1, 1)(0), 9.0)
+        assertEquals(m.get(0, 0)(0), 0.0)

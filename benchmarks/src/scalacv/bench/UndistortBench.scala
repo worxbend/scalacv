@@ -29,25 +29,26 @@ object UndistortBench:
     Bench.withNativeThreads(1):
       val threads = Core.getNumThreads()
       println(s"OpenCV ${Core.VERSION}; native threads=$threads; warmup=$Warmup; samples=$Samples")
-      for (width, height) <- BenchImages.BelowUhd do benchmarkSize(width, height)
+      for size <- BenchImages.BelowUhd do benchmarkSize(size.width, size.height)
 
   /** Verifies prepared output matches the one-shot path at one frame size, then times both. */
   private def benchmarkSize(width: Int, height: Int): Unit =
     val size = Size(width, height)
     val calibration = Intrinsics(
-      width * 0.83,
-      width * 0.81,
-      width * 0.47,
-      height * 0.53,
-      Vector(-0.21, 0.04, 0.003, -0.002, 0.01)
+      fx = width * 0.83,
+      fy = width * 0.81,
+      cx = width * 0.47,
+      cy = height * 0.53,
+      distortion = Vector(-0.21, 0.04, 0.003, -0.002, 0.01)
     )
     Managed.use(BenchImages.scene(width, height)): src =>
       Using.resource(Undistorter.prepare(calibration, size)): prepared =>
-        val baselineHash = src.undistorted(calibration).use(PixelHash.of)
-        val preparedHash = prepared(src).use(PixelHash.of)
-        require(baselineHash == preparedHash, s"undistort output differs at ${width}x$height")
-        val mapBytes = width.toLong * height * MapBytesPerPixel
-        println(s"${width}x$height baseline=$baselineHash prepared=$preparedHash maps=$mapBytes bytes")
+        Bench.requireIdentical(
+          s"${width}x$height",
+          "baseline" -> src.undistorted(calibration).use(PixelHash.of),
+          "prepared" -> prepared(src).use(PixelHash.of)
+        )
+        println(s"${width}x$height maps=${width.toLong * height * MapBytesPerPixel} bytes")
         val preparation =
           Bench.measure(
             s"${width}x$height prepare+close",

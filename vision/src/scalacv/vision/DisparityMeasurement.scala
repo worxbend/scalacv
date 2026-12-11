@@ -11,10 +11,18 @@ final class DisparityMeasurement private (
     private val values: Managed[Mat],
     private val mask: Managed[Mat]
 ) extends AutoCloseable:
-  /** Width in pixels; access after close is rejected. */
+  /** Width in pixels.
+    *
+    * @throws java.lang.IllegalStateException
+    *   after [[close]].
+    */
   def width: Int = values.get.cols
 
-  /** Height in pixels; access after close is rejected. */
+  /** Height in pixels.
+    *
+    * @throws java.lang.IllegalStateException
+    *   after [[close]].
+    */
   def height: Int = values.get.rows
 
   /** A valid disparity in pixels, or None for an invalid correspondence.
@@ -31,10 +39,24 @@ final class DisparityMeasurement private (
     )
     Option.when(mask.get.get(y, x)(0) != 0)(values.get.get(y, x)(0))
 
-  /** Caller-owned copy of the CV_32FC1 pixel disparities (invalid samples are zero). */
+  /** Caller-owned copy of the CV_32FC1 pixel disparities (invalid samples are zero). The copy is independent
+    * and stays valid after this measurement is closed; release it separately.
+    *
+    * @throws java.lang.IllegalStateException
+    *   after [[close]].
+    * @throws CvError.NativeCall
+    *   if OpenCV cannot copy the pixels.
+    */
   def pixelsCopy: Managed[Mat] = Managed(Cv.orThrow("DisparityMeasurement.pixelsCopy")(values.get.clone()))
 
-  /** Caller-owned CV_8UC1 validity mask: 255 valid, zero unknown. */
+  /** Caller-owned copy of the CV_8UC1 validity mask: 255 valid, zero unknown. The copy is independent and
+    * stays valid after this measurement is closed; release it separately.
+    *
+    * @throws java.lang.IllegalStateException
+    *   after [[close]].
+    * @throws CvError.NativeCall
+    *   if OpenCV cannot copy the mask.
+    */
   def validityCopy: Managed[Mat] = Managed(Cv.orThrow("DisparityMeasurement.validityCopy")(mask.get.clone()))
 
   /** The CV_32FC1 pixel disparities, borrowed: read-only and valid only until [[close]], which it rejects
@@ -52,6 +74,8 @@ final class DisparityMeasurement private (
     *   if `maxDisparityPixels` is not finite and positive.
     * @throws java.lang.IllegalStateException
     *   after [[close]].
+    * @throws CvError.NativeCall
+    *   if OpenCV cannot convert the pixels.
     */
   def visualize(maxDisparityPixels: Double): Image =
     require(
@@ -74,6 +98,8 @@ object DisparityMeasurement:
     *
     * @throws IllegalArgumentException
     *   if `pixels` is not a nonempty 2-D CV_32FC1 matrix.
+    * @throws CvError.NativeCall
+    *   if OpenCV cannot copy `pixels` or allocate the validity mask.
     */
   def fromPixels(pixels: Mat): DisparityMeasurement =
     requirePixels(pixels)

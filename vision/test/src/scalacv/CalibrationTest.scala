@@ -57,7 +57,7 @@ class CalibrationTest extends munit.FunSuite:
           marginPx + (c + 1) * squarePx
         )
         try
-          val _ = roi.setTo(cv.Scalar(0, 0, 0))
+          Mats.fill(roi, cv.Scalar(0, 0, 0))
         finally roi.release()
       Image.wrap(Managed(m))
 

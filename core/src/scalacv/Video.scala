@@ -207,6 +207,9 @@ object Video:
   /** Frames discarded from a file or stream by default: none, as there is no exposure loop to converge. */
   private val StreamWarmupFrames = 0
 
+  /** Default failed-read bound for a frame loop: `1`, since a file's first failed `read()` is end-of-file. */
+  private[scalacv] val FileAttemptsPerFrame: Int = 1
+
   /** Opens a camera by device index, with [[CaptureOptions.Default]]. */
   def open(index: Int): Either[CvError, Managed[VideoCapture]] = open(index, CaptureOptions.Default)
 
@@ -295,7 +298,9 @@ object Video:
     * @throws IllegalArgumentException
     *   if `attemptsPerFrame` is less than 1, or if `capture` is not open.
     */
-  def frames[A](capture: VideoCapture, attemptsPerFrame: Int = 1)(f: Iterator[BorrowedMat] => A): A =
+  def frames[A](capture: VideoCapture, attemptsPerFrame: Int = FileAttemptsPerFrame)(
+      f: Iterator[BorrowedMat] => A
+  ): A =
     Using.resource(FrameSource(capture, attemptsPerFrame)): source =>
       val iterator = FrameIterator(source)
       // Retiring the iterator before its source closes is what makes a retained iterator inert rather
@@ -326,7 +331,7 @@ object Video:
     * @throws IllegalArgumentException
     *   if `attemptsPerFrame` is less than 1, or if `capture` is not open.
     */
-  def framesCopied[A](capture: VideoCapture, attemptsPerFrame: Int = 1)(
+  def framesCopied[A](capture: VideoCapture, attemptsPerFrame: Int = FileAttemptsPerFrame)(
       f: Iterator[Managed[Mat]] => A
   ): A =
     Using.resource(new NativeScope): pending =>

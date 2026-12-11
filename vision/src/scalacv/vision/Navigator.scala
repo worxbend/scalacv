@@ -57,8 +57,10 @@ object Navigator:
   def steerMeasured(disparity: DisparityMeasurement, dangerPixels: Double, blockedPixels: Double): Guidance =
     require(
       dangerPixels.isFinite && dangerPixels > 0 && blockedPixels.isFinite && blockedPixels >= dangerPixels,
-      s"pixel thresholds must be finite, positive and ordered, got danger $dangerPixels and blocked $blockedPixels"
+      s"pixel thresholds must be finite, positive and ordered, got danger $dangerPixels and " +
+        s"blocked $blockedPixels"
     )
+    requireSteerableWidth(disparity.width)
     val measured = disparity.borrowPixels
     val validity = disparity.borrowValidity
     // The measurement's own buffers are only read: the float map converts into a fresh owned Mat, so no
@@ -75,7 +77,7 @@ object Navigator:
             blockedPixels,
             Imgproc.THRESH_TRUNC
           )
-          pixels.setTo(CvScalar(blockedPixels), invalid): Unit
+          Mats.fill(pixels, CvScalar(blockedPixels), invalid)
         guidance(pixels, dangerPixels / blockedPixels, 1.0, blockedPixels)
 
   /** Suggests steering from an 8-bit display map. Thresholds remain brightness fractions, NOT distances. Uses
@@ -111,6 +113,12 @@ object Navigator:
     // `guidance` only reads its input, so a single-channel map is used as-is instead of cloned.
     Mats.withGrayscale(mat)(gray => guidance(gray, dangerNearness, blockedNearness, 255.0))
 
+  /** Below three columns the thirds collapse: width 1/2 give a right band of negative or zero width, which is
+    * a raw CvException from submat, not a steering answer. A real disparity map is hundreds of px wide.
+    */
+  private def requireSteerableWidth(width: Int): Unit =
+    require(width >= 3, s"steer needs a disparity map at least 3 px wide, got ${width}px")
+
   /** Reads `mat` (borrowed, never written) into a [[Guidance]]. */
   private def guidance(
       mat: Mat,
@@ -120,9 +128,7 @@ object Navigator:
   ): Guidance =
     val width = mat.cols
     val height = mat.rows
-    // Below three columns the thirds collapse: width 1/2 give a right band of negative or zero width, which
-    // is a raw CvException from submat, not a steering answer. A real disparity map is hundreds of px wide.
-    require(width >= 3, s"steer needs a disparity map at least 3 px wide, got ${width}px")
+    requireSteerableWidth(width)
     val third = width / 3
 
     def nearness(x0: Int, x1: Int): Double =

@@ -145,7 +145,7 @@ private def scopedImage(read: IO[CvError, Image]): ZIO[Scope, CvError, Image] =
         (scope, scope.own(image))
       }
     ) { case (scope, _) => nativeFinalizer(scope.close()) }
-    .map(_._2)
+    .map((_, image) => image)
 
 extension (self: Mat)
   /** Ties an existing Mat to the current scope. Use when a Mat is produced by an operation that already
@@ -282,7 +282,10 @@ private def requireOpen(capture: VideoCapture): ZStream[Any, CvError, Nothing] =
   *   smaller value fails the stream with an `IllegalArgumentException` when it is first pulled (after the
   *   open-capture check), not when the stream is built.
   */
-def frameStream(capture: VideoCapture, attemptsPerFrame: Int = 1): ZStream[Any, Throwable, BorrowedMat] =
+def frameStream(
+    capture: VideoCapture,
+    attemptsPerFrame: Int = Video.FileAttemptsPerFrame
+): ZStream[Any, Throwable, BorrowedMat] =
   requireOpen(capture) ++ ZStream
     .acquireReleaseWith(ZIO.attemptBlocking(Video.FrameSource(capture, attemptsPerFrame)))(s =>
       nativeFinalizer(s.close())
@@ -303,7 +306,7 @@ def frameStream(capture: VideoCapture, attemptsPerFrame: Int = 1): ZStream[Any, 
   * @param attemptsPerFrame
   *   as [[frameStream]].
   */
-def framesCopied(capture: VideoCapture, attemptsPerFrame: Int = 1)(using
+def framesCopied(capture: VideoCapture, attemptsPerFrame: Int = Video.FileAttemptsPerFrame)(using
     Releasable[Mat]
 ): ZStream[Any, Throwable, Managed[Mat]] =
   frameStream(capture, attemptsPerFrame).mapZIO(frame => ZIO.attemptBlocking(cloneFrame(frame)))
@@ -324,7 +327,10 @@ def framesCopied(capture: VideoCapture, attemptsPerFrame: Int = 1)(using
   * @param attemptsPerFrame
   *   as [[frameStream]].
   */
-def processFrames[R, E >: Throwable, B](capture: VideoCapture, attemptsPerFrame: Int = 1)(
+def processFrames[R, E >: Throwable, B](
+    capture: VideoCapture,
+    attemptsPerFrame: Int = Video.FileAttemptsPerFrame
+)(
     process: Mat => ZIO[R, E, B]
 )(using Releasable[Mat]): ZStream[R, E, B] =
   processFramesWith(capture, attemptsPerFrame)(cloneFrame)(process)

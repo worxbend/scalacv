@@ -21,12 +21,10 @@ final case class TemplateMatch(location: Rect, score: Double)
   * import scalacv.vision.*
   * OpenCv.load()
   *
-  * for
-  *   screen   <- Image.read("screenshot.png")
-  *   template <- Image.read("button.png")
-  * yield
-  *   try Screen.locate(screen, template) // Option[TemplateMatch]
-  *   finally { screen.close(); template.close() }
+  * // Each image is closed when its block ends; a read failure is a Left.
+  * val found = Image.reading("screenshot.png"): screen =>
+  *   Image.reading("button.png")(template => Screen.locate(screen, template))
+  * found.flatten // Either[CvError, Option[TemplateMatch]]
   * }}}
   */
 object Screen:
@@ -99,7 +97,7 @@ object Screen:
     val y0 = math.max(0, hit.y - hit.height + 1)
     val x1 = math.min(eligible.cols.toLong, hit.x.toLong + hit.width).toInt
     val y1 = math.min(eligible.rows.toLong, hit.y.toLong + hit.height).toInt
-    Managed.use(eligible.submat(y0, y1, x0, x1))(patch => patch.setTo(CvScalar(0)): Unit)
+    Managed.use(eligible.submat(y0, y1, x0, x1))(Mats.fill(_, CvScalar(0)))
 
   /** The regions that changed between two same-size captures — a one-shot screen diff. Both are borrowed; the
     * result is plain `Rect` data (largest first).
@@ -111,6 +109,8 @@ object Screen:
     * @throws IllegalArgumentException
     *   if `threshold` is outside `[0, 255]`, `minArea` is negative, the two captures differ in size, channel
     *   count or depth, or they have 2 channels (neither grey nor convertible to grey).
+    * @throws CvError.NativeCall
+    *   if a native differencing, thresholding or contour step fails.
     */
   def diff(before: Image, after: Image, threshold: Int = 25, minArea: Int = 100): Seq[Rect] =
     ChangeMask.requireThreshold(threshold)

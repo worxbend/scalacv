@@ -91,16 +91,18 @@ final class Tracker private (private val handle: Managed[CvTracker], kind: Track
     * returns a box). Must be preceded by [[init]].
     *
     * @throws IllegalArgumentException
-    *   if [[init]] has not been called yet.
+    *   if [[init]] has not been called yet on an open tracker.
     * @throws java.lang.IllegalStateException
-    *   after [[close]].
+    *   after [[close]], whether or not [[init]] was called.
     * @throws CvError.NativeCall
     *   if the native tracker update fails.
     */
   def update(image: Image): Option[Rect] =
+    // handle.get first: a closed tracker reports the documented IllegalStateException even if never started.
+    val native = handle.get
     require(started, "call Tracker.init before update")
     val out = CvRect()
-    Option.when(Cv.orThrow("Tracker.update")(handle.get.update(image.mat, out)))(Rect.from(out))
+    Option.when(Cv.orThrow("Tracker.update")(native.update(image.mat, out)))(Rect.from(out))
 
   /** Releases the native tracker. Idempotent; later [[init]] and [[update]] calls throw. */
   def close(): Unit = handle.release()

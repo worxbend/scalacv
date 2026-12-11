@@ -102,10 +102,9 @@ class CameraTest extends SuiteTempDirectories:
     Camera
       .usingFile(file.toString): cam =>
         val frames = cam.take(3)
-        try
+        Cleanup.releasingEachAfter(frames)(_.close()):
           assertEquals(frames.size, 3)
           frames.foreach(img => assertEquals(img.width, Width))
-        finally frames.foreach(_.close())
       .orFail
 
   test("recordTo pipes every frame through a transform into a new video"):
@@ -126,15 +125,19 @@ class CameraTest extends SuiteTempDirectories:
         assertEquals((cam.info.width, cam.info.height), (Width, Height))
       .orFail
 
-  test("opening a nonexistent video is a Left, not a throw"):
-    Camera.openFile("/no/such/scalacv-video.avi") match
-      case Left(_) => ()
-      case Right(cam) => cam.close(); fail("a missing video must not open")
+  test("opening a nonexistent video is a Left naming the path, not a throw"):
+    val missing = "/no/such/scalacv-video.avi"
+    val error = Camera.openFile(missing).leftOrFail
+    assert(error.getMessage.contains(missing), s"the Left should name the path: ${error.getMessage}")
 
-  test("a recorder on an unwritable path is a Left, not a throw"):
-    Recorder.open("/no/such/dir/scalacv-out.avi", FrameSize, codec = Codec.Mjpg) match
-      case Left(_) => ()
-      case Right(rec) => rec.close(); fail("an unwritable path must not open")
+  test("a recorder on an unwritable path is a Left naming the path and the codec, not a throw"):
+    val unwritable = "/no/such/dir/scalacv-out.avi"
+    val error = Recorder.open(unwritable, FrameSize, codec = Codec.Mjpg).leftOrFail
+    assert(error.getMessage.contains(unwritable), s"the Left should name the path: ${error.getMessage}")
+    error match
+      case CvError.LoadFailed(_, details) =>
+        assert(details.contains(Codec.Mjpg.toString), s"the details should name the codec: $details")
+      case _ => ()
 
   test("the default codec opens a writer on this build"):
     val dir = suiteTempDirectory("scalacv-camera-default")
@@ -341,7 +344,7 @@ class CameraTest extends SuiteTempDirectories:
     Camera
       .usingFile(file.toString): cam =>
         val two = cam.take(2, attemptsPerFrame = 1)
-        try
+        Cleanup.releasingEachAfter(two)(_.close()):
           assertEquals(two.map(_.mat.getNativeObjAddr).distinct.size, 2, "the taken frames alias each other")
           // Two references to one decode buffer would both read the second frame's grey; owned copies keep
           // their own. Sampled below the marker row, within the tolerance VideoTest uses for MJPG.
@@ -349,7 +352,6 @@ class CameraTest extends SuiteTempDirectories:
             val grey = img.mat.get(40, 8)(0)
             val expected = CoreScenes.identifiableGrey(i, GreyStep)
             assert(math.abs(grey - expected) < 8, s"frame $i reads $grey, expected about $expected")
-        finally two.foreach(_.close())
       .orFail
 
   test("take past the end is shorter, never padded"):
@@ -358,8 +360,8 @@ class CameraTest extends SuiteTempDirectories:
       .usingFile(file.toString): cam =>
         cam.taking(2, attemptsPerFrame = 1)(imgs => assertEquals(imgs.size, 2))
         val rest = cam.take(FrameCount + 5, attemptsPerFrame = 1)
-        try assertEquals(rest.size, FrameCount - 2)
-        finally rest.foreach(_.close())
+        Cleanup.releasingEachAfter(rest)(_.close()):
+          assertEquals(rest.size, FrameCount - 2)
       .orFail
 
   test("snapshot on an exhausted source is an EndOfStream Left naming the source"):

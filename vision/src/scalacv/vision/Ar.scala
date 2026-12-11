@@ -117,18 +117,21 @@ object Ar:
   ): Seq[Point] =
     if points.isEmpty then Seq.empty
     else
-      Managed.scope: own =>
-        val obj = own(MatOfPoint3f())
-        obj.fromArray(points.map(_.toCv)*)
-        val out = own(MatOfPoint2f())
-        val camera = own(intrinsics.cameraMatrix)
-        val dist = own(intrinsics.distCoeffs)
-        val rvec = own(Mats.column(rotationVector))
-        val tvec = own(Mats.column(translation))
-        Cv.orThrow("projectPoints")(Calib3d.projectPoints(obj, rvec, tvec, camera, dist, out))
-        // toArray copies the projected corners onto the JVM heap, so this must read `out` before the
-        // scope releases it.
-        out.toArray.map(Point.from).toSeq
+      // The whole scope runs inside orThrow, as in Pnp.solve: staging the points, the intrinsics and the
+      // pose vectors is native work that can fail too, and so can the scope's releases.
+      Cv.orThrow("projectPoints"):
+        Managed.scope: own =>
+          val obj = own(MatOfPoint3f())
+          obj.fromArray(points.map(_.toCv)*)
+          val out = own(MatOfPoint2f())
+          val camera = own(intrinsics.cameraMatrix)
+          val dist = own(intrinsics.distCoeffs)
+          val rvec = own(Mats.column(rotationVector))
+          val tvec = own(Mats.column(translation))
+          Calib3d.projectPoints(obj, rvec, tvec, camera, dist, out)
+          // toArray copies the projected corners onto the JVM heap, so this must read `out` before the
+          // scope releases it.
+          out.toArray.map(Point.from).toSeq
 
   /** The shared marker-overlay skeleton: detects every marker pose in `image`, then paints `model` projected
     * through each pose, handing `draw` the target and the projected points in model order. Consumes `image`.

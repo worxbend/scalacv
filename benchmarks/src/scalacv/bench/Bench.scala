@@ -100,14 +100,37 @@ object Bench:
       i += 1
     Result.fromSamples(name, samples)
 
-  /** The iteration count for a frame `width` wide: `uhd` from the [[BenchImages.Uhd]] width up, `fhd` from
-    * the [[BenchImages.FullHd]] width up, `vga` below. Big frames get fewer iterations so a run stays a few
+  /** Iteration counts per frame-size tier: `uhd` from the [[BenchImages.Uhd]] width up, `fhd` from the
+    * [[BenchImages.FullHd]] width up, `vga` below. Big frames get fewer iterations so a run stays a few
     * seconds.
     */
+  final case class FrameIterations(uhd: Int, fhd: Int, vga: Int):
+    /** The count for a frame `width` wide. */
+    def at(width: Int): Int =
+      if width >= BenchImages.Uhd.width then uhd else if width >= BenchImages.FullHd.width then fhd else vga
+
+  /** The iteration count for a frame `width` wide; see [[FrameIterations]]. */
   def iterationsFor(width: Int, uhd: Int, fhd: Int, vga: Int): Int =
-    val (uhdWidth, _) = BenchImages.Uhd
-    val (fullHdWidth, _) = BenchImages.FullHd
-    if width >= uhdWidth then uhd else if width >= fullHdWidth then fhd else vga
+    FrameIterations(uhd, fhd, vga).at(width)
+
+  /** [[measure]] for a frame `width` wide: `counts.at(width)` timed iterations after a third as many warmup
+    * ones.
+    */
+  def measureFrame(name: String, width: Int, counts: FrameIterations)(body: => Unit): Result =
+    val iterations = counts.at(width)
+    measure(name, warmup = iterations / 3, iterations = iterations)(body)
+
+  /** Prints both labelled output hashes for the frame `label`, then requires them equal, so a timing of two
+    * different computations is never reported.
+    *
+    * @throws IllegalArgumentException
+    *   when the hashes differ.
+    */
+  def requireIdentical(label: String, baseline: (String, Long), candidate: (String, Long)): Unit =
+    val (baselineName, baselineHash) = baseline
+    val (candidateName, candidateHash) = candidate
+    println(f"$label%-9s $baselineName=$baselineHash  $candidateName=$candidateHash")
+    require(baselineHash == candidateHash, s"$baselineName and $candidateName outputs differ at $label")
 
   /** Runs `body`, then puts OpenCV's native thread count back to what it was, whatever `body` did to it. */
   def restoringNativeThreads[A](body: => A): A =

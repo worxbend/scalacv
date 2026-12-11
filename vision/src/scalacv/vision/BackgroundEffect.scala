@@ -108,10 +108,7 @@ object Segmenter:
     */
   def decodeMask(output: Mat, imageSize: Size, threshold: Float = 0.5f): Image =
     val shape = TensorShape.validate(output, imageSize)
-    require(
-      threshold.isFinite && threshold >= 0 && threshold <= 1,
-      s"threshold must be in [0,1], got $threshold"
-    )
+    requireThreshold(threshold)
     val dims = shape.size
     require(dims == 3 || dims == 4, s"expected a [1,C,H,W] or [C,H,W] segmentation tensor, got $dims dims")
     require(dims != 4 || shape.head == 1, s"segmentation batch size must be one, got ${shape.head}")
@@ -128,6 +125,15 @@ object Segmenter:
           val bytes = plane.map(p => (if p >= threshold then 255 else 0).toByte)
           small.put(0, 0, bytes)
           keep(Image.wrap(small.resize(imageSize, Interpolation.Nearest)))
+
+  /** Checks a foreground-probability `threshold` is a finite value in `[0, 1]`. Shared by [[decodeMask]] and
+    * `Image.segment`, which checks it before running the network.
+    */
+  private[vision] def requireThreshold(threshold: Float): Unit =
+    require(
+      threshold.isFinite && threshold >= 0 && threshold <= 1,
+      s"threshold must be in [0,1], got $threshold"
+    )
 
 /** The high-level virtual-background verbs on [[Image]] — extension methods so they sit beside the
   * compositing in [[BackgroundEffect]]. `import scalacv.vision.*` gives `image.blurBackground(mask)` and
@@ -150,6 +156,9 @@ extension (img: Image)
     *   the spatial size the network expects, e.g. `Size(256, 256)`.
     * @param threshold
     *   the foreground probability above which a pixel is the person.
+    * @throws IllegalArgumentException
+    *   if `threshold` is outside `[0, 1]` (checked before the network runs), or the network's output is not a
+    *   tensor [[Segmenter.decodeMask]] accepts.
     */
   def segment(
       net: Net,
@@ -159,6 +168,7 @@ extension (img: Image)
       mean: Scalar = Dnn.RgbUnitScale.mean,
       swapRB: Boolean = Dnn.RgbUnitScale.swapRB
   ): Image =
+    Segmenter.requireThreshold(threshold)
     Producing[Image]: keep =>
       Dnn.infer(net, img.mat, inputSize, Dnn.BlobOptions(scaleFactor, mean, swapRB)): out =>
         keep(Segmenter.decodeMask(out, img.size, threshold))

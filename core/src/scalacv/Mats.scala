@@ -1,6 +1,6 @@
 package scalacv
 
-import org.opencv.core.{CvType, Mat}
+import org.opencv.core.{CvType, Mat, Scalar as CvScalar}
 import org.opencv.imgproc.Imgproc
 
 /** Helpers that do not belong on a Mat: the single place a destination Mat is allocated, the shared greyscale
@@ -157,6 +157,19 @@ object Mats:
       s"grayscale needs a 1-channel or 3+-channel image, got ${mat.channels} channels — a 2-channel " +
         "Mat has no greyscale conversion"
     )
+
+  /** Sets every pixel of `mat` to `value`, in place. `mat` stays borrowed.
+    *
+    * Use this instead of a bare `setTo`: OpenCV's Java `setTo` returns a new Mat header with its own refcount
+    * on the same data, so the buffer outlives the owner's `release()` until the GC finalises that header.
+    * This releases the returned header at once.
+    */
+  private[scalacv] def fill(mat: Mat, value: CvScalar): Unit =
+    mat.setTo(value).release()
+
+  /** [[fill]] restricted to the pixels where `mask` is non-zero. Both Mats stay borrowed. */
+  private[scalacv] def fill(mat: Mat, value: CvScalar, mask: Mat): Unit =
+    mat.setTo(value, mask).release()
 
   /** Reads the top-left `r`×`c` block of a `CV_64F` Mat into plain Scala rows — for lifting a small solver
     * result (a rotation, a camera matrix) out of native memory into immutable data. The Mat is borrowed.

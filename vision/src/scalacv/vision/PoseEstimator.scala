@@ -29,11 +29,14 @@ enum KeypointLayout:
   * and [[PoseTopology]].
   *
   * {{{
-  * // With a caller-loaded Net (see Dnn):
-  * val pose = Dnn.blobFromImage(image.mat, size = Some(Size(192, 192)), swapRB = true).use { blob =>
-  *   Dnn.forward(net, blob).use { out =>
-  *     PoseEstimator.decode(out, image.size, KeypointLayout.Regression)
-  *   }
+  * // With a caller-loaded Net (see Dnn): blob, forward and decode in one call.
+  * val pose = image.estimatePose(net, Size(192, 192), KeypointLayout.Regression)
+  *
+  * // The same steps by hand, when you need the blob or the raw output tensor:
+  * val blob =
+  *   Dnn.blobFromImage(image.mat, scaleFactor = 1.0 / 255, size = Some(Size(192, 192)), swapRB = true)
+  * val manual = blob.use { b =>
+  *   Dnn.forward(net, b).use(out => PoseEstimator.decode(out, image.size, KeypointLayout.Regression))
   * }
   * }}}
   *
@@ -81,7 +84,8 @@ object PoseEstimator:
     if output.total() != expected then
       throw layoutMismatch(
         KeypointLayout.Regression,
-        s"expected $expected values (K=$k keypoints × (y, x, score)) but the model produced ${output.total()}."
+        s"expected $expected values (K=$k keypoints × (y, x, score)) " +
+          s"but the model produced ${output.total()}."
       )
     require(
       shape == Vector(k, 3) || shape == Vector(1, 1, k, 3),
@@ -99,8 +103,9 @@ object PoseEstimator:
     // Validated first, as in decodeRegression: an empty or non-CV_32F tensor is a caller error, whatever its
     // rank.
     val shape = TensorShape.validate(output, imageSize)
-    // `size(1..3)` reads dimensions that only exist on a 4-D [1, K, H, W] tensor; on anything else it throws a
-    // raw CvException. Name the shape mismatch up front, mirroring FaceDetect's wrong-column-count error.
+    // `size(1..3)` reads dimensions that only exist on a 4-D [1, K, H, W] tensor; on anything else it
+    // throws a raw CvException. Name the shape mismatch up front, mirroring FaceDetect's wrong-column-count
+    // error.
     if shape.size != 4 then
       throw layoutMismatch(
         KeypointLayout.Heatmap,

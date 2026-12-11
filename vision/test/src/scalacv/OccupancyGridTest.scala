@@ -72,6 +72,42 @@ class OccupancyGridTest extends munit.FunSuite:
     assert(g.probability(1.0, 0.0) < 0.5, "a cell along the ray should be free")
     assert(g.probability(0.0, 0.0) < 0.5, "the sensor cell is on the free part of the ray")
 
+  /** Every cell's probability, read through the `Double` form, so two grids can be compared whole. */
+  private def probabilities(g: OccupancyGrid): Seq[Double] =
+    for
+      y <- -5 to 5
+      x <- -5 to 5
+    yield g.probability(x.toDouble, y.toDouble)
+
+  test("the Point overloads of hit and miss update the same cell as the Double forms"):
+    val byDouble = OccupancyGrid(11, 11, resolution = 1.0)
+    byDouble.hit(2.0, -1.0)
+    byDouble.miss(-3.0, 4.0)
+    val byPoint = OccupancyGrid(11, 11, resolution = 1.0)
+    byPoint.hit(Point(2.0, -1.0))
+    byPoint.miss(Point(-3.0, 4.0))
+    assertEquals(probabilities(byPoint), probabilities(byDouble))
+
+  test("the Point overload of observe integrates the same ray as the Double form"):
+    val byDouble = OccupancyGrid(11, 11, resolution = 1.0)
+    byDouble.observe(-1.0, -2.0, 4.0, 3.0)
+    val byPoint = OccupancyGrid(11, 11, resolution = 1.0)
+    byPoint.observe(Point(-1.0, -2.0), Point(4.0, 3.0))
+    assertEquals(probabilities(byPoint), probabilities(byDouble))
+    intercept[IllegalArgumentException](byPoint.observe(Point(Double.NaN, 0.0), Point(1.0, 0.0)))
+
+  test("the Point overloads of probability and isOccupied answer as the Double forms"):
+    val g = OccupancyGrid(11, 11, resolution = 1.0)
+    g.hit(1.0, 1.0)
+    val p = g.probability(1.0, 1.0)
+    for at <- Seq(Point(1.0, 1.0), Point(0.0, 0.0), Point(1000.0, 0.0)) do
+      assertEquals(g.probability(at), g.probability(at.x, at.y))
+      assertEquals(g.isOccupied(at), g.isOccupied(at.x, at.y))
+      for threshold <- Seq(p - 0.01, p + 0.01) do
+        assertEquals(g.isOccupied(at, threshold), g.isOccupied(at.x, at.y, threshold))
+    assert(g.isOccupied(Point(1.0, 1.0)), "the default threshold is 0.5")
+    intercept[IllegalArgumentException](g.isOccupied(Point(1.0, 1.0), Double.NaN))
+
   test("repeated hits accumulate but clamp below certainty"):
     val g = OccupancyGrid(11, 11, resolution = 1.0)
     val once =

@@ -57,6 +57,22 @@ class BenchTest extends munit.FunSuite:
     def tier(width: Int) = Bench.iterationsFor(width, uhd = 1, fhd = 2, vga = 3)
     assertEquals(Seq(1919, 1920, 3839, 3840).map(tier), Seq(3, 2, 2, 1))
 
+  test("FrameIterations.at picks the tier at each width boundary"):
+    val counts = Bench.FrameIterations(uhd = 1, fhd = 2, vga = 3)
+    assertEquals(Seq(1919, 1920, 3839, 3840).map(counts.at), Seq(3, 2, 2, 1))
+
+  test("measureFrame times the tier's count after a third as many warmup calls"):
+    var calls = 0
+    val result =
+      Bench.measureFrame("frame", BenchImages.Vga.width, Bench.FrameIterations(1, 2, 9))(calls += 1)
+    assertEquals((calls, result.n), (12, 9))
+
+  test("requireIdentical passes on equal hashes and names both outputs and the frame when they differ"):
+    Bench.requireIdentical("640x480", "chain" -> 7L, "reuse" -> 7L)
+    val failure = intercept[IllegalArgumentException]:
+      Bench.requireIdentical("640x480", "chain" -> 7L, "reuse" -> 8L)
+    assert(failure.getMessage.contains("chain and reuse outputs differ at 640x480"), failure.getMessage)
+
   test("measure runs the body warmup + iterations times"):
     var calls = 0
     val result = Bench.measure("count", warmup = 3, iterations = 7)(calls += 1)
@@ -84,7 +100,7 @@ class BenchTest extends munit.FunSuite:
   test("BenchImages.scene at VGA matches its pinned golden hash"):
     // Pinned once from the fixture; it changes only when BenchImages.scene itself changes, and then every
     // published benchmark figure was measured on different pixels and must be re-run.
-    val (w, h) = BenchImages.Vga
+    val FrameSize(w, h) = BenchImages.Vga
     assertEquals(Managed.use(BenchImages.scene(w, h))(PixelHash.of), BenchTest.SceneVgaHash)
 
   test("BenchImages.filled has the requested rows, cols and type"):
@@ -92,18 +108,18 @@ class BenchTest extends munit.FunSuite:
       assertEquals((m.rows, m.cols, m.`type`), (48, 64, CvType.CV_16UC3))
 
   test("BenchImages.gray is single-channel 8-bit and not flat"):
-    val (w, h) = BenchImages.Vga
+    val FrameSize(w, h) = BenchImages.Vga
     Managed.use(BenchImages.gray(w, h)): g =>
       assertEquals(g.`type`, CvType.CV_8UC1)
       val range = Core.minMaxLoc(g)
       assertNotEquals(range.minVal, range.maxVal)
 
   test("ArenaReuseBench: chain and reuse produce identical output at VGA"):
-    val (w, h) = BenchImages.Vga
+    val FrameSize(w, h) = BenchImages.Vga
     ArenaReuseBench.verifyEquivalence(w, h)
 
   test("GrayBlurCloneBench: clone+blur and blur direct produce identical output at VGA"):
-    val (w, h) = BenchImages.Vga
+    val FrameSize(w, h) = BenchImages.Vga
     GrayBlurCloneBench.verifyEquivalence(w, h)
 
   test("FeaturesCountBench: countMatches agrees with matches(...).size at the default ORB budget"):

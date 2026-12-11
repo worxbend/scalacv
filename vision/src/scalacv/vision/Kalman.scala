@@ -38,11 +38,10 @@ final class Kalman private (private val handle: Managed[KalmanFilter]) extends A
   def correct(measurement: Point): Point =
     require(measurement.isFinite, s"measurement must be finite, got $measurement")
     val filter = handle.get
-    Managed.use(Mat(2, 1, CvType.CV_32F)): z =>
-      val corrected = Cv.orThrow("KalmanFilter.correct"):
-        z.put(0, 0, measurement.x, measurement.y)
-        filter.correct(z)
-      Managed.use(corrected)(position)
+    val staged = Mats.fillNative("KalmanFilter.correct")(Mat(2, 1, CvType.CV_32F)):
+      _.put(0, 0, measurement.x, measurement.y): Unit
+    Managed.use(staged): z =>
+      Cv.orThrow("KalmanFilter.correct")(Managed.use(filter.correct(z))(position))
 
   /** Releases the native filter. Idempotent; later [[predict]] and [[correct]] calls throw. */
   def close(): Unit = handle.release()

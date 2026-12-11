@@ -18,17 +18,46 @@ import scalacv.vision.*
   */
 object FeaturesCountBench:
 
+  private val SceneSeed = 7481L
+  private val SceneWidth = 960
+  private val SceneHeight = 720
+  private val SceneBackground = Scalar(20, 20, 20)
+  private val BlockCount = 450
+
+  /** Inset, in pixels, of the region block corners are scattered over. */
+  private val BlockMargin = 40
+  private val BlockSpreadX = 850
+  private val BlockSpreadY = 610
+  private val MinBlockSide = 4
+
+  /** Exclusive bound of the random extra added to [[MinBlockSide]]. */
+  private val BlockSideRange = 25
+
+  /** The offset of the second scene, so the two share content without being identical. */
+  private val ShiftX = 5
+  private val ShiftY = 3
+
+  /** The seeded block scene, every block offset by `(ox, oy)`. Caller owns the returned Image. */
   private def scene(ox: Int, oy: Int): Image =
-    val random = Random(7481L)
-    val blocks = Vector.fill(450)(
+    val random = Random(SceneSeed)
+    val blocks = Vector.fill(BlockCount)(
       Rect(
-        40 + random.nextInt(850) + ox,
-        40 + random.nextInt(610) + oy,
-        4 + random.nextInt(25),
-        4 + random.nextInt(25)
+        BlockMargin + random.nextInt(BlockSpreadX) + ox,
+        BlockMargin + random.nextInt(BlockSpreadY) + oy,
+        MinBlockSide + random.nextInt(BlockSideRange),
+        MinBlockSide + random.nextInt(BlockSideRange)
       )
     )
-    Image.blank(960, 720, Scalar(20, 20, 20)).drawRects(blocks, Scalar.White, Thickness.Filled)
+    Image.blank(SceneWidth, SceneHeight, SceneBackground).drawRects(blocks, Scalar.White, Thickness.Filled)
+
+  /** Runs `body` on the unshifted scene and the scene shifted by `(ShiftX, ShiftY)`, closing both after. */
+  private def withShiftedScenes[A](body: (Image, Image) => A): A =
+    Using
+      .Manager: use =>
+        val aImage = use(scene(0, 0))
+        val bImage = use(scene(ShiftX, ShiftY))
+        body(aImage, bImage)
+      .get
 
   /** FNV-1a 64-bit offset basis and prime. */
   private val FnvOffsetBasis = 0xcbf29ce484222325L
@@ -142,12 +171,7 @@ object FeaturesCountBench:
     *   when the counts differ, so a timing of two different computations is never reported.
     */
   private[bench] def verifyEquivalence(features: Int): Unit =
-    Using
-      .Manager: use =>
-        val aImage = use(scene(0, 0))
-        val bImage = use(scene(5, 3))
-        withDescriptors(aImage, bImage, features)(verify(_, _, features))
-      .get
+    withShiftedScenes(withDescriptors(_, _, features)(verify(_, _, features)))
 
   private def compare(a: Descriptors, b: Descriptors, budget: Budget): Unit =
     verify(a, b, budget.features)
@@ -160,9 +184,5 @@ object FeaturesCountBench:
     // Keep native scheduling noise controlled, not hidden: both methods use the same single native thread.
     Bench.withNativeThreads(1):
       println(s"OpenCV threads=${Core.getNumThreads()} (previous=$threads); ORB extraction excluded")
-      Using
-        .Manager: use =>
-          val aImage = use(scene(0, 0))
-          val bImage = use(scene(5, 3))
-          for budget <- Budgets do withDescriptors(aImage, bImage, budget.features)(compare(_, _, budget))
-        .get
+      withShiftedScenes: (aImage, bImage) =>
+        for budget <- Budgets do withDescriptors(aImage, bImage, budget.features)(compare(_, _, budget))

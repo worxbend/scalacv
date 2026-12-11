@@ -25,10 +25,18 @@ final case class PictureStyle(
     strokeWidth: Int = 1,
     dash: Option[Dash] = None,
     fill: Option[Color] = None,
-    font: Font = Font.Simplex,
-    fontScale: Double = 0.5,
+    font: Font = PictureStyle.DefaultFont,
+    fontScale: Double = PictureStyle.DefaultFontScale,
     antialias: Boolean = true
 )
+
+object PictureStyle:
+
+  /** The text scale a picture uses until one is set: small, legible annotation text. */
+  private[graphs] val DefaultFontScale: Double = 0.5
+
+  /** The Hershey font a picture uses until one is set. */
+  private[graphs] val DefaultFont: Font = Font.Simplex
 
 /** Immutable contextual overrides. None inherits; Some(None) explicitly clears an optional property. */
 private[graphs] final case class StylePatch(
@@ -172,7 +180,8 @@ sealed trait Picture:
     * @throws IllegalArgumentException
     *   if measuring a picture fails as [[bounds]] does.
     */
-  def beside(that: Picture, gap: Double = 8): Picture = PictureLayout.openCv.beside(this, that, gap)
+  def beside(that: Picture, gap: Double = PictureLayout.DefaultGap): Picture =
+    PictureLayout.openCv.beside(this, that, gap)
 
   /** Places `that` immediately below this picture (centres aligned horizontally), leaving `gap` pixels
     * between their bounding boxes. The Doodle-style vertical layout.
@@ -180,7 +189,8 @@ sealed trait Picture:
     * @throws IllegalArgumentException
     *   if measuring a picture fails as [[bounds]] does.
     */
-  def above(that: Picture, gap: Double = 8): Picture = PictureLayout.openCv.above(this, that, gap)
+  def above(that: Picture, gap: Double = PictureLayout.DefaultGap): Picture =
+    PictureLayout.openCv.above(this, that, gap)
 
   /** Translates by `(dx, dy)` pixels. */
   def translate(dx: Double, dy: Double): Picture = Picture.Transformed(this, Affine.translate(dx, dy))
@@ -435,9 +445,9 @@ object Picture:
       at: Point,
       textColor: Color = Color.White,
       background: Color = Color.Black,
-      padding: Int = 4,
-      fontScale: Double = 0.5,
-      font: Font = Font.Simplex
+      padding: Int = PictureLayout.DefaultLabelPadding,
+      fontScale: Double = PictureStyle.DefaultFontScale,
+      font: Font = PictureStyle.DefaultFont
   ): Picture = PictureLayout.openCv.label(text, at, textColor, background, padding, fontScale, font)
 
   /** Vertices per quarter-circle corner of a [[roundedRectangle]]: smooth at typical radii, cheap to draw. */
@@ -455,7 +465,7 @@ object Picture:
   ): Seq[Point] =
     require(segments > 0, s"segments must be positive, got $segments")
     require(
-      Rejected.nonNegativeFinite(rx) && Rejected.nonNegativeFinite(ry),
+      Rejected.isNonNegativeFinite(rx) && Rejected.isNonNegativeFinite(ry),
       s"radii must be finite and non-negative, got rx=$rx ry=$ry"
     )
     require(
@@ -518,7 +528,7 @@ object Picture:
     */
   def regularPolygon(center: Point, sides: Int, radius: Double, rotation: Double = 0): Picture =
     require(
-      Rejected.nonNegativeFinite(radius) && rotation.isFinite,
+      Rejected.isNonNegativeFinite(radius) && rotation.isFinite,
       s"invalid polygon geometry, got radius=$radius rotation=$rotation"
     )
     require(sides >= 3, s"a polygon needs at least 3 sides, got $sides")
@@ -534,7 +544,7 @@ object Picture:
     */
   def star(center: Point, points: Int, outer: Double, inner: Double, rotation: Double = 0): Picture =
     require(
-      Rejected.nonNegativeFinite(outer) && Rejected.nonNegativeFinite(inner) && rotation.isFinite,
+      Rejected.isNonNegativeFinite(outer) && Rejected.isNonNegativeFinite(inner) && rotation.isFinite,
       s"invalid star geometry, got outer=$outer inner=$inner rotation=$rotation"
     )
     require(points <= Int.MaxValue / 2, s"too many star points, got $points")
@@ -557,5 +567,5 @@ object Picture:
     * @throws IllegalArgumentException
     *   if `columns` is below 1, or measuring a picture fails as [[Picture.bounds]] does.
     */
-  def grid(pictures: Seq[Picture], columns: Int, gap: Double = 8): Picture =
+  def grid(pictures: Seq[Picture], columns: Int, gap: Double = PictureLayout.DefaultGap): Picture =
     PictureLayout.openCv.grid(pictures, columns, gap)
