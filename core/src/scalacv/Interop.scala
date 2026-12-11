@@ -22,7 +22,7 @@ private[scalacv] object Interop:
     )
     require(!mat.empty(), "toBufferedImage needs a non-empty image")
     require(
-      mat.channels == 1 || mat.channels == 3 || mat.channels == 4,
+      Preconditions.isImageChannelCount(mat.channels),
       s"toBufferedImage supports 1, 3 or 4 channels, got unsupported channel count: ${mat.channels}"
     )
     // AWT takes grey or 3-byte BGR directly; a 4-channel BGRA image is flattened to BGR first.

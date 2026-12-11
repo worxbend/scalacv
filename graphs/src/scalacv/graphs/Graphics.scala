@@ -76,8 +76,14 @@ private[graphs] object Graphics:
       case Text(txt, p) =>
         style.strokeColor.foreach: col =>
           val scale = style.fontScale
-          val m = OpenCvRenderer.textMeasurer.measure(txt, style.font, scale)
-          alpha(mat, col, roiOf(PictureLayout.textCorners(p, m), style.strokeWidth, mat)): dst =>
+          // Only a translucent colour needs the ROI, so an opaque label is never measured.
+          lazy val roi =
+            roiOf(
+              PictureLayout.textCorners(p, OpenCvRenderer.textMeasurer.measure(txt, style.font, scale)),
+              style.strokeWidth,
+              mat
+            )
+          alpha(mat, col, roi): dst =>
             Imgproc.putText(
               dst,
               txt,

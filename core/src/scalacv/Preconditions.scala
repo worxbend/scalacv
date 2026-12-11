@@ -118,6 +118,12 @@ private[scalacv] object Preconditions:
   def requireRasterPoints(op: String, points: Seq[Point]): Unit =
     points.iterator.zipWithIndex.foreach((p, i) => requireRasterPoint(op, s"points($i)", p))
 
+  /** The channel counts an 8-bit image can be built, encoded or shown with: grey, BGR and BGRA. */
+  private val ImageChannelCounts: Set[Int] = Set(1, 3, 4)
+
+  /** Whether `n` is one of the image channel counts (1, 3 or 4) that blank, encode and AWT interop accept. */
+  def isImageChannelCount(n: Int): Boolean = ImageChannelCounts.contains(n)
+
   /** `op` needs a finite text `scale`; native code would otherwise render garbage or nothing. */
   def requireFiniteScale(op: String, scale: Double): Unit =
     require(scale.isFinite, s"$op: scale must be finite, got $scale")

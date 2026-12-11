@@ -169,9 +169,9 @@ class ImagesTest extends SuiteTempDirectories:
     Managed.use(fixture()): src =>
       // imencode would throw CvException here; haveImageWriter catches it first. The failure must be the
       // same EncodeFailed a caller matches for the unwritable-path case, not a leaked-through NativeCall.
-      Images.encode(src, ".notaformat") match
-        case Left(_: CvError.EncodeFailed) => ()
-        case other => fail(s"expected EncodeFailed, got $other")
+      Images.encode(src, ".notaformat").leftOrFail match
+        case _: CvError.EncodeFailed => ()
+        case other => fail(s"expected EncodeFailed, got $other", other)
 
   test("encode adds the leading period imencode requires"):
     Managed.use(fixture()): src =>
@@ -192,30 +192,30 @@ class ImagesTest extends SuiteTempDirectories:
   test("write with an unknown extension is EncodeFailed — the throwing failure mode"):
     val bad = suiteTempDirectory("scalacv-images").resolve("out.notaformat").toString
     Managed.use(fixture()): src =>
-      Images.write(bad, src) match
-        case Left(_: CvError.EncodeFailed) => ()
-        case other => fail(s"expected EncodeFailed, got $other")
+      Images.write(bad, src).leftOrFail match
+        case _: CvError.EncodeFailed => ()
+        case other => fail(s"expected EncodeFailed, got $other", other)
 
   test("encode of an empty Mat is EncodeFailed, not NativeCall"):
     Managed.use(Mat()): empty =>
-      Images.encode(empty, ".png") match
-        case Left(e: CvError.EncodeFailed) => assert(e.getMessage.contains("empty"), e.getMessage)
-        case other => fail(s"expected EncodeFailed, got $other")
+      Images.encode(empty, ".png").leftOrFail match
+        case e: CvError.EncodeFailed => assert(e.getMessage.contains("empty"), e.getMessage)
+        case other => fail(s"expected EncodeFailed, got $other", other)
 
   test("encode of a 2-channel Mat is EncodeFailed"):
     Managed.use(Mat.zeros(8, 8, CvType.CV_8UC2)): two =>
-      Images.encode(two, ".png") match
-        case Left(e: CvError.EncodeFailed) => assert(e.getMessage.contains("2-channel"), e.getMessage)
-        case other => fail(s"expected EncodeFailed, got $other")
+      Images.encode(two, ".png").leftOrFail match
+        case e: CvError.EncodeFailed => assert(e.getMessage.contains("2-channel"), e.getMessage)
+        case other => fail(s"expected EncodeFailed, got $other", other)
 
   test("write of an empty Mat is EncodeFailed naming the path"):
     val file = suiteTempDirectory("scalacv-images").resolve("empty.png").toString
     Managed.use(Mat()): empty =>
-      Images.write(file, empty) match
-        case Left(e: CvError.EncodeFailed) =>
+      Images.write(file, empty).leftOrFail match
+        case e: CvError.EncodeFailed =>
           assertEquals(e.path, file)
           assert(!Files.exists(Path.of(file)), "a failed encode must not touch the destination")
-        case other => fail(s"expected EncodeFailed, got $other")
+        case other => fail(s"expected EncodeFailed, got $other", other)
 
   test("a file above 2 GB is a Left, not an OutOfMemoryError"):
     val huge = suiteTempDirectory("scalacv-images").resolve("huge.png")

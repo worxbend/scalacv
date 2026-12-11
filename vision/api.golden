@@ -499,6 +499,28 @@ final class scalacv.vision.ObjectTracker
   def close(): void
   def count(): int
   def update(scala.collection.immutable.Seq<scalacv.Rect>): scala.collection.immutable.Seq<scalacv.vision.ObjectTrack>
+final class scalacv.vision.ObjectTracker.Candidate
+  extends java.lang.Object
+  implements java.io.Serializable, scala.Product
+  def <init>(double, int, int): void
+  def _1(): double
+  def _2(): int
+  def _3(): int
+  def canEqual(java.lang.Object): boolean
+  def copy$default$1(): double
+  def copy$default$2(): int
+  def copy$default$3(): int
+  def copy(double, int, int): scalacv.vision.ObjectTracker$Candidate
+  def detection(): int
+  def equals(java.lang.Object): boolean
+  def hashCode(): int
+  def iou(): double
+  def productArity(): int
+  def productElement(int): java.lang.Object
+  def productElementName(int): java.lang.String
+  def productPrefix(): java.lang.String
+  def toString(): java.lang.String
+  def track(): int
 final class scalacv.vision.ObjectTracker.Trk
   extends java.lang.Object
   def <init>(int, scalacv.vision.Kalman, scalacv.Rect, int, int, int): void
@@ -1011,7 +1033,9 @@ object scalacv.vision.FaceDetect
   def create(java.nio.file.Path, scalacv.Size, float, float): scala.util.Either<scalacv.CvError, scalacv.Managed<org.opencv.objdetect.FaceDetectorYN>>
   def detect(org.opencv.objdetect.FaceDetectorYN, org.opencv.core.Mat): scala.collection.immutable.Seq<scalacv.vision.Face>
   def downloadModel(java.nio.file.Path): scala.util.Either<scalacv.CvError, java.nio.file.Path>
+  def fromRow(float[]): scalacv.vision.Face
   def modelSpec(): scalacv.ModelSpec
+  def toRow(scalacv.vision.Face): float[]
   final def given_Releasable_FaceDetectorYN(): scalacv.Releasable<org.opencv.objdetect.FaceDetectorYN>
 object scalacv.vision.FaceDetect.package
   extends java.lang.Object
@@ -1222,6 +1246,15 @@ object scalacv.vision.ObjectTracker
   def iou(scalacv.Rect, scalacv.Rect): double
   def scalacv$vision$ObjectTracker$$$center(scalacv.Rect): scalacv.Point
   def scalacv$vision$ObjectTracker$$$centeredRect(scalacv.Point, int, int): scalacv.Rect
+  static final val scalacv$vision$ObjectTracker$$$Candidate: scalacv.vision.ObjectTracker$Candidate$
+object scalacv.vision.ObjectTracker.Candidate
+  extends java.lang.Object
+  implements java.io.Serializable, scala.deriving.Mirror$Product
+  def <init>(): void
+  def apply(double, int, int): scalacv.vision.ObjectTracker$Candidate
+  def fromProduct(scala.Product): scalacv.vision.ObjectTracker$Candidate
+  def toString(): java.lang.String
+  def unapply(scalacv.vision.ObjectTracker$Candidate): scalacv.vision.ObjectTracker$Candidate
 object scalacv.vision.ObjectTracker.package
   extends java.lang.Object
   implements java.io.Serializable

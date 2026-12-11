@@ -61,7 +61,7 @@ final class Recorder private (
     if !channelsSuitColourMode(frame.channels) then
       val mode = if color then "colour" else "greyscale"
       Left(CvError.EncodeFailed(path, s"a $mode recorder cannot take a ${frame.channels}-channel frame"))
-    else Cv.attempt("VideoWriter.write")(handle.get.write(frame)).map(_ => ())
+    else Cv.attempt("VideoWriter.write")(handle.get.write(frame))
 
   private def channelsSuitColourMode(channels: Int): Boolean =
     if color then channels >= 3 else channels == 1
@@ -73,6 +73,9 @@ final class Recorder private (
   def close(): Unit = handle.release()
 
 object Recorder:
+
+  /** The frame rate [[open]] and [[using]] record at when the caller names none. */
+  private val DefaultFps: Double = 30.0
 
   /** Opens a recorder writing to `path`.
     *
@@ -95,7 +98,7 @@ object Recorder:
   def open(
       path: String,
       size: Size,
-      fps: Double = 30.0,
+      fps: Double = DefaultFps,
       codec: Codec = Codec.Mjpg,
       color: Boolean = true
   ): Either[CvError, Recorder] =
@@ -147,7 +150,7 @@ object Recorder:
   def using[A](
       path: String,
       size: Size,
-      fps: Double = 30.0,
+      fps: Double = DefaultFps,
       codec: Codec = Codec.Mjpg,
       color: Boolean = true
   )(use: Recorder => A): Either[CvError, A] =

@@ -66,30 +66,28 @@ object Localizer:
       worldPoints.size == imagePoints.size,
       s"need one image point per world point, got ${worldPoints.size} and ${imagePoints.size}"
     )
-    if worldPoints.size < 4 then None
-    else
-      // The solvePnP block runs inside Cv.attempt (via Pnp.solve, which also owns and frees every Mat)
-      // because the default SOLVEPNP_ITERATIVE solver does not always answer with `ok = false`: on four or
-      // five non-coplanar points it aborts inside its DLT initialiser with a native CV_Assert ("needs at
-      // least 6 points"), which arrives here as a raw org.opencv.core.CvException. That is not even a
-      // CvError, so a caller catching scalacv's own error type would miss it, and this method promises an
-      // Option. Guarding by counting points instead was rejected: OpenCV decides planarity itself, by an
-      // SVD on the point covariance, and a re-implemented threshold would disagree with it on near-planar
-      // inputs and let the same assertion through.
-      Pnp
-        .solve(
-          worldPoints,
-          imagePoints,
-          intrinsics,
-          PnpSolver.Iterative
-        ) { (_, rvec, tvec) =>
-          // Copy solver outputs before the Pnp scope closes; SO(3) conversion is shared pure geometry.
-          CameraPose.fromTransform(
-            RigidTransform.fromRotationVector(Mats.readColumn(rvec, 3), Mats.readColumn(tvec, 3))
-          )
-        }
-        .toOption
-        .flatten
+    // The solvePnP block runs inside Cv.attempt (via Pnp.solve, which also owns and frees every Mat)
+    // because the default SOLVEPNP_ITERATIVE solver does not always answer with `ok = false`: on four or
+    // five non-coplanar points it aborts inside its DLT initialiser with a native CV_Assert ("needs at
+    // least 6 points"), which arrives here as a raw org.opencv.core.CvException. That is not even a
+    // CvError, so a caller catching scalacv's own error type would miss it, and this method promises an
+    // Option. Guarding by counting points instead was rejected: OpenCV decides planarity itself, by an
+    // SVD on the point covariance, and a re-implemented threshold would disagree with it on near-planar
+    // inputs and let the same assertion through.
+    Pnp
+      .solve(
+        worldPoints,
+        imagePoints,
+        intrinsics,
+        PnpSolver.Iterative
+      ) { (_, rvec, tvec) =>
+        // Copy solver outputs before the Pnp scope closes; SO(3) conversion is shared pure geometry.
+        CameraPose.fromTransform(
+          RigidTransform.fromRotationVector(Mats.readColumn(rvec, 3), Mats.readColumn(tvec, 3))
+        )
+      }
+      .toOption
+      .flatten
 
   /** The camera pose from `worldPoints` (3D map points as `(x, y, z)` tuples) and their `imagePoints` — the
     * tuple form of the `Seq[Point3]` overload, which documents the solver, the acceptance gate and every case

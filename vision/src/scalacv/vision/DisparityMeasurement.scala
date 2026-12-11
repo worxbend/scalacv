@@ -58,11 +58,11 @@ final class DisparityMeasurement private (
       maxDisparityPixels.isFinite && maxDisparityPixels > 0,
       s"display scale must be finite and positive, got $maxDisparityPixels"
     )
-    val out = Managed(Mat())
-    Cleanup.releasingOnFailure(out.release()):
-      Cv.orThrow("DisparityMeasurement.visualize"):
-        values.get.convertTo(out.get, CvType.CV_8U, 255.0 / maxDisparityPixels)
-      Image.wrap(out)
+    Image.wrap(
+      Mats.produce("DisparityMeasurement.visualize")(
+        values.get.convertTo(_, CvType.CV_8U, 255.0 / maxDisparityPixels)
+      )
+    )
 
   /** Releases both native buffers. Idempotent. */
   def close(): Unit =

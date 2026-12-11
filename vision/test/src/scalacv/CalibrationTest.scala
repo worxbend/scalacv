@@ -185,9 +185,9 @@ class CalibrationTest extends munit.FunSuite:
       val flat = use(flatBoard())
       val blank = use(Image.blank(imgW, imgH, Scalar.White))
       // One good view, one blank — below the default minViews.
-      Calibration.fromChessboard(Seq(flat, blank), board) match
-        case Left(_: CvError.CalibrationFailed) => ()
-        case other => fail(s"expected CalibrationFailed, got $other")
+      Calibration.fromChessboard(Seq(flat, blank), board).leftOrFail match
+        case _: CvError.CalibrationFailed => ()
+        case other => fail(s"expected CalibrationFailed, got $other", other)
       // Empty input is also a clean Left, not a throw.
       Calibration.fromChessboard(Seq.empty, board).leftOrFail match
         case _: CvError.CalibrationFailed => ()
@@ -198,9 +198,9 @@ class CalibrationTest extends munit.FunSuite:
     Using.Manager { use =>
       val flat = use(flatBoard())
       val smaller = use(Image.blank(flat.width / 2, flat.height / 2, Scalar.White))
-      Calibration.fromChessboard(Seq(flat, smaller), board, minViews = 1) match
-        case Left(e: CvError.CalibrationFailed) => assert(e.getMessage.contains("one size"), e.getMessage)
-        case other => fail(s"expected CalibrationFailed, got $other")
+      Calibration.fromChessboard(Seq(flat, smaller), board, minViews = 1).leftOrFail match
+        case e: CvError.CalibrationFailed => assert(e.getMessage.contains("one size"), e.getMessage)
+        case other => fail(s"expected CalibrationFailed, got $other", other)
     }.get
 
   test("a non-finite reprojection error is CalibrationFailed, not a throw"):
@@ -209,23 +209,23 @@ class CalibrationTest extends munit.FunSuite:
     Managed.scope: own =>
       val camera = own(kMatrix)
       val dist = own(Mat())
-      Calibration.toCalibration(Double.NaN, camera, dist, Size(imgW.toDouble, imgH.toDouble)) match
-        case Left(e: CvError.CalibrationFailed) => assert(e.getMessage.contains("NaN"), e.getMessage)
-        case other => fail(s"expected CalibrationFailed, got $other")
+      Calibration.toCalibration(Double.NaN, camera, dist, Size(imgW.toDouble, imgH.toDouble)).leftOrFail match
+        case e: CvError.CalibrationFailed => assert(e.getMessage.contains("NaN"), e.getMessage)
+        case other => fail(s"expected CalibrationFailed, got $other", other)
 
   test("a non-positive focal length from the solver is CalibrationFailed"):
     Managed.scope: own =>
       val camera = own(kMatrix)
       camera.put(0, 0, 0.0) // fx = 0: `Intrinsics` refuses it, and that refusal must become a Left
       val dist = own(Mat())
-      Calibration.toCalibration(0.3, camera, dist, Size(imgW.toDouble, imgH.toDouble)) match
-        case Left(e: CvError.CalibrationFailed) =>
+      Calibration.toCalibration(0.3, camera, dist, Size(imgW.toDouble, imgH.toDouble)).leftOrFail match
+        case e: CvError.CalibrationFailed =>
           assert(e.getMessage.contains("unusable camera model"), e.getMessage)
           assert(
             e.getSuppressed.exists(_.isInstanceOf[IllegalArgumentException]),
             "the constructor's refusal must stay attached to the Left"
           )
-        case other => fail(s"expected CalibrationFailed, got $other")
+        case other => fail(s"expected CalibrationFailed, got $other", other)
 
   test("undistort of a distortion-free calibration is a size-preserving pass-through"):
     val calib = Calibration(Intrinsics(fx, fy, cx, cy), Size(imgW.toDouble, imgH.toDouble), 0.2)

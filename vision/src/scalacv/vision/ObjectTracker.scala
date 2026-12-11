@@ -63,14 +63,15 @@ final class ObjectTracker private (
   // across those native calls.
   private val gate = InFlightGate()
   private var nextId = 0
-  private var total = 0
   // No Managed handle wraps this class (unlike Tracker and Kalman, whose handle.get throws after release),
   // so the closed state needs its own flag: without it, update after close would happily spawn tracks and
   // allocate fresh native KalmanFilters on a dead object — a native leak, not a crash.
   private var closed = false
 
-  /** How many distinct objects have ever been tracked — a running unique count. */
-  def count: Int = total
+  /** How many distinct objects have ever been tracked — a running unique count, equal to the number of track
+    * ids issued so far.
+    */
+  def count: Int = nextId
 
   /** Advances every track, associates `detections` to them, and returns the tracks confirmed this frame (seen
     * at least `minHits` times and matched to a detection this frame), each with its stable id.
@@ -137,7 +138,6 @@ final class ObjectTracker private (
           timeSinceUpdate = 0
         )
         nextId += 1
-        total += 1
 
   private def retireStaleTracks(): Unit =
     val dead = tracks.filter(_.timeSinceUpdate > maxAge)
@@ -158,12 +158,12 @@ final class ObjectTracker private (
         di <- detections.indices
         iou = ObjectTracker.iou(tracks(ti).box, detections(di))
         if iou > 0 && iou >= iouThreshold
-      yield (iou, ti, di)
+      yield ObjectTracker.Candidate(iou, ti, di)
     val (matched, _) =
       candidates
-        .sortBy(-_._1)
+        .sortBy(candidate => -candidate.iou)
         .foldLeft((Map.empty[Int, Int], Set.empty[Int])):
-          case ((matched, usedDets), (_, ti, di)) =>
+          case ((matched, usedDets), ObjectTracker.Candidate(_, ti, di)) =>
             if matched.contains(ti) || usedDets(di) then (matched, usedDets)
             else (matched.updated(ti, di), usedDets + di)
     matched
@@ -208,6 +208,9 @@ object ObjectTracker:
     require(minHits >= 1, s"minHits must be at least 1, got $minHits")
     new ObjectTracker(iouThreshold, maxAge, minHits)
 
+  /** A track-detection pairing whose overlap clears the threshold, ranked by `iou` during association. */
+  private final case class Candidate(iou: Double, track: Int, detection: Int)
+
   private def center(r: Rect): Point = Point(r.x + r.width / 2.0, r.y + r.height / 2.0)
 
   private def centeredRect(c: Point, width: Int, height: Int): Rect =
@@ -215,12 +218,8 @@ object ObjectTracker:
 
   /** Intersection-over-union of two boxes: 0 when disjoint, 1 when identical. */
   private[scalacv] def iou(a: Rect, b: Rect): Double =
-    val x1 = math.max(a.x.toLong, b.x.toLong)
-    val y1 = math.max(a.y.toLong, b.y.toLong)
-    val x2 = math.min(a.x.toLong + a.width, b.x.toLong + b.width)
-    val y2 = math.min(a.y.toLong + a.height, b.y.toLong + b.height)
-    val inter = math.max(0L, x2 - x1).toDouble * math.max(0L, y2 - y1)
-    val union = a.width.toDouble * a.height + b.width.toDouble * b.height - inter
+    val inter = a.intersect(b).fold(0.0)(_.area.toDouble)
+    val union = a.area.toDouble + b.area - inter
     if union <= 0 then 0.0 else inter / union
 
 /** The track overlay on [[Image]] — an extension method so it lives beside the tracker types.

@@ -20,6 +20,9 @@ import org.opencv.photo.Photo
   * zero, so half of each edge silently disappears. `OutputDepth.Signed16` then [[convertScaleAbs]] is the
   * standard fix.
   */
+/** OpenCV's anchor-at-kernel-centre sentinel. `inline` keeps it off the JVM-visible API surface. */
+private inline def KernelCenter: Point = Point(-1, -1)
+
 enum OutputDepth(val cvValue: Int):
 
   /** `ddepth = -1` — the destination gets the source's depth. */
@@ -82,7 +85,7 @@ extension (self: Mat)
     */
   def boxBlur(
       kernel: Size,
-      anchor: Point = Point(-1, -1),
+      anchor: Point = KernelCenter,
       border: BorderType = BorderType.Reflect101
   ): Managed[Mat] =
     Preconditions.requireKernel("boxBlur", kernel, allowZero = false)
@@ -375,7 +378,7 @@ extension (self: Mat)
     */
   def erode(radius: Int = 1, shape: MorphShape = MorphShape.Rect, iterations: Int = 1): Managed[Mat] =
     withStructuringElement("erode", radius, shape, iterations): (kernel, iters) =>
-      Mats.produce("erode")(Imgproc.erode(self, _, kernel, Point(-1, -1).toCv, iters))
+      Mats.produce("erode")(Imgproc.erode(self, _, kernel, KernelCenter.toCv, iters))
 
   /** Morphological dilation — grows bright regions, fills small dark gaps.
     *
@@ -384,7 +387,7 @@ extension (self: Mat)
     */
   def dilate(radius: Int = 1, shape: MorphShape = MorphShape.Rect, iterations: Int = 1): Managed[Mat] =
     withStructuringElement("dilate", radius, shape, iterations): (kernel, iters) =>
-      Mats.produce("dilate")(Imgproc.dilate(self, _, kernel, Point(-1, -1).toCv, iters))
+      Mats.produce("dilate")(Imgproc.dilate(self, _, kernel, KernelCenter.toCv, iters))
 
   /** A compound morphological operation (open/close/gradient/top-hat/black-hat) — see [[MorphOp]].
     *
@@ -399,7 +402,7 @@ extension (self: Mat)
   ): Managed[Mat] =
     withStructuringElement("morphologyEx", radius, shape, iterations): (kernel, iters) =>
       Mats.produce("morphologyEx"):
-        Imgproc.morphologyEx(self, _, op.cvValue, kernel, Point(-1, -1).toCv, iters)
+        Imgproc.morphologyEx(self, _, op.cvValue, kernel, KernelCenter.toCv, iters)
 
   /** Bitwise NOT — inverts every pixel (`255 - v` for 8-bit). */
   def bitwiseNot(): Managed[Mat] =

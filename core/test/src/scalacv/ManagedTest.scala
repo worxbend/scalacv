@@ -9,6 +9,8 @@ import org.opencv.core as cv
 import org.opencv.core.{CvException, CvType, Mat}
 import org.opencv.objdetect.CascadeClassifier
 
+import scalacv.TestEither.leftOrFail
+
 /** The behaviour here is not stylistic. Each assertion stands in for a way the JVM dies.
   *
   * A double `delete` on an OpenCV handle is undefined behaviour, and calling any method on a freed one
@@ -317,20 +319,19 @@ class ManagedTest extends munit.FunSuite:
 
   test("Cv.attempt returns a thrown CvError as-is, and orThrow rethrows that same instance"):
     val err = CvError.LoadFailed("r", "d")
-    Cv.attempt("op")(throw err) match
-      case Left(e) => assert(e eq err, s"a CvError must pass through unwrapped, got $e")
-      case other => fail(other.toString)
+    val e = Cv.attempt("op")(throw err).leftOrFail
+    assert(e eq err, s"a CvError must pass through unwrapped, got $e")
     val rethrown = intercept[CvError.LoadFailed](Cv.orThrow("op")(throw err))
     assert(rethrown eq err)
     assertEquals(Cv.orThrow("op")(41 + 1), 42)
 
   test("Cv.attempt wraps a CvException in NativeCall, naming the operation and keeping the message"):
     val r = Cv.attempt("op")(throw new CvException("native"))
-    r match
-      case Left(e @ CvError.NativeCall("op", cause)) =>
+    r.leftOrFail match
+      case e @ CvError.NativeCall("op", cause) =>
         assertEquals(cause.getMessage, "native")
         assertEquals(e.getMessage, "OpenCV failed during op: native")
-      case other => fail(other.toString)
+      case other => fail(s"expected NativeCall, got $other", other)
 
   test("every CvError names its resource and details, and the wrapping variants keep their cause"):
     assertEquals(

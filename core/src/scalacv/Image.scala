@@ -547,7 +547,7 @@ object Image:
     */
   def blank(width: Int, height: Int, color: Scalar = Scalar.Black, channels: Int = 3): Image =
     require(width > 0 && height > 0, s"a blank Image needs a positive size, got ${width}x$height")
-    require(channels == 1 || channels == 3 || channels == 4, s"channels must be 1, 3 or 4, got $channels")
+    require(Preconditions.isImageChannelCount(channels), s"channels must be 1, 3 or 4, got $channels")
     apply(Managed(Cv.orThrow("Image.blank")(Mat(height, width, CvType.CV_8UC(channels), color.toCv))))
 
   /** Reads `path` and runs `use` on the resulting `Image`, closing it afterwards — even if `use` already

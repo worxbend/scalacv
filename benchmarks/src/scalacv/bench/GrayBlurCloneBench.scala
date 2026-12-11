@@ -34,22 +34,30 @@ object GrayBlurCloneBench:
     "blur direct (new)" -> BlurDirect
   )
 
+  /** Proves both shapes produce bit-identical output on a `width` x `height` grey frame, printing both
+    * hashes.
+    *
+    * @throws IllegalArgumentException
+    *   when the hashes differ, so a timing of two different computations is never reported.
+    */
+  private[bench] def verifyEquivalence(width: Int, height: Int): Unit =
+    // Scope-owned, so `cloned` is freed even when the `direct` blur throws.
+    Managed.scope: own =>
+      val g = own(BenchImages.gray(width, height))
+      val cloned = own.adopt(CloneThenBlur(g))
+      val direct = own.adopt(BlurDirect(g))
+      val clonedHash = PixelHash.of(cloned)
+      val directHash = PixelHash.of(direct)
+      println(f"${width}x$height%-9s cloned=$clonedHash  direct=$directHash")
+      require(clonedHash == directHash, s"clone+blur and blur outputs differ at ${width}x$height")
+
   def main(args: Array[String]): Unit =
     OpenCv.load()
 
     val sizes = BenchImages.BelowUhd
 
     println("=== gray+blur output hashes (must be identical for both shapes) ===")
-    // Scope-owned, so `cloned` is freed even when the `direct` blur throws.
-    for (w, h) <- sizes do
-      Managed.scope: own =>
-        val g = own(BenchImages.gray(w, h))
-        val cloned = own.adopt(CloneThenBlur(g))
-        val direct = own.adopt(BlurDirect(g))
-        val clonedHash = PixelHash.of(cloned)
-        val directHash = PixelHash.of(direct)
-        println(f"${w}x$h%-9s cloned=$clonedHash  direct=$directHash")
-        require(clonedHash == directHash, s"clone+blur and blur outputs differ at ${w}x$h")
+    for (w, h) <- sizes do verifyEquivalence(w, h)
 
     val results =
       for

@@ -1,10 +1,12 @@
 package scalacv
 
+import java.io.File
 import java.lang.reflect.{Constructor, Field, Method, Modifier, Type as JType}
 import java.net.URI
 import java.nio.charset.StandardCharsets
 import java.nio.file.{Files, Path, Paths}
 import java.util.jar.JarFile
+import java.util.regex.Pattern
 
 import scala.jdk.CollectionConverters.*
 import scala.util.{Random, Try, Using}
@@ -68,12 +70,12 @@ import scala.util.{Random, Try, Using}
   *
   * ==Where the classes come from==
   *
-  * Each module is rendered from its own compiled output directory, `out/<module>/compile.dest/classes`,
-  * resolved beneath the build root. The build root itself is found by walking up from a known scalacv class's
-  * code source (`classOf[Managed[?]]`) — or from the working directory — to the nearest `build.mill`, the one
-  * assumption about layout made here and a cheap one to re-point. Enumerating strictly from a single module's
-  * directory is what keeps the per-module surfaces disjoint and excludes the test module's own classes for
-  * free.
+  * Each module is rendered from its own compiled output directory, which `core.test`'s forkArgs pass as
+  * `-Dscalacv.api.classes`; nothing here assumes Mill's `out/` layout. The goldens are resolved beneath the
+  * build root. The build root itself is found by walking up from a known scalacv class's code source
+  * (`classOf[Managed[?]]`) — or from the working directory — to the nearest `build.mill`, the one assumption
+  * about layout made here and a cheap one to re-point. Enumerating strictly from a single module's directory
+  * is what keeps the per-module surfaces disjoint and excludes the test module's own classes for free.
   */
 object PublicApi:
 
@@ -111,17 +113,36 @@ object PublicApi:
 
   /** One published module's API surface: where its compiled classes live and where its golden sits.
     *
-    * `classesDir` and `goldenPath` are both derived from [[buildRoot]] and the module name, mirroring Mill's
-    * layout: classes in `out/<name>/compile.dest/classes`, golden at `<name>/api.golden`.
+    * `classesDir` comes from the build (see [[modules]]); the golden sits at `<name>/api.golden` under
+    * [[buildRoot]].
     */
-  final case class Module(name: String):
+  final case class Module(name: String, classesDir: Path):
     def goldenLabel: String = s"$name/api.golden"
-    def classesDir: Path =
-      buildRoot.resolve("out").resolve(name).resolve("compile.dest").resolve("classes")
     def goldenPath: Path = buildRoot.resolve(name).resolve("api.golden")
 
-  /** The published modules whose surfaces this suite gates, in golden-file order. */
-  val modules: Seq[Module] = Seq(Module("core"), Module("vision"), Module("graphs"), Module("zio"))
+  /** The system property `core.test`'s forkArgs set to `<module>=<classes dir>` entries joined by
+    * `java.io.File.pathSeparator`, one per published module in golden-file order.
+    */
+  private val ClassesProperty = "scalacv.api.classes"
+
+  /** The published modules whose surfaces this suite gates, in golden-file order, read from
+    * [[ClassesProperty]]. Fails loudly when the property is absent or malformed rather than guessing Mill's
+    * `out/` layout, since a guessed path can go stale and silently gate the wrong classes.
+    */
+  lazy val modules: Seq[Module] =
+    val raw = sys.props.getOrElse(
+      ClassesProperty,
+      throw IllegalStateException(
+        s"-D$ClassesProperty is not set; run PublicApiTest via `./mill core.test`, which passes each " +
+          "published module's compiled classes directory"
+      )
+    )
+    val entries = raw.split(Pattern.quote(File.pathSeparator)).toSeq.map(_.trim).filter(_.nonEmpty)
+    if entries.isEmpty then throw IllegalStateException(s"-D$ClassesProperty lists no modules")
+    entries.map: entry =>
+      entry.split("=", 2) match
+        case Array(name, dir) if name.nonEmpty && dir.nonEmpty => Module(name, Paths.get(dir))
+        case _ => throw IllegalStateException(s"-D$ClassesProperty entry is not <module>=<dir>: '$entry'")
 
   /** `core`, used by the renderer-invariant tests as a representative surface. */
   def coreModule: Module = modules.head

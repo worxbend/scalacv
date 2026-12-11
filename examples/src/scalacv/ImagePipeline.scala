@@ -29,3 +29,4 @@ import scalacv.vision.*
     .bytes(".png")
     .map(bytes => println(s"annotated: ${bytes.length} bytes"))
     .getOrThrow
+  println("OK")

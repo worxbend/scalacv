@@ -16,7 +16,7 @@ import org.opencv.videoio.{VideoCapture, VideoWriter}
   * `private static native void delete(long)` plus a `finalize()`.
   *
   * Relying on that `finalize()` is not viable. It is not disabled (a common myth), but it only runs when the
-  * collector runs, and the collector sees ~40 bytes of Java header per multi- megabyte native buffer.
+  * collector runs, and the collector sees ~40 bytes of Java header per multi-megabyte native buffer.
   * Measured: 2000 unreleased 1000x1000 Mats reach 5.8 GB RSS against 144 MB when released.
   */
 trait Releasable[-A]:

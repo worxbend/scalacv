@@ -96,22 +96,21 @@ object Animation:
           // The recorder is closed exactly once however the loop ends, and the close runs BEFORE
           // `deletePartial` — the writer holds the file, and an open file will not delete on Windows. A close
           // failure is ranked against the loop's failure by the shared Cleanup policy, so a fatal close error
-          // wins over a recorded CvError instead of being lost.
+          // wins over a recorded CvError instead of being lost. Cv.attempt turns a CvError or raw native
+          // failure (a failed render, encode or close) into a Left; a bad Picture's IllegalArgumentException
+          // stays a throw. The partial file is deleted on both paths.
           try
-            Cleanup.releasingAfter(recorder.close())(
-              writeAll(recorder, frames)(renderer(width, height, background)(frame))
-            )
-            Right(frames.toLong)
+            val written = Cv.attempt(s"Animation.record('$path')"):
+              Cleanup.releasingAfter(recorder.close())(
+                writeAll(recorder, frames)(renderer(width, height, background)(frame))
+              )
+              frames.toLong
+            written.left.foreach(deletePartial(path, _))
+            written
           catch
             case failure: Throwable =>
               deletePartial(path, failure)
-              // A CvError or raw native failure (a failed render, encode or close) becomes a Left; a bad
-              // Picture's IllegalArgumentException stays a throw.
-              failure match
-                case cv: CvError => Left(cv)
-                case e: Exception if Cv.isNativeFailure(e) =>
-                  Left(CvError.NativeCall(s"Animation.record('$path')", e))
-                case other => throw other
+              throw failure
 
   /** Renders and writes frames `0 until frames` in order, closing each canvas after its write. A failed
     * encode is thrown as its [[CvError]]; the caller owns and closes `recorder`.

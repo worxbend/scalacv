@@ -79,16 +79,8 @@ final case class Face(box: Rect, landmarks: Seq[Point], score: Float):
     */
   def clippedBox(width: Int, height: Int): Option[Rect] =
     require(width >= 0 && height >= 0, s"a frame cannot have a negative extent: ${width}x$height")
-    // Long, not Int, because the box is decoded with `.round` from the model's floats: a degenerate
-    // detection can land Int.MaxValue in x or width, and `x + width` in Int arithmetic would then wrap
-    // negative and turn a box far off the right edge into one that appears to overlap. Each value below is
-    // bounded by the frame, so narrowing back to Int afterwards cannot lose anything.
-    val x0 = math.max(box.x.toLong, 0L)
-    val y0 = math.max(box.y.toLong, 0L)
-    val x1 = math.min(box.x.toLong + box.width, width.toLong)
-    val y1 = math.min(box.y.toLong + box.height, height.toLong)
-    if x1 <= x0 || y1 <= y0 then None
-    else Some(Rect(x0.toInt, y0.toInt, (x1 - x0).toInt, (y1 - y0).toInt))
+    // Rect.intersect computes edges in Long, so a degenerate decoded box near Int.MaxValue cannot wrap.
+    box.intersect(Rect(0, 0, width, height))
 
   /** `clippedBox(image.width, image.height)` — the convenience form for the usual case, where the frame to
     * clip to is the image the detection was run on. `image` is only queried for its size, so it stays alive
@@ -156,6 +148,24 @@ object FaceDetect:
 
   /** The detection score is the last column of each row. */
   private val ScoreColumn = ResultColumns - 1
+
+  /** Encodes `face` as one YuNet output row: box `x, y, w, h`, the landmark `x, y` pairs, then the score. */
+  private[vision] def toRow(face: Face): Array[Float] =
+    // Face's own constructor guarantees LandmarkCount landmarks, so this array is always ResultColumns long.
+    (Seq(face.box.x, face.box.y, face.box.width, face.box.height).map(_.toFloat)
+      ++ face.landmarks.flatMap(p => Seq(p.x.toFloat, p.y.toFloat))
+      :+ face.score).toArray
+
+  /** Decodes one YuNet output row of [[ResultColumns]] floats, the inverse of `toRow`. Reads `row` eagerly,
+    * so the caller may reuse the buffer for the next row.
+    */
+  private[vision] def fromRow(row: Array[Float]): Face =
+    Face(
+      box = Rect(row(0).round, row(1).round, row(2).round, row(3).round),
+      landmarks = (0 until LandmarkCount).map: i =>
+        Point(row(BoxColumns + 2 * i).toDouble, row(BoxColumns + 2 * i + 1).toDouble),
+      score = row(ScoreColumn)
+    )
 
   /** The file name [[downloadModel]] writes, and the name every OpenCV Zoo mirror uses. */
   val ModelFileName: String = "face_detection_yunet_2023mar.onnx"
@@ -322,12 +332,7 @@ object FaceDetect:
         val row = Array.ofDim[Float](ResultColumns)
         (0 until faces.rows).map { r =>
           faces.get(r, 0, row)
-          Face(
-            box = Rect(row(0).round, row(1).round, row(2).round, row(3).round),
-            landmarks = (0 until LandmarkCount).map: i =>
-              Point(row(BoxColumns + 2 * i).toDouble, row(BoxColumns + 2 * i + 1).toDouble),
-            score = row(ScoreColumn)
-          )
+          fromRow(row)
         }.toSeq
 
   /** Downloads the YuNet model into the directory `into` and returns the file it wrote.

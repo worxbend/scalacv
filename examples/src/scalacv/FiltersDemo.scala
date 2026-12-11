@@ -23,7 +23,13 @@ import org.opencv.imgproc.Imgproc
   val rampHeightPx = 60
   val ramp = Fixtures.drawn(rows = rampHeightPx, cols = rampWidthPx, CvType.CV_8UC1, cv.Scalar(0)): m =>
     for x <- 0 until rampWidthPx do
-      Imgproc.line(m, cv.Point(x, 0), cv.Point(x, rampHeightPx), cv.Scalar(x * 255.0 / rampWidthPx), 1)
+      Imgproc.line(
+        m,
+        cv.Point(x, 0),
+        cv.Point(x, rampHeightPx - 1),
+        cv.Scalar(x * 255.0 / (rampWidthPx - 1)),
+        1
+      )
   Image
     .wrap(ramp)
     .colorMap(Colormap.Viridis)

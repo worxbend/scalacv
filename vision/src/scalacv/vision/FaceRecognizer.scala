@@ -233,19 +233,15 @@ object FaceRecognizer:
   def load(modelPath: Path): Either[CvError, FaceRecognizer] = load(modelPath.toString)
 
   /** The 1×15 detection row SFace's `alignCrop` expects: box, five landmarks, score — the YuNet output format
-    * reconstructed from a decoded [[Face]]. The layout constants come from [[FaceDetect]] — the one place the
-    * YuNet row format is defined — so a format change has exactly one site to update.
+    * reconstructed from a decoded [[Face]] by `FaceDetect.toRow`, the one place the YuNet row format is
+    * defined, so a format change has exactly one site to update.
     *
     * The write is guarded because it is the one step that can fail after the allocation: the caller only
     * takes ownership of the Mat once this method returns, so a throwing `put` would strand a native buffer
     * nobody ever saw and nobody can free.
     */
   private[scalacv] def faceRow(face: Face): Mat =
-    // Face's own constructor guarantees LandmarkCount landmarks, so this array is always ResultColumns long.
-    val row: Array[Float] =
-      (Seq(face.box.x, face.box.y, face.box.width, face.box.height).map(_.toFloat)
-        ++ face.landmarks.flatMap(p => Seq(p.x.toFloat, p.y.toFloat))
-        :+ face.score).toArray
+    val row = FaceDetect.toRow(face)
     val m = Mat(1, FaceDetect.ResultColumns, CvType.CV_32F)
     Cleanup.releasingOnFailure(m.release()):
       m.put(0, 0, row): Unit

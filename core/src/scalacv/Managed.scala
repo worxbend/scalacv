@@ -1,5 +1,6 @@
 package scalacv
 
+import java.lang.Boolean as JBoolean
 import java.util.concurrent.atomic.AtomicReference
 
 import scala.util.Using
@@ -63,14 +64,14 @@ final class Managed[A] private (initial: A, releaser: Releasable[A]) extends Aut
   private val ofType: Class[?] = initial.getClass
 
   /** Where this handle was spent, captured **only** when `-Dscalacv.trackOwnership=true` (see [[Managed]]).
-    * Off, it stays `null` and costs nothing on the hot path; on, it is attached as the cause of the
+    * Off, it stays `None` and costs nothing on the hot path; on, it is attached as the cause of the
     * use-after-move error so the crash points at the transform/terminal that consumed the handle, not just at
     * the reuse.
     */
-  @volatile private var spentAt: Throwable | Null = null
+  @volatile private var spentAt: Option[Throwable] = None
 
   private def markSpent(): Unit =
-    if Managed.TrackOwnership then spentAt = Throwable("this handle was consumed here")
+    if Managed.TrackOwnership then spentAt = Some(Throwable("this handle was consumed here"))
 
   /** The `IllegalStateException` thrown when a spent handle is touched — worded for the common case, an
     * [[Image]] used after a move, and pointing at the consuming call when ownership tracking is on.
@@ -78,7 +79,7 @@ final class Managed[A] private (initial: A, releaser: Releasable[A]) extends Aut
   private def spentError(verb: String): IllegalStateException =
     val what = ofType.getSimpleName
     // One read of the volatile field, so the hint and the cause agree. A recorded site becomes the cause.
-    val consumedAt = Option(spentAt)
+    val consumedAt = spentAt
     val hint =
       if consumedAt.isEmpty && !Managed.TrackOwnership then
         " Run with -Dscalacv.trackOwnership=true to record where it was consumed."
@@ -111,26 +112,23 @@ final class Managed[A] private (initial: A, releaser: Releasable[A]) extends Aut
     * @throws IllegalStateException
     *   if it has already been released or taken.
     */
-  private[scalacv] def take(): A =
-    ref.getAndSet(null) match
-      case null => throw spentError("transferring")
-      case a =>
-        markSpent()
-        unregister()
-        a.asInstanceOf[A]
+  private[scalacv] def take(): A = spend().getOrElse(throw spentError("transferring"))
 
   /** Releases the native memory. Idempotent — a second call does nothing.
     *
     * The first call runs the [[Releasable]] and so can throw whatever it throws; the handle counts as
     * released either way, so a retry is a no-op rather than a double free.
     */
-  def release(): Unit =
-    ref.getAndSet(null) match
-      case null => ()
-      case a =>
-        markSpent()
-        unregister()
-        releaser.release(a.asInstanceOf[A])
+  def release(): Unit = spend().foreach(releaser.release)
+
+  /** Atomically empties the handle and returns what it held, marked spent and out of its region; `None` if it
+    * was already released or taken. The shared first half of [[take]] and [[release]].
+    */
+  private def spend(): Option[A] =
+    Option(ref.getAndSet(null)).map: a =>
+      markSpent()
+      unregister()
+      a.asInstanceOf[A]
 
   override def close(): Unit = release()
 
@@ -154,7 +152,7 @@ object Managed:
   /** Whether a spent handle records where it was consumed — see the class scaladoc. Read once at class load
     * from `-Dscalacv.trackOwnership=true`; off by default.
     */
-  private val TrackOwnership: Boolean = java.lang.Boolean.getBoolean("scalacv.trackOwnership")
+  private val TrackOwnership: Boolean = JBoolean.getBoolean("scalacv.trackOwnership")
 
   /** Takes ownership of `a`: the returned handle frees it exactly once, through `r`, on the first release. */
   def apply[A](a: A)(using r: Releasable[A]): Managed[A] = new Managed(a, r)

@@ -166,23 +166,40 @@ final class Camera private[scalacv] (private val handle: Managed[VideoCapture], 
   ): Either[CvError, Long] =
     val source = info
     val outFps = if fps > 0 then fps else if source.fps > 0 then source.fps else FallbackFps
-    var recorder: Option[Recorder] = None
-    var written = 0L
-    // The recorder waits for a real frame rather than taking its geometry from `info`. Every field of `info`
-    // is a CAP_PROP_* query, and a camera that has not delivered a frame yet answers 0x0 — which would hit
-    // Recorder.open's positive-size precondition and throw an IllegalArgumentException out of a method that
-    // promises a Left for a recorder that cannot open. A decoded frame cannot misreport its own size. fps has
-    // no equivalent source of truth, so it keeps the advisory-with-fallback treatment above.
-    def writeFrame(processed: Image): Unit =
-      val rec = recorder.getOrElse:
-        val opened = Recorder
-          .open(path, processed.size, outFps, codec, color = processed.channels != 1)
-          .getOrThrow
-        recorder = Some(opened)
-        opened
+    val sink = Camera.RecordingSink(path, outFps, codec)
+    // One attempt around the whole block, recorder close included: a CvError passes through as the Left, and
+    // a raw native failure from `transform` or from closing the recorder becomes a NativeCall rather than
+    // escaping the Either.
+    Cv.attempt(s"recordTo('$path')"):
+      Cleanup.releasingAfter(sink.close()):
+        foreach(attemptsPerFrame): frame =>
+          val processed = transform(frame)
+          Cleanup.releasingAfter(processed.close())(sink.write(processed))
+        sink.count
+
+  /** Releases the capture. Idempotent; called for you by [[Camera.using]] / [[Camera.usingFile]] and `Using`.
+    */
+  def close(): Unit = handle.release()
+
+object Camera:
+
+  /** The output side of [[Camera.recordTo]]: opens its [[Recorder]] lazily on the first frame, counts the
+    * frames written, and closes the recorder if one was opened. Failures are thrown, for `recordTo`'s
+    * surrounding `Cv.attempt` to turn into its `Left`.
+    */
+  private final class RecordingSink(path: String, fps: Double, codec: Codec) extends AutoCloseable:
+    private var recorder: Option[Recorder] = None
+    private var written = 0L
+
+    /** The number of frames written so far. */
+    def count: Long = written
+
+    /** Writes one frame, opening the recorder at this frame's size and colour mode if it is the first. */
+    def write(processed: Image): Unit =
+      val rec = recorder.getOrElse(open(processed))
       // A source that renegotiates its resolution mid-stream (adaptive RTSP, an MSMF format change) is
       // not the transform's mistake, so it is reported rather than left to Recorder.write's `require`,
-      // whose IllegalArgumentException would escape this method's Either entirely.
+      // whose IllegalArgumentException would escape recordTo's Either entirely.
       if processed.size != rec.size then
         throw CvError.EncodeFailed(
           path,
@@ -191,21 +208,19 @@ final class Camera private[scalacv] (private val handle: Managed[VideoCapture], 
         )
       rec.write(processed).getOrThrow
       written += 1
-    // One attempt around the whole block, recorder close included: a CvError passes through as the Left, and
-    // a raw native failure from `transform` or from closing the recorder becomes a NativeCall rather than
-    // escaping the Either.
-    Cv.attempt(s"recordTo('$path')"):
-      Cleanup.releasingAfter(recorder.foreach(_.close())):
-        foreach(attemptsPerFrame): frame =>
-          val processed = transform(frame)
-          Cleanup.releasingAfter(processed.close())(writeFrame(processed))
-        written
 
-  /** Releases the capture. Idempotent; called for you by [[Camera.using]] / [[Camera.usingFile]] and `Using`.
-    */
-  def close(): Unit = handle.release()
+    // The recorder waits for a real frame rather than taking its geometry from `info`. Every field of `info`
+    // is a CAP_PROP_* query, and a camera that has not delivered a frame yet answers 0x0 — which would hit
+    // Recorder.open's positive-size precondition and throw an IllegalArgumentException out of a method that
+    // promises a Left for a recorder that cannot open. A decoded frame cannot misreport its own size. fps has
+    // no equivalent source of truth, so recordTo keeps the advisory-with-fallback treatment.
+    private def open(first: Image): Recorder =
+      val opened = Recorder.open(path, first.size, fps, codec, color = first.channels != 1).getOrThrow
+      recorder = Some(opened)
+      opened
 
-object Camera:
+    /** Closes the recorder, if the first frame ever opened one. */
+    def close(): Unit = recorder.foreach(_.close())
 
   /** Opens a camera by device index. `Left` if the device does not exist, is busy, or no backend can drive
     * it.

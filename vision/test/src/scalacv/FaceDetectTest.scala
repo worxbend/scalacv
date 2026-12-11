@@ -48,9 +48,9 @@ class FaceDetectTest extends munit.FunSuite:
     * broken mirror into a green build.
     */
   private def modelPath: String =
-    val reason = s"the YuNet model could not be obtained (no network?): ${model.left.toOption.orNull}"
-    if sys.env.get("SCALACV_REQUIRE_MODELS").contains("1") then assert(model.isRight, reason)
-    else assume(model.isRight, s"skipped: $reason")
+    if !sys.env.get("SCALACV_REQUIRE_MODELS").contains("1") then
+      val reason = model.fold(_.getMessage, _ => "")
+      assume(model.isRight, s"skipped: the YuNet model could not be obtained (no network?): $reason")
     model.orFail.toString
 
   /** Draws a frontal face big enough for YuNet to find, and reports where every feature went.

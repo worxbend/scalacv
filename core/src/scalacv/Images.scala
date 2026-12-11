@@ -105,7 +105,7 @@ object Images:
     */
   def write(path: String, mat: Mat): Either[CvError, Unit] =
     for
-      _ <- requireWriter(path)
+      _ <- requireWriter(path, path)
       file <- resolve(path).left.map(CvError.EncodeFailed(path, _))
       _ <- writeEncoded(file, path, mat)
     yield ()
@@ -132,21 +132,29 @@ object Images:
     */
   def encode(mat: Mat, ext: String = ".png"): Either[CvError, Array[Byte]] =
     val dotted = if ext.startsWith(".") then ext else s".$ext"
-    // haveImageWriter keys off the filename's extension, so hand it a name, not a bare ".png".
     val channels = mat.channels()
-    if !Imgcodecs.haveImageWriter(s"x$dotted") then
-      Left(CvError.EncodeFailed(dotted, "no encoder is registered for this extension"))
-    else if mat.empty() then
-      Left(CvError.EncodeFailed(dotted, "the image is empty; there is nothing to encode"))
-    else if channels == 2 || channels > 4 then
-      Left(
+    for
+      // haveImageWriter keys off the filename's extension, so hand it a name, not a bare ".png".
+      _ <- requireWriter(s"x$dotted", dotted)
+      _ <- Either.cond(
+        !mat.empty(),
+        (),
+        CvError.EncodeFailed(dotted, "the image is empty; there is nothing to encode")
+      )
+      _ <- Either.cond(
+        Preconditions.isImageChannelCount(channels),
+        (),
         CvError.EncodeFailed(dotted, s"$channels-channel images cannot be encoded; use 1, 3 or 4 channels")
       )
-    else
-      Managed.use(MatOfByte()): buffer =>
-        val encoded = Cv.attempt(s"imencode('$dotted')"):
-          Option.when(Imgcodecs.imencode(dotted, mat, buffer))(buffer.toArray)
-        encoded.flatMap(_.toRight(CvError.EncodeFailed(dotted, "imencode returned false")))
+      bytes <- imencode(mat, dotted)
+    yield bytes
+
+  /** Runs `imencode` into a scratch buffer released before returning, after [[encode]]'s checks passed. */
+  private def imencode(mat: Mat, dotted: String): Either[CvError, Array[Byte]] =
+    Managed.use(MatOfByte()): buffer =>
+      val encoded = Cv.attempt(s"imencode('$dotted')"):
+        Option.when(Imgcodecs.imencode(dotted, mat, buffer))(buffer.toArray)
+      encoded.flatMap(_.toRight(CvError.EncodeFailed(dotted, "imencode returned false")))
 
   /** Decodes an image from bytes already in memory — an HTTP response body, a BLOB, a test fixture.
     *
@@ -201,7 +209,7 @@ object Images:
 
   /** Checks the encoder, then encodes `mat` by `label`'s extension and writes it over `file`. */
   private def writeFile(file: Path, label: String, mat: Mat): Either[CvError, Unit] =
-    requireWriter(label).flatMap(_ => writeEncoded(file, label, mat))
+    requireWriter(label, label).flatMap(_ => writeEncoded(file, label, mat))
 
   /** Encodes `mat` by `label`'s extension and writes it over `file`, naming `label` in every failure.
     *
@@ -218,10 +226,12 @@ object Images:
       _ <- writeAllBytes(file, bytes).left.map(CvError.EncodeFailed(label, _))
     yield ()
 
-  /** `Right` when OpenCV has an encoder for `label`'s extension, asked before `imencode` can throw. */
-  private def requireWriter(label: String): Either[CvError, Unit] =
+  /** `Right` when OpenCV has an encoder for `probe`'s extension, asked before `imencode` can throw; the
+    * failure names `label`, the file or extension the caller passed.
+    */
+  private def requireWriter(probe: String, label: String): Either[CvError, Unit] =
     Either.cond(
-      Imgcodecs.haveImageWriter(label),
+      Imgcodecs.haveImageWriter(probe),
       (),
       CvError.EncodeFailed(label, "no encoder is registered for this extension")
     )

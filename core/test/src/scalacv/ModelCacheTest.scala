@@ -564,9 +564,9 @@ class ModelCacheTest extends munit.FunSuite:
       // The NUL name is the one `Path.resolve` itself refuses: the check must run before any path is built.
       Seq("../escaped.bin", absolute.toString, "sub/dir/model.bin", ".", "..", "x\u0000y").foreach: name =>
         val spec = ModelSpec.unverified(name, good.urls)
-        Models.fetch(spec, into) match
-          case Left(_: CvError.LoadFailed) => ()
-          case other => fail(s"$name: expected Left(LoadFailed), got $other")
+        Models.fetch(spec, into).leftOrFail match
+          case _: CvError.LoadFailed => ()
+          case other => fail(s"$name: expected Left(LoadFailed), got $other", other)
         assert(!Files.exists(into), s"$name: fetch created the target directory")
       assert(!Files.exists(dir.resolve("escaped.bin")), "an escaping name was written beside the directory")
       assert(!Files.exists(absolute), "an absolute name was written at its absolute path")
@@ -598,11 +598,11 @@ class ModelCacheTest extends munit.FunSuite:
           val result = Models.fetch(spec, dir, java.time.Duration.ofMillis(500))
           val elapsedMs = (System.nanoTime() - started) / 1_000_000
           finish.countDown()
-          result match
-            case Left(e: CvError.LoadFailed) =>
+          result.leftOrFail match
+            case e: CvError.LoadFailed =>
               assert(e.getMessage.contains("did not complete within"), e.getMessage)
             case other =>
-              fail(s"expected Left(LoadFailed) from a stalled mirror, got $other after $elapsedMs ms")
+              fail(s"expected LoadFailed from a stalled mirror, got $other after $elapsedMs ms", other)
           assert(elapsedMs < 3000, s"a 500 ms budget took $elapsedMs ms to expire")
           assertEquals(partFiles(dir), Nil)
       finally finish.countDown()
@@ -640,8 +640,7 @@ object ModelCacheWorker:
         val deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(15)
         while !Files.exists(Path.of(args(5))) && System.nanoTime() < deadline do Thread.sleep(10)
         require(Files.exists(Path.of(args(5))), "start gate timed out")
-        val result = Models.fetchCached(ModelSpec("model.bin", Seq(args(2)), args(3)), Path.of(args(1)))
-        require(result.isRight, result.toString)
+        Models.fetchCached(ModelSpec("model.bin", Seq(args(2)), args(3)), Path.of(args(1))).getOrThrow: Unit
       case "lock" =>
         Using.resource(
           FileChannel.open(Path.of(args(1)), StandardOpenOption.CREATE, StandardOpenOption.WRITE)

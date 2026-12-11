@@ -115,7 +115,7 @@ class GeometryTest extends munit.FunSuite:
 
   /** A face whose landmarks are irrelevant — `Face` insists on exactly five, and the clip reads none of them.
     */
-  // `Face.clippedBox` is the library's only rectangle clip, and what it computes is pure `Rect` geometry, so
+  // `Face.clippedBox` is a frame clip built on `Rect.intersect`, and what it computes is pure `Rect` geometry, so
   // its cases sit here with the rest of the `Rect` assertions rather than in `FaceDetectTest`: they want
   // neither the natives nor the downloaded YuNet model, and the half-open case below is exactly the
   // off-by-one this file exists to pin.

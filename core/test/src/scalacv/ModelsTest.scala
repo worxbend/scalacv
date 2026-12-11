@@ -111,13 +111,13 @@ class ModelsTest extends munit.FunSuite:
   test("Models.fetch rejects a malformed pinned SHA-256 before downloading anything"):
     withModelSource() { (src, sha, into) =>
       val spec = ModelSpec("m.bin", Seq(src.toUri.toString), sha.take(63))
-      Models.fetch(spec, into) match
-        case Left(e: CvError.LoadFailed) =>
+      Models.fetch(spec, into).leftOrFail match
+        case e: CvError.LoadFailed =>
           assert(
             e.getMessage.contains("64 hex digits"),
             s"the malformed hash must be named, got: ${e.getMessage}"
           )
-        case other => fail(other.toString)
+        case other => fail(s"expected LoadFailed, got $other", other)
       assert(!Files.exists(into.resolve("m.bin")), "a malformed hash must not download the model")
     }
 
@@ -135,8 +135,8 @@ class ModelsTest extends munit.FunSuite:
       Models.fetch(spec, into).orFail
       assertEquals(Files.readAllBytes(into.resolve("m.bin")).toSeq, Files.readAllBytes(src).toSeq)
 
-      Models.fetch(ModelSpec.unverified("n.bin", Seq(dead, dead2)), into) match
-        case Left(e: CvError.LoadFailed) =>
+      Models.fetch(ModelSpec.unverified("n.bin", Seq(dead, dead2)), into).leftOrFail match
+        case e: CvError.LoadFailed =>
           val msg = e.getMessage
           assert(
             msg.contains("first.bin") && msg.contains("second.bin"),
@@ -146,7 +146,7 @@ class ModelsTest extends munit.FunSuite:
             msg.indexOf("first.bin") < msg.indexOf("second.bin"),
             s"mirrors must be listed in order, got: $msg"
           )
-        case other => fail(other.toString)
+        case other => fail(s"expected LoadFailed, got $other", other)
     }
 
   test(
@@ -156,13 +156,13 @@ class ModelsTest extends munit.FunSuite:
       // A regular file standing where the directory should be: createDirectories refuses it on every JDK/OS,
       // unlike a permission-based failure, which root would sail through.
       TempDirs.withTempFile("scalacv-not-a-dir", ""): notADir =>
-        Models.fetch(ModelSpec("m.bin", Seq(src.toUri.toString), sha), notADir) match
-          case Left(e: CvError.LoadFailed) =>
+        Models.fetch(ModelSpec("m.bin", Seq(src.toUri.toString), sha), notADir).leftOrFail match
+          case e: CvError.LoadFailed =>
             assert(
               e.getMessage.contains("download directory"),
               s"the failing stage must be named, got: ${e.getMessage}"
             )
-          case other => fail(other.toString)
+          case other => fail(s"expected LoadFailed, got $other", other)
 
       val rejected = ModelSpec("m.bin", Seq(src.toUri.toString), "00" * 32)
       val mismatch = Models.fetch(rejected, into).leftOrFail

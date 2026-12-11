@@ -109,11 +109,8 @@ object Calibration:
     * `Either[`[[CvError.CalibrationFailed]]`, _]`.
     */
   def findCorners(image: Image, pattern: ChessboardPattern): Option[Seq[Point]] =
-    Mats
-      .grayscale(image.mat)
-      .use: g =>
-        detect(g, pattern).map: corners =>
-          Cleanup.releasingAfter(corners.release())(corners.toArray.map(Point.from).toSeq)
+    detectIn(image.mat, pattern).map: corners =>
+      Cleanup.releasingAfter(corners.release())(corners.toArray.map(Point.from).toSeq)
 
   /** Calibrates a pinhole camera from several `views` of the same chessboard `pattern`. The views are
     * **borrowed** (read only), not consumed — closing them stays the caller's job.
@@ -157,7 +154,7 @@ object Calibration:
   ): Either[CvError, Calibration] =
     val imagePoints = mutable.ArrayBuffer.empty[MatOfPoint2f]
     Cleanup.releasingAfter(Cleanup.releaseAll(imagePoints)(_.release())):
-      for view <- views do Mats.grayscale(view.mat).use(g => detect(g, pattern).foreach(imagePoints += _))
+      for view <- views do detectIn(view.mat, pattern).foreach(imagePoints += _)
       if imagePoints.size < minViews then
         Left(
           CvError.CalibrationFailed(
@@ -248,6 +245,12 @@ object Calibration:
       cy = camera.get(1, 2)(0),
       distortion = d.toSeq
     )
+
+  /** [[detect]] on a borrowed grey view of `view`: `detect` only reads its input and returns a freshly
+    * allocated corners Mat, so the grey view never needs an owned clone.
+    */
+  private def detectIn(view: Mat, pattern: ChessboardPattern): Option[MatOfPoint2f] =
+    Mats.withGrayscale(view)(detect(_, pattern))
 
   /** Detects and refines the board in an already-grayscale Mat, returning the live corners Mat (caller frees)
     * or `None`. Kept separate from [[findCorners]] because [[fromChessboard]] needs the Mat, not a copy.

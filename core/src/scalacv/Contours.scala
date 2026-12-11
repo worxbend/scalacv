@@ -88,7 +88,13 @@ final case class Contour(points: Seq[Point]):
     */
   lazy val convexHull: Contour =
     if isEmpty then this
-    else Contour(hullIndices.iterator.map(i => points(i)).toIndexedSeq)
+    else Contour(hullIndices.iterator.map(i => indexed(i)).toIndexedSeq)
+
+  /** The points as an indexed sequence, for the hull's per-vertex lookups. A no-op for the `Vector` that
+    * [[Contour.apply]] builds; it keeps each lookup constant-time even for a `List` handed in through
+    * `new Contour(...)` or `copy(points = ...)`.
+    */
+  private lazy val indexed: IndexedSeq[Point] = points.toIndexedSeq
 
   private def hullIndices: IndexedSeq[Int] =
     if points.forall(p => p.x.isWhole && p.y.isWhole) then
@@ -104,9 +110,9 @@ final case class Contour(points: Seq[Point]):
     */
   private def monotoneChainHull: IndexedSeq[Int] =
     given Ordering[Double] = Ordering.Double.TotalOrdering
-    val byPosition = points.indices.sortBy(i => (points(i).x, points(i).y)).distinctBy(points)
+    val byPosition = indexed.indices.sortBy(i => (indexed(i).x, indexed(i).y)).distinctBy(indexed)
     def cross(origin: Int, a: Int, b: Int): Double =
-      val (o, pa, pb) = (points(origin), points(a), points(b))
+      val (o, pa, pb) = (indexed(origin), indexed(a), indexed(b))
       (pa.x - o.x) * (pb.y - o.y) - (pa.y - o.y) * (pb.x - o.x)
     @tailrec def dropNonLeftTurns(chain: Vector[Int], next: Int): Vector[Int] =
       if chain.size >= 2 && cross(chain(chain.size - 2), chain.last, next) <= 0 then

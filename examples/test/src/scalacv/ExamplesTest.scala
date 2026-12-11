@@ -1,6 +1,6 @@
 package scalacv
 
-import java.nio.file.Files
+import java.nio.file.{Files, Path}
 
 import org.opencv.core.{Core, CvType, Mat, Scalar as CvScalar}
 
@@ -88,11 +88,11 @@ class ExamplesTest extends munit.FunSuite:
   test("FaceDetectHaar reports a native detect failure as a Left, not a throw"):
     // Two channels is neither grey nor BGR, so the cascade's internal grey conversion throws natively.
     Managed.use(Mat(64, 64, CvType.CV_8UC2, CvScalar(0, 0))): twoChannel =>
-      FaceDetectHaar.run(twoChannel) match
-        case Left(err: CvError.NativeCall) =>
+      FaceDetectHaar.run(twoChannel).leftOrFail match
+        case err: CvError.NativeCall =>
           assertEquals(err.operation, "CascadeClassifier.detectMultiScale")
-        case Left(err) if !cascadesShipped => assume(false, s"this platform ships no Haar cascades: $err")
-        case other => fail(s"expected a NativeCall Left for a 2-channel image, got $other")
+        case err if !cascadesShipped => assume(false, s"this platform ships no Haar cascades: $err")
+        case other => fail(s"expected a NativeCall Left for a 2-channel image, got $other", other)
 
   test("FaceDetectYN.run reports an unusable model directory as a LoadFailed naming it, before any download"):
     TempDirs.withTempDirectory("scalacv-yunet-"): dir =>
@@ -107,6 +107,27 @@ class ExamplesTest extends munit.FunSuite:
       Fixtures.shapes().use(m => Images.write(input.toString, m)).orFail
       val png = ReadmeSnippets.lowLevelEdges(input.toString).orFail
       assertEquals(png.take(4).toSeq, PngSignature)
+
+  test("every README file-writing snippet writes a single-channel edges.png with real edges"):
+    // The snippets write `edges.png` into the working directory, so run them only in Mill's per-run sandbox.
+    assume(sys.props("user.dir").contains("sandbox"), s"cwd ${sys.props("user.dir")} is not a Mill sandbox")
+    val edges = Path.of("edges.png")
+    val snippets = Seq[(String, String => Either[CvError, Unit])](
+      "scopedEdges" -> ReadmeSnippets.scopedEdges,
+      "threadedEdges" -> ReadmeSnippets.threadedEdges
+    )
+    TempDirs.withTempDirectory("scalacv-readme-"): dir =>
+      val input = dir.resolve("shapes.png")
+      Fixtures.shapes().use(m => Images.write(input, m)).orFail
+      try
+        snippets.foreach: (name, snippet) =>
+          Files.deleteIfExists(edges): Unit
+          snippet(input.toString).orFail
+          Images.read(edges, ImreadFlags.Unchanged).orFail.use { m =>
+            assertEquals(m.channels, 1, name)
+            assert(Core.countNonZero(m) > 0, s"$name wrote a blank edges.png")
+          }
+      finally Files.deleteIfExists(edges): Unit
 
   test("every README edge snippet answers a missing input with a DecodeFailed naming the path"):
     val missing = "/no/such/scalacv-readme.png"

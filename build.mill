@@ -117,7 +117,9 @@ object Deps {
       .orElse(majorField(defaultJvmId))
       .getOrElse(sys.error(s"scalacv: cannot read a JDK major version from defaultJvmId='$defaultJvmId'"))
 
-  /** The leading integer of the version part of a jvm id: `25` out of `zulu:25`, `21` out of `temurin:21.0.4`. */
+  /** The leading integer of the version part of a jvm id: `25` out of `zulu:25`, `21` out of
+    * `temurin:21.0.4`.
+    */
   private def majorField(id: String): Option[Int] =
     id.split(":").last.split("[.+-]").head.toIntOption
 
@@ -226,11 +228,12 @@ trait ScalacvTestIsolation extends TestModule with JvmSelection {
 
 /** Compiler and lint settings for every test module, whatever its framework.
   *
-  * Test sources are deliberately looser than main. The leak-catchers (`-Wvalue-discard`/`-Wnonunit-statement`),
-  * `-Werror` and the rest of `-Wunused:all` are for the published surface, not for `intercept[…]` and
-  * `Files.deleteIfExists` cleanup that legitimately discard, nor for deliberately-unused test bindings. Unused
-  * *imports* are the exception: scalafix's `OrganizeImports.removeUnused` needs the compiler to report them, so
-  * test sources get that one warning (never fatal) and `<module>.test.fix --check` keeps dead imports out.
+  * Test sources are deliberately looser than main. The leak-catchers
+  * (`-Wvalue-discard`/`-Wnonunit-statement`), `-Werror` and the rest of `-Wunused:all` are for the published
+  * surface, not for `intercept[…]` and `Files.deleteIfExists` cleanup that legitimately discard, nor for
+  * deliberately-unused test bindings. Unused *imports* are the exception: scalafix's
+  * `OrganizeImports.removeUnused` needs the compiler to report them, so test sources get that one warning
+  * (never fatal) and `<module>.test.fix --check` keeps dead imports out.
   */
 trait ScalacvTestModule extends ScalacvTestIsolation with ScalafixModule {
   def scalacOptions = Task(Deps.baseScalacOptions :+ "-Wunused:imports")
@@ -240,7 +243,9 @@ trait ScalacvTestModule extends ScalacvTestIsolation with ScalafixModule {
   override def defaultTask(): String = "testForked"
 }
 
-/** munit test settings. Every munit suite in this build touches OpenCV, so the natives come with the trait. */
+/** munit test settings. Every munit suite in this build touches OpenCV, so the natives come with the
+  * trait.
+  */
 trait ScalacvTests extends TestModule.Munit with ScalacvTestModule {
   def mvnDeps = Seq(mvn"org.scalameta::munit:${Deps.munit}") ++ Deps.opencvNatives
 }
@@ -265,8 +270,8 @@ trait SharedPixelHash extends JavaModule {
 
 /** Compiles core.test's `TempDirs.scala`, `ChildJvm.scala`, `TestEither.scala` and `TestPlatform.scala` into
   * a test module that does not depend on core.test, so every suite deletes temp trees, starts probe JVMs,
-  * unwraps results and reads platform facts one way. Same source-only sharing as [[SharedPixelHash]]; `TempDirs.scala` holds a munit trait, so the
-  * module must be a munit test module.
+  * unwraps results and reads platform facts one way. Same source-only sharing as [[SharedPixelHash]];
+  * `TempDirs.scala` holds a munit trait, so the module must be a munit test module.
   */
 trait SharedTestSupport extends JavaModule {
   def sharedTestSupport = Task.Sources(
@@ -293,7 +298,8 @@ trait ScalacvPublishModule extends ScalacvModule with PublishModule {
   def publishVersion = Task.Input(VcsVersion.calcVcsState(Task.log).format())
 
   def pomSettings = PomSettings(
-    description = "A Scala 3 wrapper for the OpenCV 4.14 Java API",
+    description =
+      s"A Scala 3 wrapper for the OpenCV ${Deps.opencvRelease.split('.').take(2).mkString(".")} Java API",
     organization = "com.worxbend",
     url = "https://github.com/w0rxbend/scalacv",
     licenses = Seq(License.`Apache-2.0`),
@@ -309,9 +315,10 @@ trait ScalacvPublishModule extends ScalacvModule with PublishModule {
   def scalaDocOptions = Task(Deps.workspaceScaladocOptions(publishVersion()))
 
   // Historical JVM compatibility is gated by ci/binary-compatibility.py (japicmp 0.23.1).
-  // It builds pinned local 0.4.x release tags and compares every jar in ci/release_modules.py, including synthetic
-  // bridges/holders, without assuming those coordinates exist on Central. Early-semver permits
-  // a breaking 0.x minor, not a patch: keep every baseline in the current compatibility line.
+  // It builds pinned local 0.4.x release tags and compares every jar in ci/release_modules.py,
+  // including synthetic bridges/holders, without assuming those coordinates exist on Central.
+  // Early-semver permits a breaking 0.x minor, not a patch: keep every baseline in the current
+  // compatibility line.
   // API goldens remain an independent human-review aid, not a substitute for bytecode analysis.
 }
 
@@ -371,11 +378,20 @@ object core extends ScalacvPublishModule {
 
     /* PublishedPomTest asserts on the real generated POMs rather than on a fixture, so that a
      * regression in the build cannot be hidden by an out-of-date expectation. Every module in
-     * [[publishedModules]] is passed as a colon-separated list -- core's POM is not the only one
-     * that can silently drop a classifier, so the one suite gates every published POM. */
+     * [[publishedModules]] is passed as a path-separator-joined list -- core's POM is not the only
+     * one that can silently drop a classifier, so the one suite gates every published POM.
+     * PublicApiTest gets each published module's compiled classes directory the same way
+     * (`<module>=<dir>`), so it never has to guess Mill's out/ layout. */
     def forkArgs = Task {
-      super.forkArgs() :+
-        s"-Dscalacv.poms=${Task.traverse(publishedModules)(_.pom)().map(_.path).mkString(":")}"
+      val sep = java.io.File.pathSeparator
+      val poms = Task.traverse(publishedModules)(_.pom)().map(_.path)
+      val apiClasses = Task.traverse(publishedModules)(m =>
+        m.compile.map(c => s"${m.moduleSegments.render}=${c.classes.path}")
+      )()
+      super.forkArgs() ++ Seq(
+        s"-Dscalacv.poms=${poms.mkString(sep)}",
+        s"-Dscalacv.api.classes=${apiClasses.mkString(sep)}"
+      )
     }
   }
 }
@@ -443,10 +459,11 @@ object examples extends HeadlessApp {
 
 /** Native-leak regression tests, in their own module so they run in a **dedicated forked JVM** with a single
   * suite — process RSS is the only signal that sees scalacv's `org.opencv.core.Mat` buffers
-  * (`Pointer.totalBytes()` is blind to them — see the measurement table in docs/mdoc/performance.md), and RSS
-  * would be contaminated if 40-odd suites shared the JVM as they do in `core.test`. Kept out of `core.test`
-  * for exactly that isolation — the shape, and why the bound is a ceiling rather than zero, is written up
-  * under "Guard against native leaks with an RSS assertion" in docs/mdoc/testing.md.
+  * (`Pointer.totalBytes()` is blind to them — see the measurement table in docs/mdoc/performance.md). RSS is
+  * process-global, so the leak suite must be the only suite running in its JVM and on the host's memory
+  * budget; a dedicated module keeps that true whatever is added to `core.test`. The shape, and why the bound
+  * is a ceiling rather than zero, is written up under "Guard against native leaks with an RSS assertion" in
+  * docs/mdoc/testing.md.
   */
 object leaks extends HeadlessApp {
   // zio is here too: its Scope-mapped release paths (Mat.scoped, frameStream) are ownership code like
@@ -511,9 +528,9 @@ object apidocs extends ScalacvModule {
   *
   * `mdoc` type-checks every ```scala mdoc``` snippet in `docs/mdoc/` against the *natives* runtime classpath
   * of core, vision, graphs, zio and examples — snippets that call OpenCV must link the JNI, not just the Java
-  * API — and writes the spliced markdown into `<dest>/site`. `scripts/assemble-docs.sh` then copies those pages
-  * into the Docusaurus app at `website/docs/` (Mill forbids a task writing into the source tree, so the copy is
-  * a separate step).
+  * API — and writes the spliced markdown into `<dest>/site`. `scripts/assemble-docs.sh` then copies those
+  * pages into the Docusaurus app at `website/docs/` (Mill forbids a task writing into the source tree, so the
+  * copy is a separate step).
   */
 object docs extends ScalacvModule {
   def moduleDeps = Seq(core, vision, graphs, zio, examples)

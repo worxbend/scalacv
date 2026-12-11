@@ -215,9 +215,9 @@ class CameraTest extends SuiteTempDirectories:
             // fixture can produce: the second frame no longer matches the geometry the writer opened with.
             if seen == 1 then img.resize(Width, Height) else img.resize(Width / 2, Height / 2)
         .flatMap(identity)
-    written match
-      case Left(_: CvError.EncodeFailed) => ()
-      case other => fail(s"expected an EncodeFailed Left, got $other")
+    written.leftOrFail match
+      case _: CvError.EncodeFailed => ()
+      case other => fail(s"expected an EncodeFailed Left, got $other", other)
 
   test("recordTo returns a raw native failure from the transform as its own NativeCall Left"):
     val file = recordFixture()
@@ -226,9 +226,9 @@ class CameraTest extends SuiteTempDirectories:
     val outcome: Either[CvError, Either[CvError, Long]] =
       Camera.usingFile(file.toString): cam =>
         cam.recordTo(out.toString, codec = Codec.Mjpg)(_ => throw cv.CvException("simulated native failure"))
-    outcome match
-      case Right(Left(_: CvError.NativeCall)) => ()
-      case other => fail(s"expected recordTo itself to return a NativeCall Left, got $other")
+    outcome.orFail.leftOrFail match
+      case _: CvError.NativeCall => ()
+      case other => fail(s"expected recordTo itself to return a NativeCall Left, got $other", other)
 
   test("recordTo rejects a transform that widens the depth and still closes the processed frame"):
     val file = recordFixture()

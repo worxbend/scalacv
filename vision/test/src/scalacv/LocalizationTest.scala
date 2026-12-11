@@ -1,6 +1,6 @@
 package scalacv
 
-import scala.util.Using
+import scala.util.{Failure, Success, Try, Using}
 
 import scalacv.vision.*
 
@@ -225,11 +225,11 @@ class LocalizationTest extends munit.FunSuite:
     // candidate Es, or a native assertion), so the promise pinned here is the wrapper's: a None or a named
     // CvError, never a pose and never an unwrapped org.opencv.core.CvException.
     val same = Seq.fill(5)(Point(100, 100))
-    scala.util.Try(VisualOdometry.estimate(same, same, Intrinsics(focal, focal, cx, cy))) match
-      case scala.util.Success(None) => ()
-      case scala.util.Failure(_: CvError.NativeCall) => ()
-      case scala.util.Success(Some(motion)) => fail(s"degenerate geometry must not yield a pose: $motion")
-      case scala.util.Failure(other) => fail(s"expected None or a named CvError, got $other")
+    Try(VisualOdometry.estimate(same, same, Intrinsics(focal, focal, cx, cy))) match
+      case Success(None) => ()
+      case Failure(_: CvError.NativeCall) => ()
+      case Success(Some(motion)) => fail(s"degenerate geometry must not yield a pose: $motion")
+      case Failure(other) => fail(s"expected None or a named CvError, got $other", other)
 
   // -- Navigator -----------------------------------------------------------------------------------
 

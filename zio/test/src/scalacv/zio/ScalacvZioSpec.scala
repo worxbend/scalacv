@@ -118,8 +118,9 @@ object ScalacvZioSpec extends ZIOSpecDefault:
       for
         _ <- loadNatives
         raw <- ZIO.succeed(Mat(16, 16, CvType.CV_8UC1))
-        exit <- ZIO.scoped(raw.scoped *> ZIO.fail(RuntimeException("boom"))).exit
-      yield assertTrue(exit.isFailure) && assertTrue(raw.dataAddr() == 0L)
+        boom = RuntimeException("boom")
+        exit <- ZIO.scoped(raw.scoped *> ZIO.fail(boom)).exit
+      yield assert(exit)(fails(equalTo(boom))) && assertTrue(raw.dataAddr() == 0L)
     ,
 
     test("frameStream reads every written frame, in order"):
@@ -243,9 +244,8 @@ object ScalacvZioSpec extends ZIOSpecDefault:
           exit <- frameStream(cap).runCount.exit
           copiedExit <- framesCopied(cap).runCount.exit
         yield assertTrue(!isOpen) &&
-          assertTrue(exit.isFailure) &&
           // Typed, not a bare Throwable: the caller can tell "this source never opened" from a decode error.
-          assertTrue(exit.causeOption.exists(_.failures.exists(_.isInstanceOf[CvError.LoadFailed]))) &&
+          assert(exit)(fails(isSubtype[CvError.LoadFailed](anything))) &&
           // framesCopied delegates to frameStream, so it must inherit the check rather than the defect.
           assert(copiedExit)(fails(isSubtype[CvError.LoadFailed](anything)))
     ,
@@ -317,9 +317,8 @@ object ScalacvZioSpec extends ZIOSpecDefault:
         freedOnInterrupt <- ZIO.succeed(raw.dataAddr() == 0L)
         exit <- ZIO.scoped(acquireRelease[Mat](throw RuntimeException("no"))).exit
       yield assertTrue(freedOnInterrupt) &&
-        assertTrue(exit.isFailure) &&
         // A constructor that throws is a failure the caller can handle, not a defect that kills the fiber.
-        assertTrue(exit.causeOption.exists(_.failures.exists(_.getMessage == "no")))
+        assert(exit)(fails(hasMessage(equalTo("no"))))
     ,
 
     test(
@@ -347,8 +346,7 @@ object ScalacvZioSpec extends ZIOSpecDefault:
         yield assertTrue(ok == 7) &&
           assert(typed)(fails(equalTo(e))) &&
           // A thunk that throws is a defect of the run, never a typed CvError.
-          assertTrue(thrown.isFailure) &&
-          assertTrue(thrown.causeOption.exists(_.dieOption.isDefined)) &&
+          assert(thrown)(dies(anything)) &&
           assertTrue(dims == (8, 8)) &&
           assert(missing)(fails(decodeFailedFor(MissingImage)))
     ,

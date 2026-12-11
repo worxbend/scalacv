@@ -14,7 +14,7 @@ on:
 permissions:
   contents: read
 
-# Mill 1.1.7 ignores JAVA_HOME and MILL_JVM_VERSION when it runs modules, and the
+# The pinned Mill (see .mill-version) ignores JAVA_HOME and MILL_JVM_VERSION when it runs modules, and the
 # //| mill-jvm-version: header in build.mill would otherwise freeze every rung of the
 # matrix to one JDK. MILL_JVM_ID is read by build.mill to override it per rung, so
 # actions/setup-java is deliberately absent from the JDK matrix below — it cannot
@@ -243,10 +243,10 @@ jobs:
     # macOS only. The headless loader is verified on linux-x86_64 by the build job; this leg
     # verifies the @rpath-resolved macOS path. Windows is deliberately absent: the `./mill`
     # bootstrap is a Unix-only launcher (it prints "supports only Linux and macOS" and exits),
-    # and Mill 1.1.7 ships no Windows launcher, so a windows-latest leg would fail at the
+    # and the pinned Mill (see .mill-version) ships no Windows launcher, so a windows-latest leg would fail at the
     # launcher without exercising anything. The Windows loader path (a bulk-load fallback,
-    # since the linker error names no library) is implemented but can only be verified on a
-    # Windows host is not exercised here. Adding the leg back is a one-line change once a
+    # since the linker error names no library) is implemented but not exercised here; it can
+    # only be verified on a Windows host. Adding the leg back is a one-line change once a
     # working Windows Mill invocation exists.
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7

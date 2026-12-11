@@ -126,7 +126,9 @@ private object CalibrationScene:
       rvec.put(0, 0, math.toRadians(rx), math.toRadians(ry), 0.0)
       val rot = own(Mat())
       Calib3d.Rodrigues(rvec, rot)
-      val t = Array(-5.0, -3.5, 18.0) // centre the board in front of the camera
+      // 18 squares out, shifted so every inner corner stays inside the 640x480 view at each tilt (the board
+      // is not exactly centred).
+      val t = Array(-5.0, -3.5, 18.0)
       // Model = [r1 r2 t]: the first two rotation columns beside the translation, read and written in one
       // native call each rather than one JNI round-trip per element.
       val r = new Array[Double](9)

@@ -108,16 +108,19 @@ object RigidTransform:
       val length = norm(row(0), row(1), row(2))
       row.map(_ / length)
     val first = normalized(rotation(0))
-    val projection = first.zip(rotation(1)).map(_ * _).sum
+    val projection = dot(first, rotation(1))
     val second = normalized(rotation(1).zip(first).map((value, axis) => value - projection * axis))
     val third = normalized(cross(first, second))
     Vector(first, second, third)
 
   private def validate(rotation: Seq[Seq[Double]], translation: Seq[Double]): Unit =
-    require(rotation.sizeIs == 3 && rotation.forall(_.sizeIs == 3), "rotation must be a 3×3 matrix")
-    require(translation.sizeIs == 3, "translation must contain three values")
-    require(rotation.forall(_.forall(_.isFinite)), "rotation values must be finite")
-    require(translation.forall(_.isFinite), "translation values must be finite")
+    require(
+      rotation.sizeIs == 3 && rotation.forall(_.sizeIs == 3),
+      s"rotation must be a 3×3 matrix, got row sizes ${rotation.map(_.size)}"
+    )
+    require(translation.sizeIs == 3, s"translation must contain three values, got $translation")
+    require(rotation.forall(_.forall(_.isFinite)), s"rotation values must be finite, got $rotation")
+    require(translation.forall(_.isFinite), s"translation values must be finite, got $translation")
     for
       i <- 0 until 3
       j <- i until 3
@@ -143,8 +146,8 @@ object RigidTransform:
     * vectors must have three finite components, and the rotation-vector length must be finite.
     */
   def fromRotationVector(rvec: Seq[Double], translation: Seq[Double]): RigidTransform =
-    require(rvec.sizeIs == 3, "a rotation vector must contain three values")
-    require(rvec.forall(_.isFinite), "rotation vector values must be finite")
+    require(rvec.sizeIs == 3, s"a rotation vector must contain three values, got $rvec")
+    require(rvec.forall(_.isFinite), s"rotation vector values must be finite, got $rvec")
     val angle = norm(rvec(0), rvec(1), rvec(2))
     require(angle.isFinite, "rotation vector length must be finite")
     if angle == 0.0 then RigidTransform(identity.rotation, translation)

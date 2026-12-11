@@ -75,11 +75,12 @@ object Mats:
 
   /** Allocates the destination, runs the native call, and wraps the result.
     *
-    * Private, and the single place a destination Mat is created, so the ownership contract is enforced in one
-    * spot rather than at every operation in Ops.scala. If the native call throws, the destination is released
-    * before the exception propagates — otherwise every failed operation would leak a Mat that no caller ever
-    * saw and therefore could not free. A throwing release follows `Using`'s precedence ([[Cleanup]]), the
-    * same rule as [[Managed.use]], so the fill failure stays attached instead of being replaced.
+    * Package-private, and the single place a destination Mat is created, so the ownership contract is
+    * enforced in one spot rather than at every operation in Ops.scala. If the native call throws, the
+    * destination is released before the exception propagates — otherwise every failed operation would leak a
+    * Mat that no caller ever saw and therefore could not free. A throwing release follows `Using`'s
+    * precedence ([[Cleanup]]), the same rule as [[Managed.use]], so the fill failure stays attached instead
+    * of being replaced.
     */
   private[scalacv] def produce(operation: String)(fill: Mat => Unit): Managed[Mat] =
     val dst = Mat()

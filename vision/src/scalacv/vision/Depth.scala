@@ -48,9 +48,7 @@ object StereoDepth:
     Producing[DisparityMeasurement]: keep =>
       withRaw(left, right, numDisparities, blockSize): raw =>
         // Converted straight into the measurement's own storage: no defensive copy, since no one else holds it.
-        val pixels = Managed(Mat())
-        Cleanup.releasingOnFailure(pixels.release()):
-          Cv.orThrow("StereoDepth.measure")(raw.convertTo(pixels.get, CvType.CV_32F, 1.0 / 16))
+        val pixels = Mats.produce("StereoDepth.measure")(raw.convertTo(_, CvType.CV_32F, 1.0 / 16))
         keep(DisparityMeasurement.adoptPixels(pixels))
 
   private def withRaw[A](left: Image, right: Image, numDisparities: Int, blockSize: Int)(

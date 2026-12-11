@@ -41,7 +41,7 @@ class CascadesTest extends munit.FunSuite:
 
   test("resolve on Windows explains that the jar ships none"):
     assume(!cascadesShipped, "this platform does ship Haar cascades")
-    val e = Cascades.resolve(CascadeName.FrontalFaceAlt).swap.getOrElse(fail("expected a Left on Windows"))
+    val e = Cascades.resolve(CascadeName.FrontalFaceAlt).leftOrFail
     assert(e.getMessage.contains("no Haar cascades"), e.getMessage)
 
   test("load yields a non-empty classifier"):
@@ -53,13 +53,9 @@ class CascadesTest extends munit.FunSuite:
     assert(m.isReleased)
 
   test("loadFrom a path that does not exist is a Left, not a silent empty classifier"):
-    val e = Cascades
-      .loadFrom("/does/not/exist.xml")
-      .swap
-      .getOrElse(fail("a missing cascade must not load successfully"))
-    e match
+    Cascades.loadFrom("/does/not/exist.xml").leftOrFail match
       case CvError.LoadFailed(resource, _) => assertEquals(resource, "/does/not/exist.xml")
-      case other => fail(s"expected LoadFailed, got $other")
+      case other => fail(s"expected LoadFailed, got $other", other)
 
   test("load on a name the platform jar does not ship is a Left, never a silent empty classifier"):
     // The typed-name equivalent of the missing-path guard above: resolve fails for every name where the
@@ -67,10 +63,10 @@ class CascadesTest extends munit.FunSuite:
     // classifier. Only Windows exercises it — everywhere else every CascadeName resolves.
     assume(!cascadesShipped, "this platform ships the cascades, so no name is missing")
     CascadeName.values.foreach: n =>
-      Cascades.load(n) match
-        case Left(e: CvError.LoadFailed) =>
+      Cascades.load(n).leftOrFail match
+        case e: CvError.LoadFailed =>
           assert(e.getMessage.contains(n.fileName), e.getMessage)
-        case other => fail(s"${n.fileName}: expected a LoadFailed, got $other")
+        case other => fail(s"${n.fileName}: expected a LoadFailed, got $other", other)
 
   test("loadFrom a file that is not a cascade is a Left"):
     val notACascade = "this is not a cascade\n".getBytes(StandardCharsets.UTF_8)

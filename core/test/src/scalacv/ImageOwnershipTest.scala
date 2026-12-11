@@ -63,9 +63,9 @@ class ImageOwnershipTest extends SuiteTempDirectories:
   ):
     val img = Image.blank(8, 8)
     val raw = img.mat
-    img.bytes(".notaformat") match
-      case Left(_: CvError.EncodeFailed) => ()
-      case other => fail(s"expected EncodeFailed, got $other")
+    img.bytes(".notaformat").leftOrFail match
+      case _: CvError.EncodeFailed => ()
+      case other => fail(s"expected EncodeFailed, got $other", other)
     intercept[IllegalStateException](img.width)
     assertEquals(raw.dataAddr(), 0L, "bytes must release even when it answers Left")
 
@@ -73,9 +73,9 @@ class ImageOwnershipTest extends SuiteTempDirectories:
     val raw2 = img2.mat
     val unwritable =
       suiteTempDirectory("scalacv-image-own").resolve("no-such-subdir").resolve("x.png").toString
-    img2.write(unwritable) match
-      case Left(_: CvError.EncodeFailed) => ()
-      case other => fail(s"expected EncodeFailed, got $other")
+    img2.write(unwritable).leftOrFail match
+      case _: CvError.EncodeFailed => ()
+      case other => fail(s"expected EncodeFailed, got $other", other)
     intercept[IllegalStateException](img2.width)
     assertEquals(raw2.dataAddr(), 0L, "write must release even when it answers Left")
 
@@ -150,9 +150,9 @@ class ImageOwnershipTest extends SuiteTempDirectories:
       // Three channels, so equalizeHist fails inside OpenCV rather than in a precondition.
       assertEquals(Image.blank(32, 24, Scalar(30, 30, 30)).write(png), Right(()))
 
-      Image.reading(png)(_.equalizeHist) match
-        case Left(e: CvError.NativeCall) => assertEquals(e.operation, "equalizeHist")
-        case other => fail(s"expected the body's NativeCall as a Left, got $other")
+      Image.reading(png)(_.equalizeHist).leftOrFail match
+        case e: CvError.NativeCall => assertEquals(e.operation, "equalizeHist")
+        case other => fail(s"expected the body's NativeCall as a Left, got $other", other)
 
       intercept[IllegalArgumentException](Image.reading(png.toString)(_.blur(-1)))
 
@@ -166,7 +166,7 @@ class ImageOwnershipTest extends SuiteTempDirectories:
       val missing = Image.reading("/does/not/exist.png"): _ =>
         ran = true
         0
-      missing match
-        case Left(_: CvError.DecodeFailed) => ()
-        case other => fail(s"expected DecodeFailed, got $other")
+      missing.leftOrFail match
+        case _: CvError.DecodeFailed => ()
+        case other => fail(s"expected DecodeFailed, got $other", other)
       assert(!ran, "the body must not run when there is no image to hand it")

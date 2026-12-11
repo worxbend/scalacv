@@ -355,8 +355,7 @@ object Video:
         val opened = timeoutParams(options) match
           case None => plain(capture)
           case Some(params) =>
-            val withTimeouts = params.use(p => swallowing(withParams(capture, p)))
-            if withTimeouts then true else plain(capture)
+            params.use(p => swallowing(withParams(capture, p))) || plain(capture)
         if !opened || !capture.isOpened then
           throw CvError.LoadFailed(
             source,

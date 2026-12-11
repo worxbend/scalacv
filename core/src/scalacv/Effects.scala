@@ -18,6 +18,17 @@ import org.opencv.photo.Photo
   * names, not positions, say which plate is which. Both Mats are owned by the receiver of the pair and must
   * be released independently.
   */
+/** Row-major BGR-to-BGR colour matrix for [[sepia]]. `inline` keeps these constants off the JVM-visible API.
+  */
+private inline def SepiaMatrix: Seq[Double] =
+  Seq(0.131, 0.534, 0.272, 0.168, 0.686, 0.349, 0.189, 0.769, 0.393)
+
+/** Fraction of the red and blue channels that a full `temperature` shift moves. */
+private inline val TemperatureGain = 0.3
+
+/** One lookup-table entry per 8-bit value. */
+private inline val LutEntries = 256
+
 final case class PencilSketchPair(colour: Managed[Mat], grey: Managed[Mat]):
 
   /** The colour sketch under the preferred spelling; `colour` is kept for compatibility. The same handle, not
@@ -105,7 +116,7 @@ extension (self: Mat)
     */
   def sepia: Managed[Mat] =
     Preconditions.require8Bit3Channel("sepia", self)
-    colorTransform("sepia", 0.131, 0.534, 0.272, 0.168, 0.686, 0.349, 0.189, 0.769, 0.393)
+    colorTransform("sepia", SepiaMatrix*)
 
   /** Gamma correction: `g` < 1 darkens the mid-tones, `g` > 1 lifts them. Needs 8-bit 3-channel input — the
     * same contract as its stylisation neighbours, enforced up front rather than as a `CvError.NativeCall`
@@ -117,7 +128,7 @@ extension (self: Mat)
   def gamma(g: Double): Managed[Mat] =
     require(g.isFinite && g > 0, s"gamma must be positive, got $g")
     Preconditions.require8Bit3Channel("gamma", self)
-    lut(Array.tabulate(256)(i => math.round(math.pow(i / 255.0, 1.0 / g) * 255).toInt.min(255).max(0)))
+    lut(Array.tabulate(LutEntries)(i => math.round(math.pow(i / 255.0, 1.0 / g) * 255).toInt.min(255).max(0)))
 
   /** Posterises to `levels` tones per channel. Needs 8-bit input; other depths fail as
     * [[CvError.NativeCall]].
@@ -128,7 +139,7 @@ extension (self: Mat)
   def posterize(levels: Int): Managed[Mat] =
     require(levels >= 2 && levels <= 256, s"levels must be in [2, 256], got $levels")
     val step = 255.0 / (levels - 1)
-    lut(Array.tabulate(256)(i => (math.round(i / step) * step).round.toInt.min(255)))
+    lut(Array.tabulate(LutEntries)(i => (math.round(i / step) * step).round.toInt.min(255)))
 
   /** Emboss, via a directional convolution. */
   def emboss: Managed[Mat] =
@@ -160,7 +171,18 @@ extension (self: Mat)
   def temperature(shift: Double): Managed[Mat] =
     require(shift >= -1 && shift <= 1, s"temperature shift must be in [-1, 1], got $shift")
     Preconditions.require8Bit3Channel("temperature", self)
-    colorTransform("temperature", 1 - 0.3 * shift, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1 + 0.3 * shift)
+    colorTransform(
+      "temperature",
+      1 - TemperatureGain * shift,
+      0.0,
+      0.0,
+      0.0,
+      1.0,
+      0.0,
+      0.0,
+      0.0,
+      1 + TemperatureGain * shift
+    )
 
   /** Applies a 3x3 colour matrix, given row-major as `coefficients`, through `Core.transform`. */
   private def colorTransform(op: String, coefficients: Double*): Managed[Mat] =
@@ -170,8 +192,8 @@ extension (self: Mat)
 
   /** A 256-entry lookup table applied to every channel — the engine behind [[gamma]] and [[posterize]]. */
   private def lut(table: Array[Int]): Managed[Mat] =
-    withConstant("LUT", 1, 256, CvType.CV_8UC1)(_.put(0, 0, table.map(_.toByte)): Unit): (lookup, dst) =>
-      Core.LUT(self, lookup, dst)
+    withConstant("LUT", 1, LutEntries, CvType.CV_8UC1)(_.put(0, 0, table.map(_.toByte)): Unit):
+      (lookup, dst) => Core.LUT(self, lookup, dst)
 
 /** Stages a small constant `rows`×`cols` Mat (a kernel, a colour matrix, a lookup table), writes it with
   * `fill`, then runs `run(constant, dst)` into a fresh owned destination. The constant is released whether

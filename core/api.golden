@@ -158,6 +158,13 @@ final class scalacv.Camera
   def take(int, int): scala.collection.immutable.Seq<scalacv.Image>
   def taking$default$2(): int
   def taking<A>(int, int, scala.Function1<scala.collection.immutable.Seq<scalacv.Image>, A>): A
+final class scalacv.Camera.RecordingSink
+  extends java.lang.Object
+  implements java.lang.AutoCloseable
+  def <init>(java.lang.String, double, scalacv.Codec): void
+  def close(): void
+  def count(): long
+  def write(scalacv.Image): void
 final class scalacv.CaptureInfo
   extends java.lang.Object
   implements java.io.Serializable, scala.Product
@@ -1762,6 +1769,7 @@ object scalacv.Preconditions
   implements java.io.Serializable
   def MaxKernelRadius(): int
   def inRasterRange(scalacv.Point): boolean
+  def isImageChannelCount(int): boolean
   def kernelSide$default$3(): java.lang.String
   def kernelSide(java.lang.String, int, java.lang.String): int
   def require8Bit3Channel(java.lang.String, org.opencv.core.Mat): void

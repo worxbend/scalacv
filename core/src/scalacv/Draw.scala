@@ -1,5 +1,7 @@
 package scalacv
 
+import java.util.List as JList
+
 import scala.jdk.CollectionConverters.SeqHasAsJava
 
 import org.opencv.core.{Mat, MatOfPoint}
@@ -278,7 +280,7 @@ extension (mat: Mat)
     * usual way to turn a set of contours back into a mask.
     *
     * @throws IllegalArgumentException
-    *   if the receiver Mat is empty.
+    *   if the receiver Mat is empty, or if any contour point is not finite or lies outside the `Int` range.
     */
   def drawContours(
       contours: Seq[Contour],
@@ -288,6 +290,7 @@ extension (mat: Mat)
   ): Unit =
     Preconditions.requireNonEmpty("drawContours", mat)
     val outlines = contours.map(_.points).filter(_.nonEmpty)
+    outlines.foreach(Preconditions.requireRasterPoints("drawContours", _))
     if outlines.nonEmpty then
       DrawOps.withPolygons(outlines): polys =>
         // -1 draws all of them; there is no per-contour call to make in a loop.
@@ -344,7 +347,7 @@ private[scalacv] object DrawOps:
     * list and `vector_Mat_to_Mat` allocates a single `new Mat(count, 1, CV_32SC2)`). That residue is upstream
     * in the official Java API and cannot be removed from here without reimplementing the converter.
     */
-  def withPolygons[A](polygons: Seq[Seq[Point]])(f: java.util.List[MatOfPoint] => A): A =
+  def withPolygons[A](polygons: Seq[Seq[Point]])(f: JList[MatOfPoint] => A): A =
     Managed.scope: own =>
       val mats = polygons.map: points =>
         val polygon = own(MatOfPoint())

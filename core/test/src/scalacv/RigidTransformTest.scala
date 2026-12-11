@@ -201,3 +201,13 @@ class RigidTransformTest extends munit.FunSuite:
     shift(0) = Double.NaN
     assertEquals(t.rotation, RigidTransform.identity.rotation)
     assertEquals(t.translation, Seq(1.0, 2.0, 3.0))
+
+  test("shape and finiteness rejections name the rejected input"):
+    val zero = Seq(0.0, 0.0, 0.0)
+    val identity = RigidTransform.identity.rotation
+    def message(build: => RigidTransform): String =
+      intercept[IllegalArgumentException](build).getMessage
+    assert(message(RigidTransform(identity.take(2), zero)).contains("got row sizes"))
+    assert(message(RigidTransform(identity, zero.take(2))).contains("got Vector(0.0, 0.0)"))
+    assert(message(RigidTransform(identity, Seq(0.0, Double.NaN, 0.0))).contains("NaN"))
+    assert(message(RigidTransform.fromRotationVector(Seq(0.0, Double.NaN, 0.0), zero)).contains("NaN"))

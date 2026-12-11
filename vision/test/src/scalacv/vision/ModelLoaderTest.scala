@@ -5,7 +5,7 @@ import java.nio.file.Path
 import org.opencv.core.{CvException, CvType, Mat}
 
 import scalacv.*
-import scalacv.TestEither.orFail
+import scalacv.TestEither.{leftOrFail, orFail}
 
 /** The shared model loader that [[Cascades]], [[Dnn]], [[FaceDetect]] and [[FaceRecognizer]] converge on.
   *
@@ -31,25 +31,27 @@ class ModelLoaderTest extends munit.FunSuite:
       missingDetails = "no file here"
     ) { nativeRan = true; Mat() }
     assert(!nativeRan, "the native factory must not run when there is no file")
-    result match
-      case Left(e: CvError.LoadFailed) =>
+    result.leftOrFail match
+      case e: CvError.LoadFailed =>
         assert(e.getMessage.contains(path), e.getMessage)
         assert(e.getMessage.contains("no file here"), e.getMessage)
-      case other => fail(s"expected a LoadFailed, got $other")
+      case other => fail(s"expected a LoadFailed, got $other", other)
 
   test("a factory that returns null is a Left, not a Right wrapping null"):
     // The quiet failure mode of the generated factory methods — the guard FaceRecognizer.load was missing
     // before the loaders converged on ModelLoader.
     withTempModel: f =>
-      internal.ModelLoader.loadNative[Mat](
-        f.toString,
-        describe = "creating a test model",
-        missingDetails = "no file here"
-      )(null) match
-        case Left(e: CvError.LoadFailed) =>
+      internal.ModelLoader
+        .loadNative[Mat](
+          f.toString,
+          describe = "creating a test model",
+          missingDetails = "no file here"
+        )(null)
+        .leftOrFail match
+        case e: CvError.LoadFailed =>
           assert(e.getMessage.contains(f.toString), e.getMessage)
           assert(e.getMessage.contains("null"), e.getMessage)
-        case other => fail(s"expected a LoadFailed, got $other")
+        case other => fail(s"expected a LoadFailed, got $other", other)
 
   test("a handle validate rejects is released before the Left is returned"):
     // The handle is real even though the model is not — CascadeClassifier's silent-empty failure mode —
@@ -57,15 +59,17 @@ class ModelLoaderTest extends munit.FunSuite:
     withTempModel: f =>
       var released = false
       val recording: Releasable[Mat] = m => { released = true; m.release() }
-      internal.ModelLoader.loadNative[Mat](
-        f.toString,
-        describe = "creating a test model",
-        missingDetails = "no file here",
-        validate = m => Option.when(m.empty())("an empty Mat is not a model")
-      )(Mat())(using recording) match
-        case Left(e: CvError.LoadFailed) =>
+      internal.ModelLoader
+        .loadNative[Mat](
+          f.toString,
+          describe = "creating a test model",
+          missingDetails = "no file here",
+          validate = m => Option.when(m.empty())("an empty Mat is not a model")
+        )(Mat())(using recording)
+        .leftOrFail match
+        case e: CvError.LoadFailed =>
           assert(e.getMessage.contains("an empty Mat is not a model"), e.getMessage)
-        case other => fail(s"expected a LoadFailed, got $other")
+        case other => fail(s"expected a LoadFailed, got $other", other)
       assert(released, "a rejected handle must be released, not leaked")
 
   test("a good handle comes back Right and caller-owned"):
@@ -91,22 +95,24 @@ class ModelLoaderTest extends munit.FunSuite:
         missingDetails = "no file here"
       ) { nativeRan = true; Mat() }
       assert(!nativeRan, "the native factory must not run when the file cannot be read")
-      result match
-        case Left(CvError.LoadFailed(resource, details)) =>
+      result.leftOrFail match
+        case CvError.LoadFailed(resource, details) =>
           assertEquals(resource, f.toString)
           assert(details.contains("not readable"), details)
-        case other => fail(s"expected a LoadFailed, got $other")
+        case other => fail(s"expected a LoadFailed, got $other", other)
 
   test("a factory that throws a CvException is a NativeCall Left named by describe"):
     withTempModel: f =>
       val describe = "creating a test model"
-      internal.ModelLoader.loadNative[Mat](
-        f.toString,
-        describe = describe,
-        missingDetails = "no file here"
-      )(throw CvException("native factory failed")) match
-        case Left(CvError.NativeCall(operation, _: CvException)) => assertEquals(operation, describe)
-        case other => fail(s"expected a NativeCall, got $other")
+      internal.ModelLoader
+        .loadNative[Mat](
+          f.toString,
+          describe = describe,
+          missingDetails = "no file here"
+        )(throw CvException("native factory failed"))
+        .leftOrFail match
+        case CvError.NativeCall(operation, _: CvException) => assertEquals(operation, describe)
+        case other => fail(s"expected a NativeCall, got $other", other)
 
   test("a validate that throws a programmer error propagates it unchanged and releases the handle"):
     withTempModel: f =>
@@ -129,15 +135,17 @@ class ModelLoaderTest extends munit.FunSuite:
       var releases = 0
       val recording: Releasable[Mat] = m => { releases += 1; m.release() }
       val original = CvException("validation failed in OpenCV")
-      internal.ModelLoader.loadNative[Mat](
-        f.toString,
-        describe = "validating a test model",
-        missingDetails = "no file here",
-        validate = _ => throw original
-      )(handle)(using recording) match
-        case Left(error: CvError.NativeCall) =>
+      internal.ModelLoader
+        .loadNative[Mat](
+          f.toString,
+          describe = "validating a test model",
+          missingDetails = "no file here",
+          validate = _ => throw original
+        )(handle)(using recording)
+        .leftOrFail match
+        case error: CvError.NativeCall =>
           assertEquals(error.operation, "validating a test model")
           assert(error.getCause eq original, "the native cause must remain available")
-        case other => fail(s"expected a typed native error, got $other")
+        case other => fail(s"expected a typed native error, got $other", other)
       assertEquals(releases, 1, "a handle whose native validation threw must be released exactly once")
       assert(handle.empty(), "the model buffer must be released before the Left is returned")

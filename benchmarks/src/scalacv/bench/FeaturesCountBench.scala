@@ -124,6 +124,31 @@ object FeaturesCountBench:
         println(s"JVM allocated bytes/call: matches.size=$sortedPerCall countMatches=$countPerCall")
       case _ => println("JVM allocation counter unavailable")
 
+  /** Runs `body` on the ORB descriptors of `aImage` and `bImage` at `features`, releasing both after. */
+  private def withDescriptors[A](aImage: Image, bImage: Image, features: Int)(
+      body: (Descriptors, Descriptors) => A
+  ): A =
+    Using
+      .Manager: descriptors =>
+        val a = descriptors(Features.detect(aImage, features))
+        val b = descriptors(Features.detect(bImage, features))
+        body(a, b)
+      .get
+
+  /** Proves the count-only path agrees with `matches(...).size` on the benchmark's shifted scenes at an ORB
+    * budget of `features`, outside any timing.
+    *
+    * @throws IllegalArgumentException
+    *   when the counts differ, so a timing of two different computations is never reported.
+    */
+  private[bench] def verifyEquivalence(features: Int): Unit =
+    Using
+      .Manager: use =>
+        val aImage = use(scene(0, 0))
+        val bImage = use(scene(5, 3))
+        withDescriptors(aImage, bImage, features)(verify(_, _, features))
+      .get
+
   private def compare(a: Descriptors, b: Descriptors, budget: Budget): Unit =
     verify(a, b, budget.features)
     time(a, b, budget)
@@ -139,11 +164,5 @@ object FeaturesCountBench:
         .Manager: use =>
           val aImage = use(scene(0, 0))
           val bImage = use(scene(5, 3))
-          for budget <- Budgets do
-            Using
-              .Manager: descriptors =>
-                val a = descriptors(Features.detect(aImage, budget.features))
-                val b = descriptors(Features.detect(bImage, budget.features))
-                compare(a, b, budget)
-              .get
+          for budget <- Budgets do withDescriptors(aImage, bImage, budget.features)(compare(_, _, budget))
         .get

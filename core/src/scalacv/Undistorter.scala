@@ -1,7 +1,7 @@
 package scalacv
 
 import org.opencv.calib3d.Calib3d
-import org.opencv.core.{Core, CvType, Mat}
+import org.opencv.core.{CvType, Mat}
 import org.opencv.imgproc.Imgproc
 
 /** Prepared lens correction for sequential frames with one calibration and resolution.
@@ -37,7 +37,14 @@ final class Undistorter private (
     )
     Mats.produce("prepared undistort"): dst =>
       if src.depth() == CvType.CV_8U then
-        Imgproc.remap(src, dst, coordinates, fractions, Imgproc.INTER_LINEAR, Core.BORDER_CONSTANT)
+        Imgproc.remap(
+          src,
+          dst,
+          coordinates,
+          fractions,
+          Interpolation.Linear.cvValue,
+          BorderType.Constant.cvValue
+        )
       else remapStripes(src, dst, coordinates, fractions)
 
   private def remapStripes(src: Mat, dst: Mat, coordinates: Mat, fractions: Mat): Unit =
@@ -53,7 +60,7 @@ final class Undistorter private (
           val first = own(coordinates.submat(y, end, 0, width))
           val second = own(fractions.submat(y, end, 0, width))
           val output = own(dst.submat(y, end, 0, width))
-          Imgproc.remap(src, output, first, second, Imgproc.INTER_LINEAR, Core.BORDER_CONSTANT)
+          Imgproc.remap(src, output, first, second, Interpolation.Linear.cvValue, BorderType.Constant.cvValue)
 
   /** Both map buffers, for ownership tests that check `close` empties them. Read before `close`. */
   private[scalacv] def nativeMaps: Seq[Mat] = Seq(map1.get, map2.get)
@@ -62,6 +69,12 @@ final class Undistorter private (
   override def close(): Unit = Cleanup.releaseAll(Seq(map2, map1))(_.release())
 
 object Undistorter:
+
+  /** OpenCV remap's exclusive upper bound on either image side (`SHRT_MAX`). */
+  private val RemapMaxSide = Short.MaxValue.toInt
+
+  /** Pixels per stripe in OpenCV 4.14 undistort's map computation; see [[fillMaps]]. */
+  private val StripePixels = 4096
 
   /** Builds maps for a positive integer resolution below OpenCV remap's 32767-pixel limit per side.
     * Preparation releases intermediate camera matrices and rolls back map buffers on failure.
@@ -87,7 +100,7 @@ object Undistorter:
       acquired(mat)
       mat
     require(
-      Seq(size.width, size.height).forall(n => n > 0 && n < Short.MaxValue && n == n.toInt.toDouble),
+      Seq(size.width, size.height).forall(n => n > 0 && n < RemapMaxSide && n == n.toInt.toDouble),
       s"prepared undistortion needs integer dimensions in [1, 32767), got $size"
     )
     // Iterator copying also snapshots immutable views with externally mutable backing storage.
@@ -101,7 +114,7 @@ object Undistorter:
         Cv.orThrow("prepare undistort")(fillMaps(snapshot, size, map1.get, map2.get, observe))
         new Undistorter(size, map1, map2)
 
-  private def stripeHeight(width: Int, height: Int): Int = math.min(math.max(1, 4096 / width), height)
+  private def stripeHeight(width: Int, height: Int): Int = math.min(math.max(1, StripePixels / width), height)
 
   // One cursor for map init and float remap. Those calls must keep the same row spans or a map
   // coordinate can round onto a different interpolation bin than the remap that consumes it.

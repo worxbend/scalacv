@@ -172,6 +172,9 @@ class DrawTest extends munit.FunSuite:
       intercept[IllegalArgumentException](m.drawText("x", Point(0, -1e12))): Unit
       intercept[IllegalArgumentException](m.drawPolyline(Seq(Point(0, 0), Point(Double.NaN, 1)))): Unit
       intercept[IllegalArgumentException](m.fillPolygon(Seq(Point(1e12, 0), Point(5, 5), Point(0, 5)))): Unit
+      intercept[IllegalArgumentException](
+        m.drawContours(Seq(Contour(Seq(Point(Double.NaN, 0), Point(1, 1)))))
+      ): Unit
       assertEquals(Core.countNonZero(m), 0, "a rejected draw must not touch the canvas")
 
   test("a non-finite text scale is rejected, for drawing and for measuring"):

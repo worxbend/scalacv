@@ -7,6 +7,8 @@ import scala.annotation.tailrec
 import scala.collection.mutable
 
 import org.bytedeco.javacpp.Loader
+import org.bytedeco.opencv.global.opencv_core
+import org.bytedeco.opencv.opencv_java
 
 /** Loads the OpenCV native libraries, without ever requiring a GUI toolkit.
   *
@@ -23,6 +25,10 @@ import org.bytedeco.javacpp.Loader
 object OpenCv:
 
   private val JniName = "opencv_java"
+
+  private val LinuxMissing = raw"([\w.+-]+\.so[\w.]*): cannot open shared object file".r
+  private val MacMissing = raw"Library not loaded: (?:@rpath/)?([\w.+-]+\.dylib)".r
+  private val NativeLibSuffix = raw".*\.(so|dylib|dll)(\.\d+)*".r
 
   @volatile private var loaded = false
 
@@ -48,12 +54,12 @@ object OpenCv:
   private def doLoad(): Unit =
     try
       // 1. javacpp + openblas, through a preset that links no GUI toolkit.
-      Loader.load(classOf[org.bytedeco.opencv.global.opencv_core])
+      Loader.load(classOf[opencv_core])
 
       // 2. Extract the platform payload. cacheResources returns directories as well as files.
       val platform = Loader.getPlatform
       val extracted =
-        Loader.cacheResources(classOf[org.bytedeco.opencv.opencv_java], s"/org/bytedeco/opencv/$platform/")
+        Loader.cacheResources(classOf[opencv_java], s"/org/bytedeco/opencv/$platform/")
       // Each extracted entry anchors its own containment root, so a library is kept only if it really
       // lives inside the directory javacpp extracted it to — see [[withinRoot]].
       val all = extracted.iterator
@@ -220,9 +226,7 @@ object OpenCv:
     */
   private[scalacv] def missingSoname(message: String | Null): Option[String] =
     Option(message).flatMap: m =>
-      val linux = raw"([\w.+-]+\.so[\w.]*): cannot open shared object file".r
-      val mac = raw"Library not loaded: (?:@rpath/)?([\w.+-]+\.dylib)".r
-      linux.findFirstMatchIn(m).map(_.group(1)).orElse(mac.findFirstMatchIn(m).map(_.group(1)))
+      LinuxMissing.findFirstMatchIn(m).map(_.group(1)).orElse(MacMissing.findFirstMatchIn(m).map(_.group(1)))
 
   private def baseName(soname: String): String =
     soname.split("/").last
@@ -272,7 +276,7 @@ object OpenCv:
     Option(Loader.loadProperties().getProperty("platform.library.prefix")).getOrElse("")
 
   private[scalacv] def isNativeLib(n: String): Boolean =
-    n.startsWith(s"${libPrefix}opencv_") && n.matches(raw".*\.(so|dylib|dll)(\.\d+)*")
+    n.startsWith(s"${libPrefix}opencv_") && NativeLibSuffix.matches(n)
 
   /** The natives are not on the classpath — which, for a consumer, is the expected state until they add the
     * dependency for their platform. Tell them exactly what to add, for the platform they are actually on,

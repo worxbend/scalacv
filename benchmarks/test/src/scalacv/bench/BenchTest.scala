@@ -1,6 +1,6 @@
 package scalacv.bench
 
-import org.opencv.core.Core
+import org.opencv.core.{Core, CvType}
 
 import scalacv.{Managed, OpenCv, PixelHash}
 
@@ -10,6 +10,17 @@ class BenchTest extends munit.FunSuite:
   override def beforeAll(): Unit = OpenCv.load()
 
   private val Tolerance = 1e-9
+
+  /** A native thread count different from the current one, so setting it is an observable change. */
+  private def otherThreadCount(current: Int): Int = if current == 1 then 2 else 1
+
+  /** Whether this OpenCV build honours `setNumThreads(target)`: one built without a parallel backend keeps
+    * reporting its own count, and a test of the restore logic would then pass without exercising it.
+    */
+  private def threadCountSettable(target: Int): Boolean =
+    Bench.restoringNativeThreads:
+      Core.setNumThreads(target)
+      Core.getNumThreads() == target
 
   test("fromSamples: mean and sample (n - 1) standard deviation"):
     val result = Bench.Result.fromSamples("known", Array(2L, 4L, 4L, 4L, 5L, 5L, 7L, 9L))
@@ -54,13 +65,51 @@ class BenchTest extends munit.FunSuite:
 
   test("restoringNativeThreads restores the thread count after a throwing body and rethrows"):
     val before = Core.getNumThreads()
+    val other = otherThreadCount(before)
+    assume(threadCountSettable(other), s"this OpenCV build ignores setNumThreads($other)")
     val boom = intercept[IllegalStateException]:
       Bench.restoringNativeThreads:
-        Core.setNumThreads(if before == 1 then 2 else 1)
+        Core.setNumThreads(other)
         throw IllegalStateException("boom")
     assertEquals(boom.getMessage, "boom")
     assertEquals(Core.getNumThreads(), before)
 
-  test("BenchImages.scene is deterministic"):
-    def hash = Managed.use(BenchImages.scene(640, 480))(PixelHash.of)
-    assertEquals(hash, hash)
+  test("withNativeThreads runs the body on n native threads and restores the previous count"):
+    val before = Core.getNumThreads()
+    val n = otherThreadCount(before)
+    assume(threadCountSettable(n), s"this OpenCV build ignores setNumThreads($n)")
+    assertEquals(Bench.withNativeThreads(n)(Core.getNumThreads()), n)
+    assertEquals(Core.getNumThreads(), before)
+
+  test("BenchImages.scene at VGA matches its pinned golden hash"):
+    // Pinned once from the fixture; it changes only when BenchImages.scene itself changes, and then every
+    // published benchmark figure was measured on different pixels and must be re-run.
+    val (w, h) = BenchImages.Vga
+    assertEquals(Managed.use(BenchImages.scene(w, h))(PixelHash.of), BenchTest.SceneVgaHash)
+
+  test("BenchImages.filled has the requested rows, cols and type"):
+    Managed.use(BenchImages.filled(64, 48, CvType.CV_16UC3)): m =>
+      assertEquals((m.rows, m.cols, m.`type`), (48, 64, CvType.CV_16UC3))
+
+  test("BenchImages.gray is single-channel 8-bit and not flat"):
+    val (w, h) = BenchImages.Vga
+    Managed.use(BenchImages.gray(w, h)): g =>
+      assertEquals(g.`type`, CvType.CV_8UC1)
+      val range = Core.minMaxLoc(g)
+      assertNotEquals(range.minVal, range.maxVal)
+
+  test("ArenaReuseBench: chain and reuse produce identical output at VGA"):
+    val (w, h) = BenchImages.Vga
+    ArenaReuseBench.verifyEquivalence(w, h)
+
+  test("GrayBlurCloneBench: clone+blur and blur direct produce identical output at VGA"):
+    val (w, h) = BenchImages.Vga
+    GrayBlurCloneBench.verifyEquivalence(w, h)
+
+  test("FeaturesCountBench: countMatches agrees with matches(...).size at the default ORB budget"):
+    FeaturesCountBench.verifyEquivalence(features = 500)
+
+object BenchTest:
+
+  /** PixelHash of `BenchImages.scene` at VGA. */
+  private val SceneVgaHash = 8298671914696613937L

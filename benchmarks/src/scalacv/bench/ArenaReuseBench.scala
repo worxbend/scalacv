@@ -45,23 +45,30 @@ object ArenaReuseBench:
   private def scratchTriple(own: Managed.Scope): (Mat, Mat, Mat) =
     (own(Mat()), own(Mat()), own(Mat()))
 
+  /** Proves both paths produce bit-identical output on a `width` x `height` scene, printing both hashes.
+    *
+    * @throws IllegalArgumentException
+    *   when the hashes differ, so a timing of two different computations is never reported.
+    */
+  private[bench] def verifyEquivalence(width: Int, height: Int): Unit =
+    // Every fixture Mat is scope-owned from the moment it exists, so a throwing stage frees all of them.
+    Managed.scope: own =>
+      val frame = own(BenchImages.scene(width, height))
+      val (g, b, e) = scratchTriple(own)
+      val chained = own.adopt(chainOut(frame))
+      reuseInto(frame, g, b, e)
+      val chainHash = PixelHash.of(chained)
+      val reuseHash = PixelHash.of(e)
+      println(f"${width}x$height%-9s chain=$chainHash  reuse=$reuseHash")
+      require(chainHash == reuseHash, s"chain and reuse outputs differ at ${width}x$height")
+
   def main(args: Array[String]): Unit =
     OpenCv.load()
 
     val sizes = BenchImages.StandardSizes
 
     println("=== gray->blur->canny output hashes (chain vs reuse; must match) ===")
-    // Every fixture Mat is scope-owned from the moment it exists, so a throwing stage frees all of them.
-    for (w, h) <- sizes do
-      Managed.scope: own =>
-        val frame = own(BenchImages.scene(w, h))
-        val (g, b, e) = scratchTriple(own)
-        val chained = own.adopt(chainOut(frame))
-        reuseInto(frame, g, b, e)
-        val chainHash = PixelHash.of(chained)
-        val reuseHash = PixelHash.of(e)
-        println(f"${w}x$h%-9s chain=$chainHash  reuse=$reuseHash")
-        require(chainHash == reuseHash, s"chain and reuse outputs differ at ${w}x$h")
+    for (w, h) <- sizes do verifyEquivalence(w, h)
 
     val results =
       for (w, h) <- sizes yield Managed.scope: own =>

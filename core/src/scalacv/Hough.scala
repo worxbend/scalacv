@@ -55,6 +55,9 @@ final case class Segment(x1: Int, y1: Int, x2: Int, y2: Int):
   * whole numbers stored in a float channel, hence the narrowing to `Int`; `rho` and `theta` are widened to
   * `Double` like [[PolarLine]].
   */
+/** One degree in radians: the default angular resolution of every Hough transform. */
+private inline val OneDegree = math.Pi / 180
+
 final case class PolarLineWithVotes(rho: Double, theta: Double, votes: Int):
   def line: PolarLine = PolarLine(rho, theta)
 
@@ -89,7 +92,7 @@ extension (mat: Mat)
   def houghLines(
       threshold: Int,
       rho: Double = 1.0,
-      theta: Double = math.Pi / 180,
+      theta: Double = OneDegree,
       srn: Double = 0.0,
       stn: Double = 0.0,
       minTheta: Double = 0.0,
@@ -118,7 +121,7 @@ extension (mat: Mat)
   def houghLinesP(
       threshold: Int,
       rho: Double = 1.0,
-      theta: Double = math.Pi / 180,
+      theta: Double = OneDegree,
       minLineLength: Double = 0.0,
       maxLineGap: Double = 0.0
   ): Seq[Segment] =
@@ -136,7 +139,7 @@ extension (mat: Mat)
   def houghLinesWithAccumulator(
       threshold: Int,
       rho: Double = 1.0,
-      theta: Double = math.Pi / 180,
+      theta: Double = OneDegree,
       srn: Double = 0.0,
       stn: Double = 0.0,
       minTheta: Double = 0.0,

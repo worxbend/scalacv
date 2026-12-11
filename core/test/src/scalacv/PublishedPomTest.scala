@@ -13,8 +13,9 @@ import org.w3c.dom.{Element, Node}
   *
   * The assertions are therefore about what each POM *says*, not about whether the build works. And there are
   * four published POMs now — `scalacv_3`, `scalacv-vision_3`, `scalacv-graphs_3`, `scalacv-zio_3` — so the
-  * gate iterates over all of them (`-Dscalacv.poms=<colon-separated absolute paths>`, set by `core.test`'s
-  * forkArgs); a classifier leak into any one of the three that were previously ungated is caught here.
+  * gate iterates over all of them (`-Dscalacv.poms=<absolute paths joined by File.pathSeparator>`, set by
+  * `core.test`'s forkArgs); a classifier leak into any one of the three that were previously ungated is
+  * caught here.
   *
   * Each module's expected dependency set differs: `core` depends on opencv + scala3-library;
   * `vision`/`graphs` add a dependency on `scalacv_3` (core) *and* declare opencv directly; `zio` depends on
@@ -71,6 +72,14 @@ class PublishedPomTest extends munit.FunSuite:
       val blas = pom.deps.filter(d => d.groupId == "org.bytedeco" && d.artifactId == "openblas")
       assert(blas.isEmpty, s"openblas must not reach $id POM: $blas")
 
+    test(s"$id: POM description names the OpenCV major.minor on the classpath"):
+      val majorMinor = Build.openCvVersion.split('.').take(2).mkString(".")
+      val description = pom.description
+      assert(
+        description.contains(s"OpenCV $majorMinor "),
+        s"$id POM description should name OpenCV $majorMinor: $description"
+      )
+
     test(s"$id: POM records a version scheme"):
       val ns = pom.doc.getElementsByTagName("info.versionScheme")
       assert(ns.getLength == 1, s"info.versionScheme missing from $id POM")
@@ -98,13 +107,17 @@ object PublishedPomTest:
     */
   private val requiresOpencv = Set("scalacv_3", "scalacv-vision_3", "scalacv-graphs_3")
 
-  /** The generated POMs to check, from `-Dscalacv.poms` (colon-separated absolute paths). Falls back to the
-    * legacy singular `-Dscalacv.pom` so the property rename is backward-compatible. Fails loudly rather than
-    * quietly passing zero POMs, since a green run over an empty set would test nothing.
+  /** The generated POMs to check, from `-Dscalacv.poms` (absolute paths joined by
+    * `java.io.File.pathSeparator`). Fails loudly rather than quietly passing zero POMs, since a green run
+    * over an empty set would test nothing.
     */
   private def poms: Seq[Pom] =
-    val raw = sys.props.get("scalacv.poms").orElse(sys.props.get("scalacv.pom"))
-    val paths = raw.toSeq.flatMap(_.split(':').toSeq).map(_.trim).filter(_.nonEmpty)
+    val paths = sys.props
+      .get("scalacv.poms")
+      .toSeq
+      .flatMap(_.split(java.util.regex.Pattern.quote(java.io.File.pathSeparator)).toSeq)
+      .map(_.trim)
+      .filter(_.nonEmpty)
     if paths.isEmpty then
       throw AssertionError("no POMs given; run this via `./mill core.test` (it sets -Dscalacv.poms=...)")
     val files = paths.map(java.io.File(_))
@@ -157,6 +170,9 @@ object PublishedPomTest:
     val artifactId: String = directChildText(doc.getDocumentElement, "artifactId").getOrElse("<unknown>")
 
     val version: String = directChildText(doc.getDocumentElement, "version").getOrElse("")
+
+    /** The project's own `<description>`, empty when absent. */
+    val description: String = directChildText(doc.getDocumentElement, "description").getOrElse("")
 
     /** Every `<dependency>` element, in document order. */
     val deps: Seq[Dependency] =

@@ -23,9 +23,19 @@ object LeakAssertions:
   /** `bytes` in whole MiB, truncated toward zero. */
   private def mib(bytes: Long): Long = bytes / BytesPerMiB
 
-  /** Linux page size; overridable for exotic kernels via `SCALACV_PAGE_BYTES`. 4 KiB on x86_64/arm64. */
+  /** Linux page size; overridable for exotic kernels via `SCALACV_PAGE_BYTES`. 4 KiB on x86_64/arm64. A
+    * malformed or non-positive override fails loudly: silently measuring with the wrong page size would scale
+    * every RSS reading and make the leak gate meaningless.
+    */
   private val pageBytes: Long =
-    sys.env.get("SCALACV_PAGE_BYTES").flatMap(_.toLongOption).getOrElse(4096L)
+    sys.env
+      .get("SCALACV_PAGE_BYTES")
+      .fold(4096L): raw =>
+        raw.toLongOption
+          .filter(_ > 0)
+          .getOrElse(
+            throw IllegalArgumentException(s"SCALACV_PAGE_BYTES must be a positive byte count, got '$raw'")
+          )
 
   /** Resident set size in bytes: `/proc/self/statm` field 2 (resident pages) × page size on Linux, else
     * `Pointer.physicalBytes()`.
@@ -53,7 +63,7 @@ object LeakAssertions:
       i += 1
 
   /** Runs `workload` `warmup` times (amortising one-time init/JIT/arena warmup), then `n` measured times, and
-    * asserts RSS grew by at most `toleranceMB` MiB. The tolerance is bounded-not-zero on purpose: RSS never
+    * asserts RSS grew by at most `toleranceMiB` MiB. The tolerance is bounded-not-zero on purpose: RSS never
     * returns exactly to baseline (allocator arenas, code cache). A per-iteration native leak of even a modest
     * Mat clears this bound over a few hundred iterations, while a leak-free workload stays flat.
     *
@@ -68,15 +78,15 @@ object LeakAssertions:
       name: String,
       n: Int = 300,
       warmup: Int = 40,
-      toleranceMB: Long = 48,
+      toleranceMiB: Long = 48,
       leakBytesPerIteration: Long
-  )(workload: () => Unit): Unit =
+  )(workload: () => Unit)(using munit.Location): Unit =
     val leakBytes = n.toLong * leakBytesPerIteration
-    val floorBytes = 3L * toleranceMB * BytesPerMiB
+    val floorBytes = 3L * toleranceMiB * BytesPerMiB
     require(
       leakBytes >= floorBytes,
       s"$name: a full leak of $leakBytesPerIteration bytes × $n iterations is only " +
-        s"${mib(leakBytes)} MiB, below 3 × the $toleranceMB MiB tolerance " +
+        s"${mib(leakBytes)} MiB, below 3 × the $toleranceMiB MiB tolerance " +
         s"(${mib(floorBytes)} MiB) — this configuration could pass while leaking; raise n or " +
         "the workload size"
     )
@@ -85,9 +95,9 @@ object LeakAssertions:
     val before = rssBytes()
     repeat(n)(workload)
     settle()
-    val grewMB = mib(rssBytes() - before)
-    assert(
-      grewMB <= toleranceMB,
-      s"$name: RSS grew $grewMB MiB over $n iterations (tolerance $toleranceMB MiB) — likely a native leak. " +
+    val grewMiB = mib(rssBytes() - before)
+    munit.Assertions.assert(
+      grewMiB <= toleranceMiB,
+      s"$name: RSS grew $grewMiB MiB over $n iterations (tolerance $toleranceMiB MiB) — likely a native leak. " +
         "Note: Pointer.totalBytes() is blind to org.opencv.core.Mat, so RSS is the signal here."
     )
