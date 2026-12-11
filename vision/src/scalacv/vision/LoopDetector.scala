@@ -40,6 +40,9 @@ final class LoopDetector private (
   /** A stored keyframe: its stable ID and its owned descriptors. */
   private final case class Keyframe(id: Int, descriptors: Descriptors)
 
+  /** A keyframe considered as a loop closure and how many cross-checked matches it shares with the frame. */
+  private final case class Candidate(keyframe: Int, matches: Int)
+
   private val keyframes = mutable.ArrayDeque.empty[Keyframe]
   private var nextId = 0
 
@@ -76,11 +79,11 @@ final class LoopDetector private (
       val best = Features.withMatchCounter(Features.DefaultMaxMatchDistance): count =>
         keyframes.iterator
           .takeWhile(_.id < nextId - recentExclusion)
-          .map(kf => (kf.id, count(current, kf.descriptors)))
-          .maxByOption(_._2)
+          .map(kf => Candidate(kf.id, count(current, kf.descriptors)))
+          .maxByOption(_.matches)
       best
-        .filter(_._2 >= minMatches)
-        .map((id, matches) => LoopClosure(id, matches, matches.toDouble / math.max(1, current.size)))
+        .filter(_.matches >= minMatches)
+        .map(c => LoopClosure(c.keyframe, c.matches, c.matches.toDouble / math.max(1, current.size)))
 
   /** Detects then records a keyframe, extracting its owned descriptors only once.
     *

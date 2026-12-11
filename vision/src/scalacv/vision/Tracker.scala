@@ -100,7 +100,7 @@ final class Tracker private (private val handle: Managed[CvTracker], kind: Track
   def update(image: Image): Option[Rect] =
     require(started, "call Tracker.init before update")
     val out = CvRect()
-    if Cv.orThrow("Tracker.update")(handle.get.update(image.mat, out)) then Some(Rect.from(out)) else None
+    Option.when(Cv.orThrow("Tracker.update")(handle.get.update(image.mat, out)))(Rect.from(out))
 
   /** Releases the native tracker. Idempotent; later [[init]] and [[update]] calls throw. */
   def close(): Unit = handle.release()

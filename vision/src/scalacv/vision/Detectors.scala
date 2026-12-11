@@ -53,21 +53,20 @@ object Qr:
     */
   def detectAndDecode(mat: Mat): Seq[QrCode] =
     require(!mat.empty(), "Qr.detectAndDecode needs a non-empty image")
-    val created = internal.NativeFactory
-      .create("QRCodeDetector", "OpenCV returned no QR code detector")(QRCodeDetector())
-      .getOrThrow
-    Managed(created).use: detector =>
-      Managed(Mat()).use: points =>
-        val texts = ArrayList[String]()
-        val decoded = Cv.orThrow("QRCodeDetector.detectAndDecodeMulti"):
-          detector.detectAndDecodeMulti(mat, texts, points)
-        if !decoded then Seq.empty
-        else
-          val quads = DetectorQuads.read(points)
-          texts.asScala.iterator.zipWithIndex
-            .map: (text, i) =>
-              QrCode(text, quads.lift(i).getOrElse(Seq.empty))
-            .toSeq
+    internal.NativeFactory
+      .managed("QRCodeDetector", "OpenCV returned no QR code detector")(QRCodeDetector())
+      .use: detector =>
+        Managed(Mat()).use: points =>
+          val texts = ArrayList[String]()
+          val decoded = Cv.orThrow("QRCodeDetector.detectAndDecodeMulti"):
+            detector.detectAndDecodeMulti(mat, texts, points)
+          if !decoded then Seq.empty
+          else
+            val quads = DetectorQuads.read(points)
+            texts.asScala.iterator.zipWithIndex
+              .map: (text, i) =>
+                QrCode(text, quads.lift(i).getOrElse(Seq.empty))
+              .toSeq
 
 /** The predefined ArUco dictionaries.
   *
@@ -115,6 +114,9 @@ object Aruco:
   private given Releasable[ArucoDetector] = Releasable.nativeHandle
   private given Releasable[Dictionary] = Releasable.nativeHandle
 
+  /** The dictionary every ArUco verb in this module reads when none is given. */
+  private[vision] val DefaultDictionary: ArucoDictionary = ArucoDictionary.Dict4x4_50
+
   /** Finds every marker from `dictionary` in `mat`.
     *
     * A fresh detector is built per call. That is not an oversight: `ArucoDetector` copies the dictionary into
@@ -129,25 +131,24 @@ object Aruco:
     * @throws CvError.NativeCall
     *   if OpenCV cannot create the dictionary or the detector, or detection fails.
     */
-  def detect(mat: Mat, dictionary: ArucoDictionary = ArucoDictionary.Dict4x4_50): Seq[ArucoMarker] =
+  def detect(mat: Mat, dictionary: ArucoDictionary = DefaultDictionary): Seq[ArucoMarker] =
     require(!mat.empty(), "Aruco.detect needs a non-empty image")
     Managed(predefined(dictionary)).use: dict =>
-      val created = internal.NativeFactory
-        .create("ArucoDetector", "OpenCV returned no ArUco detector")(ArucoDetector(dict))
-        .getOrThrow
-      Managed(created).use: detector =>
-        Managed(Mat()).use: ids =>
-          // detectMarkers fills this with one freshly allocated 1x4 CV_32FC2 Mat per marker, all of
-          // them ours to free.
-          val corners = ArrayList[Mat]()
-          Cleanup.releasingAfter(Cleanup.releaseAll(corners.asScala)(_.release())):
-            Cv.orThrow("ArucoDetector.detectMarkers")(detector.detectMarkers(mat, corners, ids))
-            val quads = corners.asScala.toSeq
-            (0 until ids.rows).iterator
-              .map: i =>
-                val corner = quads.lift(i).fold(Seq.empty[Point])(DetectorQuads.first)
-                ArucoMarker(ids.get(i, 0)(0).toInt, corner)
-              .toSeq
+      internal.NativeFactory
+        .managed("ArucoDetector", "OpenCV returned no ArUco detector")(ArucoDetector(dict))
+        .use: detector =>
+          Managed(Mat()).use: ids =>
+            // detectMarkers fills this with one freshly allocated 1x4 CV_32FC2 Mat per marker, all of
+            // them ours to free.
+            val corners = ArrayList[Mat]()
+            Cleanup.releasingAfter(Cleanup.releaseAll(corners.asScala)(_.release())):
+              Cv.orThrow("ArucoDetector.detectMarkers")(detector.detectMarkers(mat, corners, ids))
+              val quads = corners.asScala.toSeq
+              (0 until ids.rows).iterator
+                .map: i =>
+                  val corner = quads.lift(i).fold(Seq.empty[Point])(DetectorQuads.first)
+                  ArucoMarker(ids.get(i, 0)(0).toInt, corner)
+                .toSeq
 
   /** Renders marker `id` from `dictionary` as a `sizePixels` x `sizePixels` 8-bit single-channel image.
     *
@@ -175,11 +176,12 @@ object Aruco:
     * [[CvError.NativeCall]].
     */
   private def predefined(dictionary: ArucoDictionary): Dictionary =
-    internal.NativeFactory
-      .create("getPredefinedDictionary", s"OpenCV returned no $dictionary dictionary")(
-        Objdetect.getPredefinedDictionary(dictionary.cvValue)
-      )
-      .getOrThrow
+    internal.NativeFactory.createOrThrow(
+      "getPredefinedDictionary",
+      s"OpenCV returned no $dictionary dictionary"
+    )(
+      Objdetect.getPredefinedDictionary(dictionary.cvValue)
+    )
 
 /** Reads OpenCV's corner Mats into plain points.
   *
@@ -231,5 +233,5 @@ extension (img: Image)
   def qrCodes: Seq[QrCode] = Qr.detectAndDecode(img.mat)
 
   /** Every ArUco marker from `dictionary`. Self-contained — builds and frees its own detector. */
-  def arucoMarkers(dictionary: ArucoDictionary = ArucoDictionary.Dict4x4_50): Seq[ArucoMarker] =
+  def arucoMarkers(dictionary: ArucoDictionary = Aruco.DefaultDictionary): Seq[ArucoMarker] =
     Aruco.detect(img.mat, dictionary)

@@ -329,14 +329,14 @@ class ImageTest extends munit.FunSuite:
       .get
 
   test("adjust scales by contrast and offsets by brightness; invert is 255 - v"):
-    val flat = Image.blank(8, 8, Scalar(100, 100, 100))
-    val adjusted = flat.copy.adjust(brightness = 10, contrast = 2)
-    // The transpose, 100 · 10 + 2, would saturate to 255 — so 210 proves the arguments reached OpenCV in order.
-    try assertEquals(pixel(adjusted, 4, 4), Seq(210.0, 210.0, 210.0))
-    finally adjusted.close()
-    val inverted = flat.invert
-    try assertEquals(pixel(inverted, 4, 4), Seq(155.0, 155.0, 155.0))
-    finally inverted.close()
+    Using.resource(Image.blank(8, 8, Scalar(100, 100, 100))): flat =>
+      val adjusted = flat.copy.adjust(brightness = 10, contrast = 2)
+      // The transpose, 100 · 10 + 2, would saturate to 255, so 210 proves the arguments reached OpenCV in order.
+      try assertEquals(pixel(adjusted, 4, 4), Seq(210.0, 210.0, 210.0))
+      finally adjusted.close()
+      val inverted = flat.copy.invert
+      try assertEquals(pixel(inverted, 4, 4), Seq(155.0, 155.0, 155.0))
+      finally inverted.close()
 
   private val Backdrop = Seq(1.0, 2.0, 3.0)
   private val RedPixel = Seq(0.0, 0.0, 255.0)

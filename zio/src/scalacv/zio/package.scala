@@ -193,6 +193,20 @@ def captureScoped(
 ): ZIO[Scope, CvError, VideoCapture] =
   managedScoped(ZIO.blocking(fromCv(Video.open(source, options))))
 
+/** [[captureScoped]] for a camera by device index, with [[CaptureOptions.Default]]. The ZIO face of
+  * `Video.open(index)`.
+  */
+def captureScoped(index: Int): ZIO[Scope, CvError, VideoCapture] =
+  captureScoped(index, CaptureOptions.Default)
+
+/** Opens a camera by device index into the current `Scope`: opened on acquire, released when the scope ends —
+  * the device-index twin of the `source` overload, with the same typed failure for a camera that will not
+  * open. The ZIO face of `Video.open(index, options)`; a negative `index` fails its `require`, so it surfaces
+  * as a defect rather than a typed error.
+  */
+def captureScoped(index: Int, options: CaptureOptions): ZIO[Scope, CvError, VideoCapture] =
+  managedScoped(ZIO.blocking(fromCv(Video.open(index, options))))
+
 /** Fails a stream that would otherwise report a capture which never opened as a video with no frames in it.
   *
   * This is the typed twin of the `isOpened` require inside `Video.FrameSource`: there — a synchronous API — a

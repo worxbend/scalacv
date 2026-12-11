@@ -9,15 +9,10 @@ import org.opencv.photo.Photo
  * These follow the ownership contract documented on `Mats` to the letter — every op allocates a fresh
  * destination, never writes to or releases its receiver, and hands back a `Managed[Mat]` the caller owns.
  * Most of them share one input contract, the 8-bit 3-channel image, enforced up front by
- * [[Preconditions.require8Bit3Channel]] so a grey or float input fails as a named programmer error rather than as a
- * `CvError.NativeCall` from inside `org.opencv.photo`.
+ * [[Preconditions.require8Bit3Channel]] so a grey or float input fails as a named programmer error rather
+ * than as a `CvError.NativeCall` from inside `org.opencv.photo`.
  */
 
-/** The two outputs of `Mat.pencilSketchBoth`: the `colour` sketch (3-channel) and the `grey` one
-  * (single-channel). A named pair rather than a tuple for the same reason [[Thresholded]] is one — the field
-  * names, not positions, say which plate is which. Both Mats are owned by the receiver of the pair and must
-  * be released independently.
-  */
 /** Row-major BGR-to-BGR colour matrix for [[sepia]]. `inline` keeps these constants off the JVM-visible API.
   */
 private inline def SepiaMatrix: Seq[Double] =
@@ -29,6 +24,11 @@ private inline val TemperatureGain = 0.3
 /** One lookup-table entry per 8-bit value. */
 private inline val LutEntries = 256
 
+/** The two outputs of `Mat.pencilSketchBoth`: the `colour` sketch (3-channel) and the `grey` one
+  * (single-channel). A named pair rather than a tuple for the same reason [[Thresholded]] is one — the field
+  * names, not positions, say which plate is which. Both Mats are owned by the receiver of the pair and must
+  * be released independently.
+  */
 final case class PencilSketchPair(colour: Managed[Mat], grey: Managed[Mat]):
 
   /** The colour sketch under the preferred spelling; `colour` is kept for compatibility. The same handle, not
@@ -123,7 +123,7 @@ extension (self: Mat)
     * from `Core.LUT` on a float image.
     *
     * @throws IllegalArgumentException
-    *   if `g` is not a finite positive number
+    *   if `g` is not a finite positive number, or the receiver is not an 8-bit 3-channel (`CV_8UC3`) image.
     */
   def gamma(g: Double): Managed[Mat] =
     require(g.isFinite && g > 0, s"gamma must be positive, got $g")
@@ -152,10 +152,10 @@ extension (self: Mat)
     * Needs 8-bit 3-channel input.
     *
     * @throws IllegalArgumentException
-    *   if `factor` is negative or not finite
+    *   if `factor` is negative or not finite, or the receiver is not an 8-bit 3-channel (`CV_8UC3`) image.
     */
   def saturate(factor: Double): Managed[Mat] =
-    require(factor.isFinite && factor >= 0, s"saturation factor cannot be negative, got $factor")
+    require(factor.isFinite && factor >= 0, s"saturation factor must be finite and non-negative, got $factor")
     Preconditions.require8Bit3Channel("saturate", self)
     self
       .cvtColor(ColorConversion.BgrToGray)
@@ -203,5 +203,5 @@ private def withConstant(operation: String, rows: Int, cols: Int, cvType: Int)(f
     run: (Mat, Mat) => Unit
 ): Managed[Mat] =
   Managed(Cv.orThrow(operation)(Mat(rows, cols, cvType))).replacing: constant =>
-    fill(constant)
+    Cv.orThrow(operation)(fill(constant))
     Mats.produce(operation)(dst => run(constant, dst))

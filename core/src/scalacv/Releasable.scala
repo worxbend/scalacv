@@ -20,6 +20,10 @@ import org.opencv.videoio.{VideoCapture, VideoWriter}
   * Measured: 2000 unreleased 1000x1000 Mats reach 5.8 GB RSS against 144 MB when released.
   */
 trait Releasable[-A]:
+
+  /** Frees the native memory `a` holds. [[Managed]] calls it at most once per handle; a throw propagates to
+    * the releasing caller and the handle stays spent, so a retry is a no-op rather than a double free.
+    */
   def release(a: A): Unit
 
 object Releasable:
@@ -49,6 +53,9 @@ object Releasable:
     * the classpath — which a consumer controls via `--add-opens`, and we cannot. So [[handle]] never degrades
     * silently: if the bridge cannot be opened it throws, because the alternative is an unbounded leak that
     * looks like success.
+    *
+    * @throws CvError.NativesMissing
+    *   from the returned instance's `release`, when the reflective bridge cannot be opened.
     */
   def handle[A <: AnyRef](getNativeAddr: A => Long): Releasable[A] =
     a => free(a, getNativeAddr(a))
@@ -68,6 +75,9 @@ object Releasable:
     *
     * [[handle]] stays for anything that does not follow the pattern -- a binding whose address lives
     * somewhere other than `nativeObj`, or a type outside `org.opencv.*` altogether.
+    *
+    * @throws CvError.NativesMissing
+    *   from the returned instance's `release`, when the reflective bridge cannot be opened.
     */
   def nativeHandle[A <: AnyRef]: Releasable[A] =
     a => free(a, NativeFinalizer.address(a))

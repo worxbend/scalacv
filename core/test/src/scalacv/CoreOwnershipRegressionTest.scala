@@ -267,7 +267,7 @@ class CoreOwnershipRegressionTest extends munit.FunSuite:
     val primary = IllegalArgumentException("copy")
     val target = MatOfInt()
     val observed = intercept[IllegalArgumentException]:
-      Mats.fillNative(target): m =>
+      Mats.fillNative("fill test")(target): m =>
         m.fromArray(1, 2, 3)
         throw primary
     assert(observed eq primary)
@@ -275,7 +275,7 @@ class CoreOwnershipRegressionTest extends munit.FunSuite:
 
   test("fillNative hands back the same Mat, filled, on success"):
     val target = MatOfInt()
-    val filled = Mats.fillNative(target)(_.fromArray(4, 5))
+    val filled = Mats.fillNative("fill test")(target)(_.fromArray(4, 5))
     try
       assert(filled eq target)
       assertEquals(filled.toArray.toSeq, Seq(4, 5))

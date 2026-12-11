@@ -40,11 +40,15 @@ private[scalacv] object ModelCache:
     if Files.isSymbolicLink(path) then
       throw IOException(s"symbolic links are not allowed inside the model cache: $path")
 
+  /** The persistent lock file in `.locks` that guards `digest`; the in-JVM stripe follows from its path. */
+  private[scalacv] def lockFileName(digest: String): String =
+    s"${Math.floorMod(digest.hashCode, StripeCount)}.lock"
+
   def withLock[A](root: Path, digest: String, fileName: String)(body: Path => A): A =
     checkInterrupted()
     val canonicalRoot = Files.createDirectories(root).toRealPath()
     val lockDirectory = directory(canonicalRoot.resolve(".locks"))
-    val lockPath = lockDirectory.resolve(s"${Math.floorMod(digest.hashCode, StripeCount)}.lock")
+    val lockPath = lockDirectory.resolve(lockFileName(digest))
     val local = locks(Math.floorMod(lockPath.hashCode, StripeCount))
     local.lockInterruptibly()
     try

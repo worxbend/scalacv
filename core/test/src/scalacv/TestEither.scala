@@ -13,17 +13,20 @@ object TestEither:
       result.fold(e => throw new munit.FailException(String.valueOf(e.getMessage), e, loc), identity)
 
     /** The `Left` error; a `Right` fails the test at the caller's location, closing the value first when it
-      * is `AutoCloseable` so a wrongly successful load does not leak its native handle.
+      * is `AutoCloseable` so a wrongly successful load does not leak its native handle. A failing `close()`
+      * is suppressed on the test failure instead of masking it.
       */
     def leftOrFail(using loc: munit.Location): E =
       result.fold(
         identity,
         value =>
-          value match
-            case closeable: AutoCloseable => closeable.close()
-            case _ => ()
-          throw new munit.FailException(s"expected a Left, got Right($value)", loc)
+          Cleanup.releasingAfter(closeIfCloseable(value)):
+            throw new munit.FailException(s"expected a Left, got Right($value)", loc)
       )
+
+  private def closeIfCloseable(value: Any): Unit = value match
+    case closeable: AutoCloseable => closeable.close()
+    case _ => ()
 
   extension [A](value: Option[A])
     /** The `Some` value; `None` fails the test at the caller's location, naming the missing `what`. */

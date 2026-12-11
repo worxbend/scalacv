@@ -27,4 +27,7 @@ private[graphs] object Rejected:
     *   if `radius` is negative or not finite.
     */
   def requireRadius(radius: Double): Unit =
-    require(radius.isFinite && radius >= 0, s"radius must be finite and non-negative, got $radius")
+    require(nonNegativeFinite(radius), s"radius must be finite and non-negative, got $radius")
+
+  /** Whether `value` is a finite, non-negative magnitude such as a radius or a scale. */
+  def nonNegativeFinite(value: Double): Boolean = value.isFinite && value >= 0

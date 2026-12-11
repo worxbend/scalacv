@@ -20,6 +20,12 @@ object StereoDepth:
 
   private given Releasable[StereoSGBM] = Releasable.nativeHandle
 
+  /** The default disparity search range for [[disparity]] and [[measure]]: a positive multiple of 16. */
+  private[vision] inline val DefaultNumDisparities = 64
+
+  /** The default odd matching-window size for [[disparity]] and [[measure]]. */
+  private[vision] inline val DefaultBlockSize = 9
+
   /** A disparity map from a rectified `left`/`right` pair, as an 8-bit single-channel [[Image]] normalised so
     * **brighter = nearer**. `numDisparities` (the depth range searched) must be positive and a multiple of
     * 16; `blockSize` is the odd matching window. Display only: per-frame normalization is NOT a stable
@@ -31,7 +37,12 @@ object StereoDepth:
     * @throws CvError.NativeCall
     *   if OpenCV cannot create the stereo matcher or the match itself fails.
     */
-  def disparity(left: Image, right: Image, numDisparities: Int = 64, blockSize: Int = 9): Image =
+  def disparity(
+      left: Image,
+      right: Image,
+      numDisparities: Int = DefaultNumDisparities,
+      blockSize: Int = DefaultBlockSize
+  ): Image =
     Producing[Image]: keep =>
       withRaw(left, right, numDisparities, blockSize)(raw => keep(Image.wrap(raw.normalize(0, 255))))
 
@@ -44,7 +55,12 @@ object StereoDepth:
     * @throws CvError.NativeCall
     *   if OpenCV cannot create the stereo matcher or the match itself fails.
     */
-  def measure(left: Image, right: Image, numDisparities: Int = 64, blockSize: Int = 9): DisparityMeasurement =
+  def measure(
+      left: Image,
+      right: Image,
+      numDisparities: Int = DefaultNumDisparities,
+      blockSize: Int = DefaultBlockSize
+  ): DisparityMeasurement =
     Producing[DisparityMeasurement]: keep =>
       withRaw(left, right, numDisparities, blockSize): raw =>
         // Converted straight into the measurement's own storage: no defensive copy, since no one else holds it.
@@ -66,16 +82,15 @@ object StereoDepth:
     Mats.withGrayscale(left.mat): l =>
       Mats.withGrayscale(right.mat): r =>
         // Thrown, not returned: this method's contract is Image-or-throw, like the `compute` below.
-        val created = internal.NativeFactory
-          .create(
+        internal.NativeFactory
+          .managed(
             "StereoSGBM.create",
             "OpenCV returned no stereo matcher — this build may not include the stereo module"
           )(StereoSGBM.create(0, numDisparities, blockSize))
-          .getOrThrow
-        Managed(created).use: sgbm =>
-          Managed.use(Mat()): raw => // CV_16S disparity, fixed-point
-            Cv.orThrow("StereoSGBM.compute")(sgbm.compute(l, r, raw))
-            decode(raw)
+          .use: sgbm =>
+            Managed.use(Mat()): raw => // CV_16S disparity, fixed-point
+              Cv.orThrow("StereoSGBM.compute")(sgbm.compute(l, r, raw))
+              decode(raw)
 
 /** Obstacle detection from a depth/disparity map. */
 object Obstacles:

@@ -153,14 +153,14 @@ final case class Contour(points: Seq[Point]):
     * coordinate toward zero.
     */
   private def withPointMat[A](f: MatOfPoint => A): A =
-    Managed(Mats.fillNative(MatOfPoint())(m => m.fromArray(cvPoints*))).use(f)
+    Managed(Mats.fillNative("Contour.points")(MatOfPoint())(_.fromArray(cvPoints*))).use(f)
 
   /** Materialises the points as a native float `MatOfPoint2f` for the duration of `f`, then frees it. The
     * measuring path: a hand-built contour's fractional coordinates survive, where the integer copy would
     * truncate them, and a `findContours` result measures exactly as before since its points are whole.
     */
   private def withPoint2fMat[A](f: MatOfPoint2f => A): A =
-    Managed(Mats.fillNative(MatOfPoint2f())(m => m.fromArray(cvPoints*))).use(f)
+    Managed(Mats.fillNative("Contour.points")(MatOfPoint2f())(_.fromArray(cvPoints*))).use(f)
 
 object Contour:
 

@@ -82,24 +82,20 @@ final class PictureLayout(val textMeasurer: TextMeasurer):
   def column(pictures: Seq[Picture], gap: Double = 8): Picture = pack(pictures, gap, horizontal = false)
 
   private def pack(pictures: Seq[Picture], gap: Double, horizontal: Boolean): Picture =
-    val placed = Vector.newBuilder[Picture]
-    var accumulated: Option[Bounds] = None
-    pictures.foreach { picture =>
-      bounds(picture).foreach { b =>
-        accumulated match
-          case None =>
-            placed += picture
-            accumulated = Some(b)
+    import PictureLayout.Packing
+    val packed = pictures.foldLeft(Packing(Vector.empty, None)) { (state, picture) =>
+      bounds(picture).fold(state) { b =>
+        state.accumulated match
+          case None => Packing(state.placed :+ picture, Some(b))
           case Some(a) =>
             val (dx, dy) = offset(a, b, gap, horizontal)
             val translated = picture.translate(dx, dy)
-            placed += translated
             // Measure in the actual transform context: translating an existing box changes floating-point
             // association (e.g. (center + dx) + radius versus (center + radius) + dx).
-            accumulated = union(accumulated, bounds(translated))
+            Packing(state.placed :+ translated, union(state.accumulated, bounds(translated)))
       }
     }
-    Picture.all(placed.result())
+    Picture.all(packed.placed)
 
   /** The shift that puts `b` after `a` along the packing axis, `gap` apart, with centres aligned across it.
     */
@@ -140,7 +136,7 @@ final class PictureLayout(val textMeasurer: TextMeasurer):
   ): Picture =
     require(padding >= 0, s"label padding must be non-negative, got $padding")
     require(
-      fontScale.isFinite && fontScale >= 0,
+      Rejected.nonNegativeFinite(fontScale),
       s"label font scale must be finite and non-negative, got $fontScale"
     )
     require(
@@ -183,6 +179,10 @@ final class PictureLayout(val textMeasurer: TextMeasurer):
       Some(PictureLayout.enclosing(points))
 
 object PictureLayout:
+
+  /** `PictureLayout.pack`'s fold state: the pictures placed so far and the union of their bounds. */
+  private final case class Packing(placed: Vector[Picture], accumulated: Option[Bounds])
+
   /** The smallest box enclosing every point, in one pass. `points` must not be empty. */
   private[graphs] def enclosing(points: Seq[Point]): Bounds =
     require(points.nonEmpty, "enclosing needs at least one point")

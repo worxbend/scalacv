@@ -88,14 +88,17 @@ object Mats:
       Cv.orThrow(operation)(fill(dst))
       Managed(dst)
 
-  /** Empty-allocates, then copies: `empty` is released if `fill` throws, and handed back filled otherwise.
-    * The varargs `MatOf*` constructors call `create` before the copy, so a throw after that never reaches
-    * `Managed` and the native buffer leaks.
+  /** Allocates with `allocate`, then writes with `fill`, both under [[Cv.orThrow]] naming `operation`: the
+    * Mat is released if `fill` throws, and handed back filled otherwise. Between a bare allocation and the
+    * caller taking ownership nobody frees it — the varargs `MatOf*` constructors call `create` before the
+    * copy — so a throwing fill would otherwise strand a native buffer no one ever saw. A throwing release
+    * follows the same precedence as [[produce]].
     */
-  private[scalacv] def fillNative[M <: Mat](empty: M)(fill: M => Unit): M =
-    Cleanup.releasingOnFailure(empty.release()):
-      fill(empty)
-      empty
+  private[scalacv] def fillNative[M <: Mat](operation: String)(allocate: => M)(fill: M => Unit): M =
+    val mat = Cv.orThrow(operation)(allocate)
+    Cleanup.releasingOnFailure(mat.release()):
+      Cv.orThrow(operation)(fill(mat))
+      mat
 
   /** An owned deep copy of `src`, which stays borrowed. The clone runs under [[Cv.orThrow]], so a native
     * allocation failure surfaces as [[CvError.NativeCall]] naming `operation`, as every other op's does.
@@ -181,10 +184,9 @@ object Mats:
   /** The inverse of [[readColumn]]: `values` as a caller-owned `n`×1 `CV_64F` Mat, for handing a small vector
     * — a Rodrigues rotation, a translation — back to a native solver.
     *
-    * The write goes through [[fillNative]] because it is the one step that can fail after the allocation:
-    * between a bare `Mat(...)` and the caller taking ownership nobody frees it, so a throwing `put` would
-    * strand a native buffer no one ever saw. A throwing release is attached the same way as [[produce]].
+    * Built through [[fillNative]], so a throwing `put` releases the fresh Mat instead of stranding it, and
+    * both steps report as `"Mats.column"`.
     */
   private[scalacv] def column(values: Seq[Double]): Mat =
     require(values.nonEmpty, "a column Mat needs at least one value")
-    fillNative(Cv.orThrow("Mats.column")(Mat(values.size, 1, CvType.CV_64F)))(_.put(0, 0, values*): Unit)
+    fillNative("Mats.column")(Mat(values.size, 1, CvType.CV_64F))(_.put(0, 0, values*): Unit)

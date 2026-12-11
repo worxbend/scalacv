@@ -187,11 +187,10 @@ object MotionDetector:
     requireMotionRatio(motionRatio)
     require(learningRate.isFinite, s"learningRate must be finite, got $learningRate")
     val rebuild = () =>
-      internal.NativeFactory
-        .create("createBackgroundSubtractorMOG2", "OpenCV returned no background subtractor")(
-          CvVideo.createBackgroundSubtractorMOG2(history, varThreshold, detectShadows)
-        )
-        .getOrThrow
+      internal.NativeFactory.createOrThrow(
+        "createBackgroundSubtractorMOG2",
+        "OpenCV returned no background subtractor"
+      )(CvVideo.createBackgroundSubtractorMOG2(history, varThreshold, detectShadows))
     BgSubtract(Managed(rebuild()), rebuild, minArea, motionRatio, learningRate)
 
   private def requireMotionRatio(motionRatio: Double): Unit =
@@ -289,12 +288,10 @@ object MotionDetector:
       val side = Preconditions.kernelSide("frameDifference", blurRadius, "blurRadius").toDouble
       Size(side, side)
 
-    /** FrameDiff's front end: grayscale plus optional blur. */
+    /** FrameDiff's front end: grayscale plus optional blur. A 2-channel `mat` is rejected by the grayscale
+      * step, before anything is allocated.
+      */
     private def prepare(mat: Mat): Managed[Mat] =
-      require(
-        mat.channels == 1 || mat.channels >= 3,
-        s"motion detection needs a 1-channel or 3+-channel frame, got ${mat.channels} channels"
-      )
       // gaussianBlur allocates its own destination and only borrows its receiver, so a grey frame is blurred
       // through withGrayscale's borrowed view, without a defensive clone. Without a blur, grayscale clones
       // an already-grey frame: the caller keeps `mat`, so a view of it cannot be handed back.

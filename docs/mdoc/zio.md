@@ -52,6 +52,7 @@ import org.opencv.videoio.VideoCapture
 | `readImage(path, flags)` | `IO[CvError, Image]` | Decodes an image (blocking pool), caller-owned, typed failure. |
 | `imageScoped(path, flags)` | `ZIO[Scope, CvError, Image]` | Reads an image and closes it when the scope ends. |
 | `captureScoped(source, options)` | `ZIO[Scope, CvError, VideoCapture]` | Opens a video source and releases it when the scope ends; a source that will not open is a **typed failure**, not an empty stream. |
+| `captureScoped(index, options)` | `ZIO[Scope, CvError, VideoCapture]` | The same for a camera by device index; a camera that will not open is a **typed failure**. |
 | `frameStream(capture, attemptsPerFrame)` | `ZStream[Any, Throwable, BorrowedMat]` | Frames as **borrowed**, liveness-checked views — one reused buffer; a retained frame throws. |
 | `framesCopied(capture)` | `ZStream[Any, Throwable, Managed[Mat]]` | Low-level caller-owned clones; discarded values are not automatically released. |
 | `processFrames(capture)(process)` | `ZStream[R, E, B]` | Brackets sequential clone acquisition and effect completion, then emits reduced results (newer than 0.4.1). |

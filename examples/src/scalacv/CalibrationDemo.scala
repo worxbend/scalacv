@@ -113,8 +113,9 @@ private object CalibrationScene:
   /** Projects the flat board through camera `k`, tilted by (rx, ry) degrees. `aInv` maps image to board. */
   def warpView(flat: Image, k: Mat, aInv: Mat, rx: Double, ry: Double): Image =
     // One scope for every working matrix, including the empty Mat `gemm` insists on being handed and the
-    // intermediate `matMul(k, model)` product that the outer multiplication consumes unnamed.
-    Managed.scope: own =>
+    // intermediate `matMul(k, model)` product that the outer multiplication consumes unnamed. The warped view
+    // escapes, so `scopeProducing` releases it too if releasing the working matrices throws.
+    val view = Managed.scopeProducing: own =>
       def matMul(a: Mat, b: Mat): Mat =
         val dst = own(Mat())
         // gemm computes alpha*A*B + beta*C. beta is 0, so C contributes nothing — but the signature still
@@ -138,18 +139,17 @@ private object CalibrationScene:
       val h = matMul(matMul(k, model), aInv)
       // The warped view is the one Mat here the scope must not own — it escapes to the caller.
       // `Mats.produce` allocates, fills under the Cv guard and releases on the exception path.
-      Image.wrap(
-        Mats.produce("warpPerspective"): dst =>
-          Imgproc.warpPerspective(
-            flat.mat,
-            dst,
-            h,
-            cv.Size(viewWidthPx.toDouble, viewHeightPx.toDouble),
-            Imgproc.INTER_LINEAR,
-            Core.BORDER_CONSTANT,
-            cv.Scalar(255, 255, 255)
-          )
-      )
+      Mats.produce("warpPerspective"): dst =>
+        Imgproc.warpPerspective(
+          flat.mat,
+          dst,
+          h,
+          cv.Size(viewWidthPx.toDouble, viewHeightPx.toDouble),
+          Imgproc.INTER_LINEAR,
+          Core.BORDER_CONSTANT,
+          cv.Scalar(255, 255, 255)
+        )
+    Image.wrap(view)
 
   /** Prints the recovered camera against the ground truth and undistorts the first of `views` with it. */
   def report(result: Either[CvError, Calibration], views: Seq[Image]): Unit =

@@ -1,6 +1,7 @@
 package scalacv
 
-import java.io.IOException
+import java.io.{IOException, InterruptedIOException}
+import java.nio.channels.ClosedByInterruptException
 import java.nio.file.{AccessDeniedException, Files, InvalidPathException, NoSuchFileException, Path}
 
 import org.opencv.core.{Mat, MatOfByte}
@@ -30,9 +31,9 @@ import org.opencv.imgcodecs.Imgcodecs
   * OpenCV's imgcodecs hands those bytes straight to `fopen`. On Windows the C runtime interprets them in the
   * process's ANSI code page, so *any* non-ASCII character in the path resolves to a different, nonexistent
   * name: `imread` then returns an empty Mat and `imwrite` returns `false` — indistinguishable from "the file
-  * is not there" and "the directory is not writable". Upstream has not fixed this (opencv#4292 is still open
-  * in 4.13) and exposes no wide-character entry point to call instead. Reading and writing the bytes on the
-  * JVM side avoids the narrowing altogether, and as a side effect lets both functions report *which* of the
+  * is not there" and "the directory is not writable". This was observed on OpenCV 4.13 (opencv#4292), and
+  * upstream exposes no wide-character entry point to call instead. Reading and writing the bytes on the JVM
+  * side avoids the narrowing altogether, and as a side effect lets both functions report *which* of the
   * causes they used to lump together actually happened.
   *
   * The price is that the encoded file passes through a JVM byte array: peak heap grows by its size, and a
@@ -265,10 +266,17 @@ object Images:
   /** Reads a whole file, reporting an `IOException` as text rather than throwing it. */
   private def readAllBytes(file: Path): Either[String, Array[Byte]] = io(Files.readAllBytes(file))
 
-  /** Runs one file-system step, reporting an `IOException` as text rather than throwing it. */
+  /** Runs one file-system step, reporting an `IOException` as text rather than throwing it.
+    *
+    * An interrupt-shaped `IOException` is not a file problem: it is rethrown with the flag restored, so a
+    * cancelled read is not mistaken for an unreadable file.
+    */
   private def io[A](step: => A): Either[String, A] =
     try Right(step)
-    catch case e: IOException => Left(Causes.describe(e))
+    catch
+      case interrupted: (InterruptedIOException | ClosedByInterruptException) =>
+        Interrupts.rethrow(interrupted)
+      case e: IOException => Left(Causes.describe(e))
 
   /** Writes `bytes` over `file`, separating the two causes `imwrite` used to merge into one `false`. */
   private def writeAllBytes(file: Path, bytes: Array[Byte]): Either[String, Unit] =
@@ -279,4 +287,6 @@ object Images:
       // Both of these extend IOException, so they have to be matched ahead of it.
       case _: NoSuchFileException => Left("the parent directory does not exist")
       case _: AccessDeniedException => Left("the destination is not writable")
+      case interrupted: (InterruptedIOException | ClosedByInterruptException) =>
+        Interrupts.rethrow(interrupted)
       case e: IOException => Left(Causes.describe(e))

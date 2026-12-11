@@ -32,6 +32,18 @@ final case class CameraMotion(rotation: Seq[Seq[Double]], translation: Seq[Doubl
   */
 object VisualOdometry:
 
+  // The solver's minimal case: the five-point essential-matrix algorithm.
+  private val MinCorrespondences = 5
+  // Pixel displacement below which every pair counts as unmoved: translation is then unobservable.
+  private val StaticTolerance = 1e-6
+  private val RansacConfidence = 0.999
+  private val RansacIterations = 1000
+  // Median rotation-compensated normalized parallax, in radians: a heuristic observability gate, not a
+  // confidence interval or metric translation accuracy.
+  private val MinMedianParallax = 0.001
+  // Squared-distance bound under which two equal-support candidates are the same motion.
+  private val AmbiguityTolerance = 1e-4
+
   /** Estimates the camera motion that carries the `from` points to the `to` points (same length, matched
     * order), given the camera [[Intrinsics]]. `None` when there are too few correspondences (< 5) or the
     * geometry is degenerate, translation unobservable, or supported essential candidates are ambiguous. See
@@ -46,18 +58,6 @@ object VisualOdometry:
     val ranked = estimateCandidates(from, to, intrinsics)
     ranked.headOption.filter: best =>
       !ranked.drop(1).exists(other => other.inliers == best.inliers && materiallyDifferent(other, best))
-
-  // The solver's minimal case: the five-point essential-matrix algorithm.
-  private val MinCorrespondences = 5
-  // Pixel displacement below which every pair counts as unmoved: translation is then unobservable.
-  private val StaticTolerance = 1e-6
-  private val RansacConfidence = 0.999
-  private val RansacIterations = 1000
-  // Median rotation-compensated normalized parallax, in radians: a heuristic observability gate, not a
-  // confidence interval or metric translation accuracy.
-  private val MinMedianParallax = 0.001
-  // Squared-distance bound under which two equal-support candidates are the same motion.
-  private val AmbiguityTolerance = 1e-4
 
   private def squaredDistance(a: Seq[Double], b: Seq[Double]): Double =
     a.lazyZip(b).map((x, y) => (x - y) * (x - y)).sum
@@ -79,10 +79,7 @@ object VisualOdometry:
     */
   def estimateCandidates(from: Seq[Point], to: Seq[Point], intrinsics: Intrinsics): Seq[CameraMotion] =
     require(from.size == to.size, s"from and to must be the same length, got ${from.size} and ${to.size}")
-    if from.size < MinCorrespondences || !(from ++ to).forall(_.isFinite) ||
-      from.distinct.size < MinCorrespondences || to.distinct.size < MinCorrespondences ||
-      from.zip(to).forall((a, b) => math.hypot(a.x - b.x, a.y - b.y) < StaticTolerance)
-    then Seq.empty
+    if !observable(from, to) then Seq.empty
     else
       Cv.attempt("visual odometry") {
         Managed.scope: own =>
@@ -118,6 +115,14 @@ object VisualOdometry:
               recoveredMotion(essential, row, robustMask, normalized, identity)
             candidates.sortBy(-_.inliers)
       }.getOrElse(Seq.empty) // solvers CV_Assert on degenerate input: that means no candidates
+
+  /** Whether the pairs can pin down a motion at all: enough finite, distinct points on each side, and at
+    * least one pair that actually moved (otherwise translation is unobservable).
+    */
+  private def observable(from: Seq[Point], to: Seq[Point]): Boolean =
+    !(from.size < MinCorrespondences || !(from ++ to).forall(_.isFinite) ||
+      from.distinct.size < MinCorrespondences || to.distinct.size < MinCorrespondences ||
+      from.zip(to).forall((a, b) => math.hypot(a.x - b.x, a.y - b.y) < StaticTolerance))
 
   /** The undistorted point pairs of one estimate, both as the native Mats the solver takes and as the arrays
     * the parallax gate reads.

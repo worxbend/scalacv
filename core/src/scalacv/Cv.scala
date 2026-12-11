@@ -42,6 +42,11 @@ object Cv:
   private[scalacv] def isNativeFailure(e: Throwable): Boolean =
     e.isInstanceOf[CvException] || e.getClass == classOf[Exception]
 
-  /** As [[attempt]], but rethrows. For call sites where a failure really is a bug. */
+  /** As [[attempt]], but rethrows. For call sites where a failure really is a bug.
+    *
+    * @throws CvError
+    *   a [[CvError]] thrown by the body, as-is, or [[CvError.NativeCall]] wrapping a native failure. Every
+    *   other throwable propagates unchanged, as in [[attempt]].
+    */
   def orThrow[A](operation: String)(a: => A): A =
     attempt(operation)(a).getOrThrow

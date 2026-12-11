@@ -180,7 +180,7 @@ extension (img: Image)
   def arMarkers(
       intrinsics: Intrinsics,
       markerLength: Double,
-      dictionary: ArucoDictionary = ArucoDictionary.Dict4x4_50
+      dictionary: ArucoDictionary = Aruco.DefaultDictionary
   ): Seq[MarkerPose] =
     Aruco
       .detect(img.mat, dictionary)
@@ -200,16 +200,16 @@ extension (img: Image)
   def drawMarkerAxes(
       intrinsics: Intrinsics,
       markerLength: Double,
-      dictionary: ArucoDictionary = ArucoDictionary.Dict4x4_50,
+      dictionary: ArucoDictionary = Aruco.DefaultDictionary,
       axisLength: Option[Double] = None
   ): Image =
     require(axisLength.forall(_.isFinite), s"axisLength must be finite, got $axisLength")
     val len = axisLength.getOrElse(markerLength / 2.0)
     val axes = Seq(Point3(0, 0, 0), Point3(len, 0, 0), Point3(0, len, 0), Point3(0, 0, len))
     Ar.drawProjected(img, intrinsics, markerLength, dictionary, axes): (m, pts) =>
-      m.drawLine(pts(0), pts(1), Scalar.Red, Thickness.Stroke(2)) // X
-      m.drawLine(pts(0), pts(2), Scalar.Green, Thickness.Stroke(2)) // Y
-      m.drawLine(pts(0), pts(3), Scalar.Blue, Thickness.Stroke(2)) // Z
+      m.drawLine(pts(0), pts(1), Scalar.Red, internal.Overlay.Stroke) // X
+      m.drawLine(pts(0), pts(2), Scalar.Green, internal.Overlay.Stroke) // Y
+      m.drawLine(pts(0), pts(3), Scalar.Blue, internal.Overlay.Stroke) // Z
 
   /** Draws a wireframe cube standing on every marker, sized to the marker's side when `size` is `None` — the
     * "hello world" of marker AR. Consumes this image and returns the annotated one. Markers the solver
@@ -224,11 +224,11 @@ extension (img: Image)
   def drawMarkerCube(
       intrinsics: Intrinsics,
       markerLength: Double,
-      dictionary: ArucoDictionary = ArucoDictionary.Dict4x4_50,
+      dictionary: ArucoDictionary = Aruco.DefaultDictionary,
       color: Scalar = Scalar.Green,
       size: Option[Double] = None
   ): Image =
     require(size.forall(_.isFinite), s"size must be finite, got $size")
     val cube = size.getOrElse(markerLength)
     Ar.drawProjected(img, intrinsics, markerLength, dictionary, Ar.cubeCorners(cube)): (m, pts) =>
-      Ar.cubeEdges.foreach((a, b) => m.drawLine(pts(a), pts(b), color, Thickness.Stroke(2)))
+      Ar.cubeEdges.foreach((a, b) => m.drawLine(pts(a), pts(b), color, internal.Overlay.Stroke))

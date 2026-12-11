@@ -88,7 +88,7 @@ private[scalacv] object Preconditions:
     require(
       !mat.empty() && mat.`type`() == CvType.CV_8UC1,
       s"$op needs a non-empty 8-bit single-channel image (typically the output of Canny), " +
-        s"but got ${mat.rows()}x${mat.cols()} of type ${CvType.typeToString(mat.`type`())}"
+        s"but got ${mat.cols()}x${mat.rows()} of type ${CvType.typeToString(mat.`type`())}"
     )
 
   /** `op` needs `rect` to lie inside `mat`.

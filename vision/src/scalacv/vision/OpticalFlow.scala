@@ -26,6 +26,15 @@ final case class Track(from: Point, to: Point, found: Boolean):
   */
 object OpticalFlow:
 
+  /** The default cap on how many corners [[goodFeatures]] returns. */
+  private[vision] inline val DefaultMaxPoints = 200
+
+  /** The default Shi–Tomasi quality level, relative to the strongest corner, for [[goodFeatures]]. */
+  private[vision] inline val DefaultQuality = 0.01
+
+  /** The default minimum distance in pixels between two corners [[goodFeatures]] returns. */
+  private[vision] inline val DefaultMinDistance = 7.0
+
   /** Good corners to track (Shi–Tomasi) — the usual seeds for [[track]].
     *
     * @throws IllegalArgumentException
@@ -36,9 +45,9 @@ object OpticalFlow:
     */
   def goodFeatures(
       image: Image,
-      maxPoints: Int = 200,
-      quality: Double = 0.01,
-      minDistance: Double = 7.0
+      maxPoints: Int = DefaultMaxPoints,
+      quality: Double = DefaultQuality,
+      minDistance: Double = DefaultMinDistance
   ): Seq[Point] =
     require(maxPoints > 0, s"maxPoints must be positive, got $maxPoints")
     require(quality.isFinite && quality > 0, s"quality must be finite and positive, got $quality")
@@ -51,9 +60,9 @@ object OpticalFlow:
   /** [[goodFeatures]] on an already-grey `gray` (borrowed, `CV_8UC1`), with arguments already validated. */
   private[vision] def goodFeaturesGray(
       gray: Mat,
-      maxPoints: Int = 200,
-      quality: Double = 0.01,
-      minDistance: Double = 7.0
+      maxPoints: Int = DefaultMaxPoints,
+      quality: Double = DefaultQuality,
+      minDistance: Double = DefaultMinDistance
   ): Seq[Point] =
     Managed.use(MatOfPoint()): corners =>
       Cv.orThrow("goodFeaturesToTrack")(

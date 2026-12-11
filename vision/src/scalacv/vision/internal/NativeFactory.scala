@@ -1,6 +1,6 @@
 package scalacv.vision.internal
 
-import scalacv.{Cv, CvError}
+import scalacv.{Cv, CvError, Managed, Releasable}
 
 /** The one way this module calls an OpenCV factory that hands back a native object.
   *
@@ -18,3 +18,11 @@ private[vision] object NativeFactory:
       .flatMap: native =>
         if native == null then Left(ModelOutput.mismatch(operation, missing))
         else Right(native)
+
+  /** [[create]] for a caller whose contract is value-or-throw: the `Left` is thrown as its [[CvError]]. */
+  def createOrThrow[A <: AnyRef](operation: String, missing: => String)(make: => A): A =
+    create(operation, missing)(make).getOrThrow
+
+  /** [[createOrThrow]], with the created object owned from the moment it exists. */
+  def managed[A <: AnyRef: Releasable](operation: String, missing: => String)(make: => A): Managed[A] =
+    Managed(createOrThrow(operation, missing)(make))

@@ -1,5 +1,6 @@
 """The published modules and the helpers every release script shares: one source for each rule."""
 
+import os
 from pathlib import Path
 import re
 import subprocess
@@ -19,6 +20,14 @@ RELEASE_TAG = re.compile(r"v[0-9]+\.[0-9]+\.[0-9]+(?:-[A-Za-z0-9]+(?:[.-][A-Za-z
 
 def is_release_tag(tag: str) -> bool:
     return RELEASE_TAG.fullmatch(tag) is not None
+
+
+def release_tag_from_env(message: str) -> str:
+    """The release tag GitHub Actions dispatched on, or a ValueError carrying `message` for a branch or malformed tag."""
+    tag = os.environ.get("GITHUB_REF_NAME", "")
+    if os.environ.get("GITHUB_REF_TYPE") != "tag" or not is_release_tag(tag):
+        raise ValueError(message)
+    return tag
 
 
 def pathref(value: str) -> str:

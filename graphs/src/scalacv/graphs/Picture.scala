@@ -455,7 +455,7 @@ object Picture:
   ): Seq[Point] =
     require(segments > 0, s"segments must be positive, got $segments")
     require(
-      rx.isFinite && ry.isFinite && rx >= 0 && ry >= 0,
+      Rejected.nonNegativeFinite(rx) && Rejected.nonNegativeFinite(ry),
       s"radii must be finite and non-negative, got rx=$rx ry=$ry"
     )
     require(
@@ -518,7 +518,7 @@ object Picture:
     */
   def regularPolygon(center: Point, sides: Int, radius: Double, rotation: Double = 0): Picture =
     require(
-      radius.isFinite && radius >= 0 && rotation.isFinite,
+      Rejected.nonNegativeFinite(radius) && rotation.isFinite,
       s"invalid polygon geometry, got radius=$radius rotation=$rotation"
     )
     require(sides >= 3, s"a polygon needs at least 3 sides, got $sides")
@@ -534,7 +534,7 @@ object Picture:
     */
   def star(center: Point, points: Int, outer: Double, inner: Double, rotation: Double = 0): Picture =
     require(
-      outer.isFinite && inner.isFinite && outer >= 0 && inner >= 0 && rotation.isFinite,
+      Rejected.nonNegativeFinite(outer) && Rejected.nonNegativeFinite(inner) && rotation.isFinite,
       s"invalid star geometry, got outer=$outer inner=$inner rotation=$rotation"
     )
     require(points <= Int.MaxValue / 2, s"too many star points, got $points")

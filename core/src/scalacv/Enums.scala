@@ -113,11 +113,11 @@ object BorderType:
     *
     * `gaussianBlur`, `boxBlur`, `sobel` and `laplacian` all end up in `cv::FilterEngine::init`, which asserts
     * `columnBorderType != BORDER_WRAP` (`imgproc/src/filter.dispatch.cpp`) and aborts. Leaving that to native
-    * code would be tolerable if it were consistent, but it is not: verified against OpenCV 4.13,
-    * `GaussianBlur` with `BORDER_WRAP` *silently ignores* the mode on `CV_8U` input — the SIMD path never
-    * reaches the assertion — and aborts on `CV_32F`. So the same call succeeds against the 8-bit frame it was
-    * developed on and crashes the first time it meets a float image. Checking here makes both depths fail
-    * identically, before any native call, with the parameter the caller actually passed.
+    * code would be tolerable if it were consistent, but it is not: observed on OpenCV 4.13, `GaussianBlur`
+    * with `BORDER_WRAP` *silently ignores* the mode on `CV_8U` input — the SIMD path never reaches the
+    * assertion — and aborts on `CV_32F`. So the same call succeeds against the 8-bit frame it was developed
+    * on and crashes the first time it meets a float image. Checking here makes both depths fail identically,
+    * before any native call, with the parameter the caller actually passed.
     *
     * Must **not** be used by `pad`/`border` or `rotated`: `copyMakeBorder` and `warpAffine` do honour `Wrap`,
     * and rejecting it there would remove the only place the mode is useful.
@@ -265,9 +265,9 @@ final case class ThresholdResult(value: Double)
   * Why a pair exists at all: for `Threshold.Auto.Otsu` and `Threshold.Auto.Triangle` the whole point of the
   * call is the threshold OpenCV chose, so dropping the `double` the native function returns would throw away
   * the answer. And why a named case class rather than the `(Managed[Mat], ThresholdResult)` tuple this used
-  * to be: a tuple made `threshold` the one op that did not return a bare `Managed[Mat]`, which broke
-  * `Managed.pipe` and left every call site spelling `._1`. A named pair destructures the same (`val
-  * Thresholded(out, result) = ...`) but reads as `.image` / `.computed` everywhere else.
+  * to be: a tuple made `threshold` the one op that did not return a bare `Managed[Mat]`, which broke the
+  * `pipe` extension on `Managed[Mat]` and left every call site spelling `._1`. A named pair destructures the
+  * same (`val Thresholded(out, result) = ...`) but reads as `.image` / `.computed` everywhere else.
   */
 final case class Thresholded(image: Managed[Mat], computed: ThresholdResult)
 

@@ -39,13 +39,14 @@ object Fixtures:
     */
   def qrCode(payload: String, scale: Int = 12): Managed[Mat] =
     given Releasable[QRCodeEncoder] = Releasable.nativeHandle
-    Managed.scope: own =>
+    Managed.scopeProducing: own =>
       val small = own(Mat())
       own(QRCodeEncoder.create()).encode(payload, small)
       val target = Size((small.cols * scale).toDouble, (small.rows * scale).toDouble)
       val big = own.adopt(small.resize(target, Interpolation.Nearest))
       // The BGR image is what the caller receives, so it is the one Mat the scope must not own — and,
-      // because the scope releases the grayscale rather than this, it needs no defensive copy.
+      // because the scope releases the grayscale rather than this, it needs no defensive copy. If releasing
+      // the scope throws, `scopeProducing` releases this image too rather than stranding it.
       big.cvtColor(ColorConversion.GrayToBgr)
 
   /** A single ArUco marker from the 4x4_50 dictionary, on a white margin.
@@ -55,7 +56,7 @@ object Fixtures:
     * without the padding this marker is undetectable.
     */
   def arucoMarker(id: Int, sizePx: Int = 200): Managed[Mat] =
-    Managed.scope: own =>
+    Managed.scopeProducing: own =>
       val marker = own.adopt(Aruco.generateMarker(ArucoDictionary.Dict4x4_50, id, sizePx))
       val bgr = own.adopt(marker.cvtColor(ColorConversion.GrayToBgr))
       val pad = sizePx / 5

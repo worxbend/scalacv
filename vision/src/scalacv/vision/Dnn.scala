@@ -139,18 +139,19 @@ object Dnn:
       )
     )
 
-  /** One resized inference pass: blobs `image` at `inputSize`, forwards it through `net`, and lends the
-    * output to `decode`. Both the blob and the output are released when `decode` returns or throws.
+  /** The per-pixel blob arithmetic of one inference pass: see [[blobFromImage]] for each field. */
+  private[vision] final case class BlobOptions(scaleFactor: Double, mean: Scalar, swapRB: Boolean)
+
+  /** RGB input scaled to `[0, 1]` with no mean: what the bundled pose and segmentation decoders expect. */
+  private[vision] val RgbUnitScale: BlobOptions = BlobOptions(1.0 / 255, Scalar.Black, swapRB = true)
+
+  /** One resized inference pass: blobs `image` at `inputSize` under `options`, forwards it through `net`, and
+    * lends the output to `decode`. Both the blob and the output are released when `decode` returns or throws.
     */
-  private[vision] def infer[A](
-      net: Net,
-      image: Mat,
-      inputSize: Size,
-      scaleFactor: Double,
-      mean: Scalar,
-      swapRB: Boolean
-  )(decode: Mat => A): A =
-    blobFromImage(image, scaleFactor, Some(inputSize), mean, swapRB).use(blob =>
+  private[vision] def infer[A](net: Net, image: Mat, inputSize: Size, options: BlobOptions)(
+      decode: Mat => A
+  ): A =
+    blobFromImage(image, options.scaleFactor, Some(inputSize), options.mean, options.swapRB).use(blob =>
       forward(net, blob).use(decode)
     )
 

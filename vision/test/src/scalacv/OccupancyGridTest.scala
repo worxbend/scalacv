@@ -27,6 +27,21 @@ class OccupancyGridTest extends munit.FunSuite:
     // Sub-resolution offsets round to the nearest cell.
     assertEquals(g.cellOf(0.4, -0.4), (10, 10))
 
+  test("cellOf accepts the Int-range edges, ties toward +infinity, and rejects one cell past them"):
+    // Pins the exact quantisation at the Int boundary: offset 10 shifts every index by +10.
+    val g = OccupancyGrid(21, 21, resolution = 1.0)
+    assertEquals(
+      g.cellOf((Int.MaxValue - 10).toDouble, (Int.MinValue.toLong - 10).toDouble),
+      (Int.MaxValue, Int.MinValue)
+    )
+    assertEquals(g.cellOf(0.5, -0.5), (11, 10))
+    val past = intercept[IllegalArgumentException](g.cellOf((Int.MaxValue - 9).toDouble, 0.0))
+    assert(past.getMessage.contains("exceeds Int range"), past.getMessage)
+    val huge = intercept[IllegalArgumentException](g.cellOf(0.0, 1e300))
+    assert(huge.getMessage.contains("exceeds Int range"), huge.getMessage)
+    val nonfinite = intercept[IllegalArgumentException](g.cellOf(Double.NaN, 0.0))
+    assert(nonfinite.getMessage.contains("must be finite"), nonfinite.getMessage)
+
   test("an unobserved or out-of-bounds cell reads 0.5"):
     val g = OccupancyGrid(11, 11, resolution = 1.0)
     assertEqualsDouble(g.probability(0.0, 0.0), 0.5, 1e-9)

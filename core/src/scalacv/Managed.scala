@@ -180,12 +180,9 @@ object Managed:
     *
     * {{{
     * Managed.scope: own =>
-    *   val camera = own(intrinsics.cameraMatrix)
-    *   val dist   = own(intrinsics.distCoeffs)
-    *   val rvec   = own(Mat())
-    *   val tvec   = own(Mat())
-    *   Calib3d.solvePnP(objectPoints, imagePoints, camera, dist, rvec, tvec)
-    *   Pose3D(readColumn(rvec, 3), readColumn(tvec, 3))
+    *   val grey  = own.adopt(image.cvtColor(ColorConversion.BgrToGray))
+    *   val edges = own.adopt(grey.canny(80, 160))
+    *   Core.countNonZero(edges)
     * }}}
     *
     * `own` hands back the object itself rather than a [[Managed]], because a scoped handle has no second

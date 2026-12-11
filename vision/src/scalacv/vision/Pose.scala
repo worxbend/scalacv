@@ -162,5 +162,7 @@ extension (img: Image)
       jointColor: Scalar = Scalar.Red
   ): Image =
     img.paint: m =>
-      pose.bones(minScore).foreach((a, b) => m.drawLine(a, b, color, Thickness.Stroke(2)))
-      pose.confident(minScore).foreach(kp => m.drawCircle(kp.point, 3, jointColor, Thickness.Filled))
+      pose.bones(minScore).foreach((a, b) => m.drawLine(a, b, color, internal.Overlay.Stroke))
+      pose
+        .confident(minScore)
+        .foreach(kp => m.drawCircle(kp.point, internal.Overlay.JointRadius, jointColor, Thickness.Filled))

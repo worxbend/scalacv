@@ -13,6 +13,9 @@ import org.opencv.photo.Photo
  * the same contract and the same `scalacv` package.
  */
 
+/** OpenCV's anchor-at-kernel-centre sentinel. `inline` keeps it off the JVM-visible API surface. */
+private inline def KernelCenter: Point = Point(-1, -1)
+
 /** The destination depth for the operators that can change it — the derivative operators, and [[normalize]].
   *
   * Worth a type of its own rather than a bare `int` because `OutputDepth.SameAsSource` is a trap on the
@@ -20,9 +23,6 @@ import org.opencv.photo.Photo
   * zero, so half of each edge silently disappears. `OutputDepth.Signed16` then [[convertScaleAbs]] is the
   * standard fix.
   */
-/** OpenCV's anchor-at-kernel-centre sentinel. `inline` keeps it off the JVM-visible API surface. */
-private inline def KernelCenter: Point = Point(-1, -1)
-
 enum OutputDepth(val cvValue: Int):
 
   /** `ddepth = -1` — the destination gets the source's depth. */
@@ -62,7 +62,8 @@ extension (self: Mat)
       border: BorderType = BorderType.Reflect101
   ): Managed[Mat] =
     Preconditions.requireKernel("gaussianBlur", kernel, allowZero = true)
-    // `.toInt`, as `requireKernel` truncates: `Size(0.5, 0.5)` is positive as a Double and a 0x0 kernel natively.
+    // `.toInt`, as `requireKernel` truncates: `Size(0.5, 0.5)` is positive as a Double and a 0x0 kernel
+    // natively.
     require(
       sigmaX > 0 || kernel.width.toInt > 0,
       s"gaussianBlur needs either a positive sigmaX or a real kernel; got sigmaX=$sigmaX and $kernel"
@@ -476,7 +477,7 @@ extension (self: Mat)
     *   if `amount` is negative or not finite
     */
   def sharpen(amount: Double = 1.0): Managed[Mat] =
-    require(amount.isFinite && amount >= 0, s"sharpen amount cannot be negative, got $amount")
+    require(amount.isFinite && amount >= 0, s"sharpen amount must be finite and non-negative, got $amount")
     gaussianBlur(Size(0, 0), sigmaX = 3.0).replacing(blurred => addWeighted(1 + amount, blurred, -amount))
 
   /** Applies a false-colour map — turns a single-channel image (a depth map, a motion field, any data) into a
@@ -578,8 +579,7 @@ private[scalacv] def warpAboutCenter(
   // reporting it as the native failure it always was. A local def, not a file-private one, because a
   // top-level `private def` still compiles to a public bytecode method that the API golden would list.
   def expandedCanvas(m: Mat): (Int, Int) =
-    val cos = math.abs(m.get(0, 0)(0))
-    val sin = math.abs(m.get(0, 1)(0))
+    val (cos, sin) = Cv.orThrow(op)((math.abs(m.get(0, 0)(0)), math.abs(m.get(0, 1)(0))))
     val outW = math.round(h * sin + w * cos)
     val outH = math.round(h * cos + w * sin)
     def fits(side: Long): Boolean = side >= 1 && side <= Int.MaxValue
@@ -592,8 +592,9 @@ private[scalacv] def warpAboutCenter(
     val (newW, newH) = canvas match
       case Canvas.Expand => expandedCanvas(m)
       case Canvas.KeepFrame => (w, h)
-    m.put(0, 2, m.get(0, 2)(0) + (newW - w) / 2.0)
-    m.put(1, 2, m.get(1, 2)(0) + (newH - h) / 2.0)
+    Cv.orThrow(op):
+      m.put(0, 2, m.get(0, 2)(0) + (newW - w) / 2.0)
+      m.put(1, 2, m.get(1, 2)(0) + (newH - h) / 2.0): Unit
     Mats.produce(op): dst =>
       Imgproc.warpAffine(
         src,

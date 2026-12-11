@@ -90,5 +90,5 @@ private[graphs] object PictureTraversal:
       case Path(points, closed) => (RenderPrimitive.Path(points.map(tf.apply), closed), style)
       case Text(text, at) =>
         val scale = style.fontScale * tf.scaleFactor
-        require(scale.isFinite && scale >= 0, s"text scale must be finite and non-negative, got $scale")
+        require(Rejected.nonNegativeFinite(scale), s"text scale must be finite and non-negative, got $scale")
         (RenderPrimitive.Text(text, tf(at)), style.copy(fontScale = scale))

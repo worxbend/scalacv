@@ -13,7 +13,7 @@ import time
 import urllib.error
 import urllib.request
 
-from release_modules import ARTIFACTS, is_release_tag, mill, pathref
+from release_modules import ARTIFACTS, mill, pathref, release_tag_from_env
 CENTRAL = "https://repo.maven.apache.org/maven2"
 
 
@@ -76,9 +76,7 @@ def main() -> None:
     args = parser.parse_args()
     repository = args.repository.rstrip("/")
     headers = request_headers(repository)
-    tag = os.environ["GITHUB_REF_NAME"]
-    if os.environ.get("GITHUB_REF_TYPE") != "tag" or not is_release_tag(tag):
-        raise ValueError("remote verification requires a release tag")
+    tag = release_tag_from_env("remote verification requires a release tag")
     version = tag[1:]
     files = []
     for module, artifact in ARTIFACTS.items():

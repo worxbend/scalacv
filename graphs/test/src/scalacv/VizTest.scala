@@ -52,6 +52,17 @@ class VizTest extends munit.FunSuite:
       assertEquals(written, Right(5L))
       assert(Files.size(out) > 0, "the animation file should not be empty")
 
+  test("animation records and encodes a GIF through a java.nio.file.Path"):
+    TempDirs.withTempDirectory("scalacv-anim-path-"): dir =>
+      def growing(i: Int): Picture =
+        Picture.circle(Point(32, 24), 5 + i.toDouble).fillColor(Color.White).noStroke
+      val video = dir.resolve("clip.avi")
+      assertEquals(Animation.record(video, 3, 64, 48)(growing), Right(3L))
+      assert(Files.size(video) > 0, "the Path-recorded video should not be empty")
+      val gif = dir.resolve("clip.gif")
+      assertEquals(Animation.gif(gif, 3, 64, 48, 10, Color.Black, false)(i => growing(i)), Right(3L))
+      assert(Files.size(gif) > 0, "the Path-encoded GIF should not be empty")
+
   test("animation frames yields owned images"):
     val images =
       Animation.frames(3, 40, 40)(i => Picture.marker(Point(20, 20), Color.White, radius = 2 + i)).toList

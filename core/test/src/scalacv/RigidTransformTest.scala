@@ -2,6 +2,8 @@ package scalacv
 
 import scala.collection.immutable.ArraySeq
 
+import scalacv.Rejects.rejects
+
 /** Pure geometry laws: no OpenCV loader or native resources are needed. */
 class RigidTransformTest extends munit.FunSuite:
 
@@ -17,22 +19,26 @@ class RigidTransformTest extends munit.FunSuite:
   test("construction rejects malformed dimensions and non-finite components"):
     val identity = RigidTransform.identity.rotation
     val zero = Seq(0.0, 0.0, 0.0)
-    intercept[IllegalArgumentException](RigidTransform(identity.take(2), zero))
-    intercept[IllegalArgumentException](RigidTransform(identity.updated(1, Seq(0.0, 1.0)), zero))
-    intercept[IllegalArgumentException](RigidTransform(identity, zero.take(2)))
-    intercept[IllegalArgumentException](RigidTransform(identity, zero :+ 0.0))
+    rejects("rotation must be a 3×3 matrix")(RigidTransform(identity.take(2), zero))
+    rejects("rotation must be a 3×3 matrix")(RigidTransform(identity.updated(1, Seq(0.0, 1.0)), zero))
+    rejects("translation must contain three values")(RigidTransform(identity, zero.take(2)))
+    rejects("translation must contain three values")(RigidTransform(identity, zero :+ 0.0))
     for bad <- Seq(Double.NaN, Double.PositiveInfinity, Double.NegativeInfinity) do
-      intercept[IllegalArgumentException](RigidTransform(identity.updated(0, Seq(bad, 0.0, 0.0)), zero))
-      intercept[IllegalArgumentException](RigidTransform(identity, Seq(0.0, bad, 0.0)))
+      rejects("rotation values must be finite")(RigidTransform(identity.updated(0, Seq(bad, 0.0, 0.0)), zero))
+      rejects("translation values must be finite")(RigidTransform(identity, Seq(0.0, bad, 0.0)))
 
   test("construction requires an orthonormal proper rotation, not a scale, shear or reflection"):
     val zero = Seq(0.0, 0.0, 0.0)
-    for invalid <- Seq(
-        Seq(Seq(2.0, 0.0, 0.0), Seq(0.0, 1.0, 0.0), Seq(0.0, 0.0, 1.0)),
-        Seq(Seq(1.0, 0.1, 0.0), Seq(0.0, 1.0, 0.0), Seq(0.0, 0.0, 1.0)),
-        Seq(Seq(-1.0, 0.0, 0.0), Seq(0.0, 1.0, 0.0), Seq(0.0, 0.0, 1.0))
+    for (invalid, fragment) <- Seq(
+        Seq(Seq(2.0, 0.0, 0.0), Seq(0.0, 1.0, 0.0), Seq(0.0, 0.0, 1.0)) -> "rotation must be orthonormal",
+        Seq(Seq(1.0, 0.1, 0.0), Seq(0.0, 1.0, 0.0), Seq(0.0, 0.0, 1.0)) -> "rotation must be orthonormal",
+        Seq(
+          Seq(-1.0, 0.0, 0.0),
+          Seq(0.0, 1.0, 0.0),
+          Seq(0.0, 0.0, 1.0)
+        ) -> "rotation must have determinant +1"
       )
-    do intercept[IllegalArgumentException](RigidTransform(invalid, zero))
+    do rejects(fragment)(RigidTransform(invalid, zero))
 
   test("inverse reverses a rotated and translated mapping using -R transpose t"):
     val transform = RigidTransform(
@@ -93,12 +99,20 @@ class RigidTransformTest extends munit.FunSuite:
 
   test("Rodrigues input rejects malformed and non-finite vectors before conversion"):
     val zero = Seq(0.0, 0.0, 0.0)
-    intercept[IllegalArgumentException](RigidTransform.fromRotationVector(Seq(0.0, 0.0), zero))
+    rejects("a rotation vector must contain three values")(
+      RigidTransform.fromRotationVector(Seq(0.0, 0.0), zero)
+    )
     for bad <- Seq(Double.NaN, Double.PositiveInfinity, Double.NegativeInfinity) do
-      intercept[IllegalArgumentException](RigidTransform.fromRotationVector(Seq(0.0, bad, 0.0), zero))
-    intercept[IllegalArgumentException](RigidTransform.fromRotationVector(zero, Seq(0.0, 0.0)))
-    intercept[IllegalArgumentException](RigidTransform.fromRotationVector(zero, Seq(0.0, Double.NaN, 0.0)))
-    intercept[IllegalArgumentException](RigidTransform.fromRotationVector(Seq.fill(3)(Double.MaxValue), zero))
+      rejects("rotation vector values must be finite")(
+        RigidTransform.fromRotationVector(Seq(0.0, bad, 0.0), zero)
+      )
+    rejects("translation must contain three values")(RigidTransform.fromRotationVector(zero, Seq(0.0, 0.0)))
+    rejects("translation values must be finite")(
+      RigidTransform.fromRotationVector(zero, Seq(0.0, Double.NaN, 0.0))
+    )
+    rejects("rotation vector length must be finite")(
+      RigidTransform.fromRotationVector(Seq.fill(3)(Double.MaxValue), zero)
+    )
 
   test("rotation vectors round-trip at zero, small angles and both sides of pi"):
     val zero = Seq(0.0, 0.0, 0.0)
@@ -188,7 +202,9 @@ class RigidTransformTest extends munit.FunSuite:
     )
 
   test("copy revalidates the rigid-transform contract"):
-    intercept[IllegalArgumentException](RigidTransform.identity.copy(translation = Seq(Double.NaN, 0.0, 0.0)))
+    rejects("translation values must be finite")(
+      RigidTransform.identity.copy(translation = Seq(Double.NaN, 0.0, 0.0))
+    )
 
   test("construction copies sequences over mutable storage, so a later edit cannot bypass validation"):
     val rows = Array(Array(1.0, 0.0, 0.0), Array(0.0, 1.0, 0.0), Array(0.0, 0.0, 1.0))

@@ -2,6 +2,8 @@ package scalacv
 
 import org.opencv.core.{Core, CvType, Mat}
 
+import scalacv.Rejects.rejects
+
 /** Every fixture here is drawn from scratch: a black Mat and the operation under test. There is no image file
   * in this repo and none may be added, and for drawing that is no loss — the assertion that matters is "did
   * these pixels change and those not", which needs a known-blank canvas rather than a photograph.
@@ -149,15 +151,15 @@ class DrawTest extends munit.FunSuite:
 
   test("a Mat with no data is a programmer error, not a CvError"):
     Managed.use(Mat()): m =>
-      intercept[IllegalArgumentException](m.drawRect(Rect(0, 0, 1, 1)))
-      intercept[IllegalArgumentException](m.drawLine(Point(0, 0), Point(1, 1)))
-      intercept[IllegalArgumentException](m.drawText("x", Point(0, 0)))
+      rejects("drawRect needs a non-empty image")(m.drawRect(Rect(0, 0, 1, 1)))
+      rejects("drawLine needs a non-empty image")(m.drawLine(Point(0, 0), Point(1, 1)))
+      rejects("drawText needs a non-empty image")(m.drawText("x", Point(0, 0)))
 
   test("a stroke narrower than a pixel is rejected before it reaches native code"):
-    intercept[IllegalArgumentException](Thickness.Stroke(0))
-    intercept[IllegalArgumentException](Thickness.Stroke(-1))
+    rejects("at least one pixel wide, got 0")(Thickness.Stroke(0))
+    rejects("at least one pixel wide, got -1")(Thickness.Stroke(-1))
     canvas(): m =>
-      intercept[IllegalArgumentException](m.drawCircle(Point(5, 5), -3))
+      rejects("negative radius, got -3")(m.drawCircle(Point(5, 5), -3))
 
   test("Thickness carries OpenCV's own sentinel for filled"):
     assertEquals(Thickness.Filled.cvValue, org.opencv.imgproc.Imgproc.FILLED)
@@ -165,22 +167,19 @@ class DrawTest extends munit.FunSuite:
 
   test("a NaN or out-of-Int-range coordinate is rejected before the JNI int cast"):
     canvas(): m =>
-      val nan = intercept[IllegalArgumentException](m.drawLine(Point(Double.NaN, 0), Point(10, 10)))
-      assert(nan.getMessage.contains("drawLine: from"), nan.getMessage)
-      intercept[IllegalArgumentException](m.drawCircle(Point(1e12, 5), 3)): Unit
-      intercept[IllegalArgumentException](m.drawArrow(Point(0, 0), Point(0, Double.PositiveInfinity))): Unit
-      intercept[IllegalArgumentException](m.drawText("x", Point(0, -1e12))): Unit
-      intercept[IllegalArgumentException](m.drawPolyline(Seq(Point(0, 0), Point(Double.NaN, 1)))): Unit
-      intercept[IllegalArgumentException](m.fillPolygon(Seq(Point(1e12, 0), Point(5, 5), Point(0, 5)))): Unit
-      intercept[IllegalArgumentException](
-        m.drawContours(Seq(Contour(Seq(Point(Double.NaN, 0), Point(1, 1)))))
-      ): Unit
+      rejects("drawLine: from")(m.drawLine(Point(Double.NaN, 0), Point(10, 10)))
+      rejects("drawCircle: center")(m.drawCircle(Point(1e12, 5), 3))
+      rejects("drawArrow: to")(m.drawArrow(Point(0, 0), Point(0, Double.PositiveInfinity)))
+      rejects("drawText: at")(m.drawText("x", Point(0, -1e12)))
+      rejects("drawPolyline: points(1)")(m.drawPolyline(Seq(Point(0, 0), Point(Double.NaN, 1))))
+      rejects("fillPolygon: points(0)")(m.fillPolygon(Seq(Point(1e12, 0), Point(5, 5), Point(0, 5))))
+      rejects("drawContours: points(0)")(m.drawContours(Seq(Contour(Seq(Point(Double.NaN, 0), Point(1, 1))))))
       assertEquals(Core.countNonZero(m), 0, "a rejected draw must not touch the canvas")
 
   test("a non-finite text scale is rejected, for drawing and for measuring"):
     canvas(): m =>
-      intercept[IllegalArgumentException](m.drawText("x", Point(10, 50), scale = Double.NaN)): Unit
-    intercept[IllegalArgumentException](Draw.textSize("x", scale = Double.PositiveInfinity)): Unit
+      rejects("drawText: scale must be finite")(m.drawText("x", Point(10, 50), scale = Double.NaN))
+    rejects("textSize: scale must be finite")(Draw.textSize("x", scale = Double.PositiveInfinity))
 
   test("a valid line still draws after the raster-range check"):
     canvas(): m =>

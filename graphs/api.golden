@@ -339,6 +339,25 @@ final class scalacv.graphs.PictureLayout
   def row$default$2(): double
   def row(scala.collection.immutable.Seq<scalacv.graphs.Picture>, double): scalacv.graphs.Picture
   def textMeasurer(): scalacv.graphs.TextMeasurer
+final class scalacv.graphs.PictureLayout.Packing
+  extends java.lang.Object
+  implements java.io.Serializable, scala.Product
+  def <init>(scala.collection.immutable.Vector<scalacv.graphs.Picture>, scala.Option<scalacv.graphs.Bounds>): void
+  def _1(): scala.collection.immutable.Vector<scalacv.graphs.Picture>
+  def _2(): scala.Option<scalacv.graphs.Bounds>
+  def accumulated(): scala.Option<scalacv.graphs.Bounds>
+  def canEqual(java.lang.Object): boolean
+  def copy$default$1(): scala.collection.immutable.Vector<scalacv.graphs.Picture>
+  def copy$default$2(): scala.Option<scalacv.graphs.Bounds>
+  def copy(scala.collection.immutable.Vector<scalacv.graphs.Picture>, scala.Option<scalacv.graphs.Bounds>): scalacv.graphs.PictureLayout$Packing
+  def equals(java.lang.Object): boolean
+  def hashCode(): int
+  def placed(): scala.collection.immutable.Vector<scalacv.graphs.Picture>
+  def productArity(): int
+  def productElement(int): java.lang.Object
+  def productElementName(int): java.lang.String
+  def productPrefix(): java.lang.String
+  def toString(): java.lang.String
 final class scalacv.graphs.PictureStyle
   extends java.lang.Object
   implements java.io.Serializable, scala.Product
@@ -518,10 +537,14 @@ object scalacv.graphs.Animation
   def gif$default$6(): scalacv.graphs.Color
   def gif$default$7(): boolean
   def gif(java.lang.String, int, int, int, double, scalacv.graphs.Color, boolean, scala.Function1<java.lang.Object, scalacv.graphs.Picture>): scala.util.Either<scalacv.CvError, java.lang.Object>
+  def gif(java.nio.file.Path, int, int, int, double, scalacv.graphs.Color, boolean, scala.Function1<java.lang.Object, scalacv.graphs.Picture>): scala.util.Either<scalacv.CvError, java.lang.Object>
+  def gif(java.nio.file.Path, int, int, int, scala.Function1<java.lang.Object, scalacv.graphs.Picture>): scala.util.Either<scalacv.CvError, java.lang.Object>
   def record$default$5(): double
   def record$default$6(): scalacv.graphs.Color
   def record$default$7(): scalacv.Codec
   def record(java.lang.String, int, int, int, double, scalacv.graphs.Color, scalacv.Codec, scala.Function1<java.lang.Object, scalacv.graphs.Picture>): scala.util.Either<scalacv.CvError, java.lang.Object>
+  def record(java.nio.file.Path, int, int, int, double, scalacv.graphs.Color, scalacv.Codec, scala.Function1<java.lang.Object, scalacv.graphs.Picture>): scala.util.Either<scalacv.CvError, java.lang.Object>
+  def record(java.nio.file.Path, int, int, int, scala.Function1<java.lang.Object, scalacv.graphs.Picture>): scala.util.Either<scalacv.CvError, java.lang.Object>
 object scalacv.graphs.Bounds
   extends java.lang.Object
   implements java.io.Serializable, scala.deriving.Mirror$Product
@@ -601,7 +624,19 @@ object scalacv.graphs.Graphics
   extends java.lang.Object
   implements java.io.Serializable
   def renderTo(scalacv.graphs.Picture, org.opencv.core.Mat): void
-  def scalacv$graphs$Graphics$$$drawPrim(scalacv.graphs.RenderPrimitive, org.opencv.core.Mat, scalacv.graphs.PictureStyle): void
+  def scalacv$graphs$Graphics$$$along(scalacv.Point, scalacv.Point, double): scalacv.Point
+  def scalacv$graphs$Graphics$$$alpha(org.opencv.core.Mat, scalacv.graphs.Color, scala.Function0<scalacv.Rect>, scala.Function1<org.opencv.core.Mat, scala.runtime.BoxedUnit>): void
+  def scalacv$graphs$Graphics$$$circlePolygon(scalacv.Point, int): scala.collection.immutable.Seq<scalacv.Point>
+  def scalacv$graphs$Graphics$$$clipAxis(scala.Tuple2<java.lang.Object, java.lang.Object>, double, double, double, double): scala.Tuple2<java.lang.Object, java.lang.Object>
+  def scalacv$graphs$Graphics$$$cvColor(scalacv.graphs.Color): org.opencv.core.Scalar
+  def scalacv$graphs$Graphics$$$displacement(scalacv.Point, scalacv.Point): scala.Tuple2<scalacv.Point, java.lang.Object>
+  def scalacv$graphs$Graphics$$$emitDashes(org.opencv.core.Mat, scalacv.Point, scalacv.Point, double, double, scalacv.graphs.Graphics$Stroke): void
+  def scalacv$graphs$Graphics$$$inkMargin(int): double
+  def scalacv$graphs$Graphics$$$lineType(scalacv.graphs.PictureStyle): int
+  def scalacv$graphs$Graphics$$$unitOf(scalacv.Point, double): scalacv.Point
+  static final val scalacv$graphs$Graphics$$$MinDashResolution: double
+  static final val scalacv$graphs$Graphics$$$Stroke: scalacv.graphs.Graphics$Stroke$
+  static final val scalacv$graphs$Graphics$$$VisibleLengthSlack: double
 object scalacv.graphs.Graphics.Stroke
   extends java.lang.Object
   implements java.io.Serializable, scala.deriving.Mirror$Product
@@ -769,6 +804,15 @@ object scalacv.graphs.PictureLayout
   def enclosing(scala.collection.immutable.Seq<scalacv.Point>): scalacv.graphs.Bounds
   def openCv(): scalacv.graphs.PictureLayout
   def textCorners(scalacv.Point, scalacv.TextMetrics): scala.collection.immutable.Seq<scalacv.Point>
+  static final val scalacv$graphs$PictureLayout$$$Packing: scalacv.graphs.PictureLayout$Packing$
+object scalacv.graphs.PictureLayout.Packing
+  extends java.lang.Object
+  implements java.io.Serializable, scala.deriving.Mirror$Product
+  def <init>(): void
+  def apply(scala.collection.immutable.Vector<scalacv.graphs.Picture>, scala.Option<scalacv.graphs.Bounds>): scalacv.graphs.PictureLayout$Packing
+  def fromProduct(scala.Product): scalacv.graphs.PictureLayout$Packing
+  def toString(): java.lang.String
+  def unapply(scalacv.graphs.PictureLayout$Packing): scalacv.graphs.PictureLayout$Packing
 object scalacv.graphs.PictureStyle
   extends java.lang.Object
   implements java.io.Serializable, scala.deriving.Mirror$Product
@@ -791,6 +835,7 @@ object scalacv.graphs.PictureTraversal
 object scalacv.graphs.Rejected
   extends java.lang.Object
   implements java.io.Serializable
+  def nonNegativeFinite(double): boolean
   def requireAll<A>(scala.collection.immutable.Seq<A>, java.lang.String, scala.Function1<A, java.lang.Object>): void
   def requireRadius(double): void
 object scalacv.graphs.RenderPrimitive

@@ -112,12 +112,13 @@ object Segmenter:
       threshold.isFinite && threshold >= 0 && threshold <= 1,
       s"threshold must be in [0,1], got $threshold"
     )
-    val dims = output.dims
+    val dims = shape.size
     require(dims == 3 || dims == 4, s"expected a [1,C,H,W] or [C,H,W] segmentation tensor, got $dims dims")
     require(dims != 4 || shape.head == 1, s"segmentation batch size must be one, got ${shape.head}")
-    val (c, h, w) =
-      if dims == 4 then (output.size(1), output.size(2), output.size(3))
-      else (output.size(0), output.size(1), output.size(2))
+    // [1, C, H, W] and [C, H, W] share their last three extents.
+    val c = shape(dims - 3)
+    val h = shape(dims - 2)
+    val w = shape(dims - 1)
     val foreground = c - 1 // the last plane is foreground for any C >= 1 (validated above)
     Producing[Image]: keep =>
       Managed.use(output.reshape(1, c)): flat => // c rows x (h*w)
@@ -154,12 +155,12 @@ extension (img: Image)
       net: Net,
       inputSize: Size,
       threshold: Float = 0.5f,
-      scaleFactor: Double = 1.0 / 255,
-      mean: Scalar = Scalar(0, 0, 0),
-      swapRB: Boolean = true
+      scaleFactor: Double = Dnn.RgbUnitScale.scaleFactor,
+      mean: Scalar = Dnn.RgbUnitScale.mean,
+      swapRB: Boolean = Dnn.RgbUnitScale.swapRB
   ): Image =
     Producing[Image]: keep =>
-      Dnn.infer(net, img.mat, inputSize, scaleFactor, mean, swapRB): out =>
+      Dnn.infer(net, img.mat, inputSize, Dnn.BlobOptions(scaleFactor, mean, swapRB)): out =>
         keep(Segmenter.decodeMask(out, img.size, threshold))
 
   /** Video-conferencing blur: keeps the person (where `mask` is white) sharp and blurs the background,

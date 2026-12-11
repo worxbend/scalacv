@@ -17,8 +17,8 @@ private[scalacv] object Interop:
     require(
       mat.depth == CvType.CV_8U,
       s"toBufferedImage needs an 8-bit image, got depth ${mat.depth}. A 16-bit or float image — a depth or " +
-        "disparity map, a raw filter response — has to be brought to 8-bit first: `normalize` rescales it to " +
-        "0–255 grey, `colorMap` renders it in false colour."
+        "disparity map, a raw filter response — has to be brought to 8-bit first: `normalize` rescales " +
+        "it to 0–255 grey, `colorMap` renders it in false colour."
     )
     require(!mat.empty(), "toBufferedImage needs a non-empty image")
     require(
@@ -42,10 +42,11 @@ private[scalacv] object Interop:
   def toMat(image: BufferedImage): Mat =
     val w = image.getWidth
     val h = image.getHeight
-    // Guard the fill: this is the one raw native allocation in the read path with no Managed wrapping it, so a
-    // broken raster, an oversized `put`, or a failing `drawImage` between allocating the Mat and returning it
-    // would otherwise strand a native buffer with no owner. fillNative frees it on any throw before it escapes.
-    Mats.fillNative(Cv.orThrow("Interop.toMat")(Mat(h, w, CvType.CV_8UC3))): mat =>
+    // Guard the fill: this is the one raw native allocation in the read path with no Managed wrapping it, so
+    // a broken raster, an oversized `put`, or a failing `drawImage` between allocating the Mat and returning
+    // it would otherwise strand a native buffer with no owner. fillNative frees it on any throw before it
+    // escapes.
+    Mats.fillNative("Interop.toMat")(Mat(h, w, CvType.CV_8UC3)): mat =>
       // A TYPE_3BYTE_BGR source already stores bytes in exactly the B,G,R interleaving CV_8UC3 wants —
       // that is the very layout the general path below draws *into* — so its backing array copies straight
       // in, skipping a second BufferedImage and a full Graphics2D redraw. This is the round-trip out of

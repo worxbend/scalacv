@@ -45,7 +45,8 @@ final class Recorder private (
   def write(frame: Mat): Either[CvError, Unit] =
     require(
       frame.cols == size.width.toInt && frame.rows == size.height.toInt,
-      s"frame ${frame.cols}x${frame.rows} does not match the recorder's ${size.width.toInt}x${size.height.toInt}"
+      s"frame ${frame.cols}x${frame.rows} does not match the recorder's " +
+        s"${size.width.toInt}x${size.height.toInt}"
     )
     // `VideoWriter.write` returns void and the encoder never inspects the depth, so a CV_32F or CV_16S frame
     // is accepted, its raw bytes reinterpreted as 8-bit pixels, and a playable file of noise is produced with
@@ -103,7 +104,8 @@ object Recorder:
       color: Boolean = true
   ): Either[CvError, Recorder] =
     require(fps.isFinite && fps > 0, s"fps must be positive and finite, got $fps")
-    // Checked after truncation, the way VideoWriter reads it: Size(0.5, 0.5) is positive and opens a 0x0 writer.
+    // Checked after truncation, the way VideoWriter reads it: Size(0.5, 0.5) is positive and opens a 0x0
+    // writer.
     require(
       size.width.toInt > 0 && size.height.toInt > 0,
       s"a recorder needs a frame size of at least one whole pixel per side, got $size"
@@ -120,9 +122,9 @@ object Recorder:
             Left(
               CvError.LoadFailed(
                 path,
-                s"VideoWriter could not open with codec $codec — the codec may be unavailable in this OpenCV " +
-                  "build, or the path may not be writable. Try Codec.Mjpg with an .avi extension, which " +
-                  "encodes with the built-in codecs."
+                s"VideoWriter could not open with codec $codec — the codec may be unavailable in this " +
+                  "OpenCV build, or the path may not be writable. Try Codec.Mjpg with an .avi extension, " +
+                  "which encodes with the built-in codecs."
               )
             )
 
@@ -154,7 +156,7 @@ object Recorder:
       codec: Codec = Codec.Mjpg,
       color: Boolean = true
   )(use: Recorder => A): Either[CvError, A] =
-    Scoped.using(open(path, size, fps, codec, color), "recorder")(use)
+    Scoped.using(open(path, size, fps, codec, color), s"Recorder.using('$path')")(use)
 
   /** The `String` `using` for a `java.nio.file.Path`, with the default fps, codec and colour; OpenCV opens
     * video by native path string, so the `Path` must be on the default filesystem.

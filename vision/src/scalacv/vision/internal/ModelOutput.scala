@@ -13,3 +13,9 @@ private[vision] object ModelOutput:
   /** The error for a model output that does not match what `operation` decodes. */
   def mismatch(operation: String, detail: String): CvError =
     CvError.NativeCall(operation, IllegalStateException(detail))
+
+  /** [[mismatch]] for an output from a model other than the `model` this API decodes: `detail` (a full
+    * sentence) followed by that diagnosis.
+    */
+  def mismatch(operation: String, detail: String, model: String): CvError =
+    mismatch(operation, s"$detail This is not the $model this API decodes.")

@@ -320,20 +320,26 @@ object FaceDetect:
       val status = Cv.orThrow("FaceDetectorYN.detect")(detector.detect(image, faces))
       // faces stays a 0x0 Mat when nothing was found, so cols() is 0 too — the empty() check has to come
       // before the column-count check or every blank frame looks like a corrupt model.
-      if status <= 0 || faces.empty() || faces.rows == 0 then Seq.empty
-      else if faces.cols != ResultColumns || faces.depth() != CvType.CV_32F then
-        throw internal.ModelOutput.mismatch(
-          "decoding the FaceDetectorYN result",
-          s"expected $ResultColumns CV_32F columns (x, y, w, h, 5 landmark pairs, score) but the model " +
-            s"produced ${faces.cols} of ${CvType.typeToString(faces.`type`())}. " +
-            "This is not the YuNet this API decodes."
-        )
-      else
-        val row = Array.ofDim[Float](ResultColumns)
-        (0 until faces.rows).map { r =>
-          faces.get(r, 0, row)
-          fromRow(row)
-        }.toSeq
+      if status <= 0 || faces.empty() then Seq.empty
+      else decodeFaces(faces)
+
+  /** The [[Face]]s in YuNet's non-empty result Mat, one per row, after checking it is the shape YuNet makes.
+    *
+    * @throws CvError.NativeCall
+    *   if `faces` is not `ResultColumns` wide or not `CV_32F`.
+    */
+  private def decodeFaces(faces: Mat): Seq[Face] =
+    if faces.cols != ResultColumns || faces.depth() != CvType.CV_32F then
+      throw internal.ModelOutput.mismatch(
+        "decoding the FaceDetectorYN result",
+        s"expected $ResultColumns CV_32F columns (x, y, w, h, 5 landmark pairs, score) but the model " +
+          s"produced ${faces.cols} of ${CvType.typeToString(faces.`type`())}.",
+        "YuNet"
+      )
+    val row = Array.ofDim[Float](ResultColumns)
+    (0 until faces.rows).map: r =>
+      faces.get(r, 0, row)
+      fromRow(row)
 
   /** Downloads the YuNet model into the directory `into` and returns the file it wrote.
     *
@@ -389,4 +395,4 @@ extension (img: Image)
     img.paint: m =>
       faces.foreach: f =>
         m.drawRect(f.box, color)
-        f.landmarks.foreach(p => m.drawCircle(p, 2, color, Thickness.Filled))
+        f.landmarks.foreach(p => m.drawCircle(p, internal.Overlay.LandmarkRadius, color, Thickness.Filled))

@@ -78,11 +78,11 @@ final class Camera private[scalacv] (private val handle: Managed[VideoCapture], 
     *   if `attemptsPerFrame` is less than 1.
     */
   def snapshot(attemptsPerFrame: Int = DefaultAttemptsPerFrame): Either[CvError, Image] =
-    Cv.attempt("snapshot"):
-      Video.framesCopied(handle.get, attemptsPerFrame)(_.nextOption()) match
-        case Some(frame) => Image.wrap(frame)
-        case None =>
-          throw CvError.EndOfStream(sourceLabel, "the stream ended or the device delivered nothing")
+    Cv.attempt(s"snapshot($sourceLabel)")(Video.framesCopied(handle.get, attemptsPerFrame)(_.nextOption()))
+      .flatMap(
+        _.map(Image.wrap)
+          .toRight(CvError.EndOfStream(sourceLabel, "the stream ended or the device delivered nothing"))
+      )
 
   /** Runs `f` over every frame, each as an owned [[Image]] that is **closed for you** when `f` returns.
     *
@@ -153,8 +153,8 @@ final class Camera private[scalacv] (private val handle: Managed[VideoCapture], 
     *   default of 3 tolerates a flaky live camera; a finite file source can set `1` to avoid the extra
     *   blocking reads at EOF.
     * @throws IllegalArgumentException
-    *   if `transform` returns a frame that is not 8-bit ([[Recorder.write]] rejects it), or if
-    *   `attemptsPerFrame` is less than 1.
+    *   if `transform` returns a frame that is not 8-bit ([[Recorder.write]] rejects it), if
+    *   `attemptsPerFrame` is less than 1, or if `fps` is infinite.
     */
   def recordTo(
       path: String,
@@ -165,7 +165,10 @@ final class Camera private[scalacv] (private val handle: Managed[VideoCapture], 
       transform: Image => Image
   ): Either[CvError, Long] =
     val source = info
-    val outFps = if fps > 0 then fps else if source.fps > 0 then source.fps else FallbackFps
+    // The backend's fps is advisory, like its 0x0 size: a non-finite claim is not trusted, so it cannot reach
+    // Recorder.open's finite-fps precondition and escape as an IllegalArgumentException.
+    val outFps =
+      if fps > 0 then fps else if source.fps.isFinite && source.fps > 0 then source.fps else FallbackFps
     val sink = Camera.RecordingSink(path, outFps, codec)
     // One attempt around the whole block, recorder close included: a CvError passes through as the Left, and
     // a raw native failure from `transform` or from closing the recorder becomes a NativeCall rather than
@@ -251,14 +254,14 @@ object Camera:
     */
   def using[A](index: Int, options: CaptureOptions = CaptureOptions.Default)(
       use: Camera => A
-  ): Either[CvError, A] = Scoped.using(open(index, options), "camera")(use)
+  ): Either[CvError, A] = Scoped.using(open(index, options), s"Camera.using(camera $index)")(use)
 
   /** Opens `source`, runs `use`, and closes the camera afterwards. The body runs inside [[Cv.attempt]] for
     * the reason given on [[using]].
     */
   def usingFile[A](source: String, options: CaptureOptions = CaptureOptions.Default)(
       use: Camera => A
-  ): Either[CvError, A] = Scoped.using(openFile(source, options), "camera")(use)
+  ): Either[CvError, A] = Scoped.using(openFile(source, options), s"Camera.usingFile('$source')")(use)
 
   /** The `String` `usingFile` for a `java.nio.file.Path`, with the default options; OpenCV opens video by
     * native path string, so the `Path` must be on the default filesystem.

@@ -92,7 +92,7 @@ object PoseEstimator:
       val kps = (0 until k).map: i =>
         flat.get(i, 0, row)
         Keypoint(topology.names(i), Point(row(1) * imageSize.width, row(0) * imageSize.height), row(2))
-      Pose(kps.toSeq, topology)
+      Pose(kps, topology)
 
   /** `[1, K, H, W]` — one heatmap per keypoint; each keypoint is the arg-max of its plane. OpenPose. */
   private def decodeHeatmap(output: Mat, imageSize: Size, topology: PoseTopology): Pose =
@@ -104,12 +104,12 @@ object PoseEstimator:
     if shape.size != 4 then
       throw layoutMismatch(
         KeypointLayout.Heatmap,
-        s"expected a 4-D [1, K, H, W] heatmap tensor but the model produced a ${output.dims()}-D output."
+        s"expected a 4-D [1, K, H, W] heatmap tensor but the model produced a ${shape.size}-D output."
       )
     require(shape.head == 1, s"heatmap batch size must be one, got ${shape.head}")
-    val k = output.size(1)
-    val h = output.size(2)
-    val w = output.size(3)
+    val k = shape(1)
+    val h = shape(2)
+    val w = shape(3)
     // A plane count that disagrees with the topology is a malformed model output, the same failure class as
     // the dims check above — so it is the same NativeCall, not a programmer-error IllegalArgumentException.
     if k != topology.size then
@@ -129,7 +129,7 @@ object PoseEstimator:
           Point(px.toDouble / w * imageSize.width, py.toDouble / h * imageSize.height),
           score
         )
-      Pose(kps.toSeq, topology)
+      Pose(kps, topology)
 
   /** The index of the highest score in `plane` and that score, NaN-safe. */
   private def argMax(plane: Array[Float]): (Int, Float) =
@@ -197,9 +197,9 @@ extension (img: Image)
       inputSize: Size,
       layout: KeypointLayout,
       topology: PoseTopology = PoseTopology.CocoBody17,
-      scaleFactor: Double = 1.0 / 255,
-      mean: Scalar = Scalar(0, 0, 0),
-      swapRB: Boolean = true
+      scaleFactor: Double = Dnn.RgbUnitScale.scaleFactor,
+      mean: Scalar = Dnn.RgbUnitScale.mean,
+      swapRB: Boolean = Dnn.RgbUnitScale.swapRB
   ): Pose =
-    Dnn.infer(net, img.mat, inputSize, scaleFactor, mean, swapRB): out =>
+    Dnn.infer(net, img.mat, inputSize, Dnn.BlobOptions(scaleFactor, mean, swapRB)): out =>
       PoseEstimator.decode(out, img.size, layout, topology)

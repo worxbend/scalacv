@@ -317,9 +317,10 @@ object Video:
     * callbacks still transfer all outstanding owners, even those omitted from the return value.
     *
     * {{{
-    * val firstThree = Video.framesCopied(c)(_.take(3).toVector)
-    * try firstThree.foreach(m => process(m.get))
-    * finally firstThree.foreach(_.release())
+    * Using.Manager { use =>
+    *   val frames = Video.framesCopied(c)(_.take(3).toVector).map(use(_))
+    *   frames.foreach(m => process(m.get))
+    * }
     * }}}
     *
     * @throws IllegalArgumentException
@@ -384,7 +385,8 @@ object Video:
     val pairs =
       pair(Videoio.CAP_PROP_OPEN_TIMEOUT_MSEC, options.openTimeout) ++
         pair(Videoio.CAP_PROP_READ_TIMEOUT_MSEC, options.readTimeout)
-    if pairs.isEmpty then None else Some(Managed(Mats.fillNative(MatOfInt())(_.fromArray(pairs*))))
+    if pairs.isEmpty then None
+    else Some(Managed(Mats.fillNative("Video.timeoutParams")(MatOfInt())(_.fromArray(pairs*))))
 
   /** Runs a speculative open. Exception mode is on at this point, so a backend that rejects the timeout
     * parameters throws rather than returning `false`; both mean the same thing here — try again without them
@@ -527,7 +529,8 @@ object Video:
               "the capture has no more frames; the stream ended or the backend stopped delivering"
             else
               "this frame iterator belongs to a Video.frames block that has already returned; its buffer " +
-                "was released with the block. Use Video.framesCopied if you need frames that outlive the scope."
+                "was released with the block. Use Video.framesCopied if you need frames that outlive the " +
+                "scope."
           )
 
     /** The frame waiting to be handed out, decoding the next one only when none is waiting. */

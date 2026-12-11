@@ -75,11 +75,10 @@ object Kalman:
     )
     // Owned from construction: if any of the get_*/put setup below throws, the filter is freed rather than
     // stranded (it holds no public release(), so a leak would need the delete bridge to reclaim).
-    val handle = Managed(
-      internal.NativeFactory
-        .create("KalmanFilter", "OpenCV returned no Kalman filter")(KalmanFilter(4, 2, 0))
-        .getOrThrow
-    )
+    val handle =
+      internal.NativeFactory.managed("KalmanFilter", "OpenCV returned no Kalman filter")(
+        KalmanFilter(4, 2, 0)
+      )
     Cleanup.releasingOnFailure(handle.release()):
       val kf = handle.get
       Cv.orThrow("Kalman.point"):

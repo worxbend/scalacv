@@ -5,6 +5,8 @@ import scala.util.Using
 import org.opencv.core.{CvType, Mat, Point as CvPoint, Scalar as CvScalar}
 import org.opencv.imgproc.Imgproc
 
+import scalacv.TestEither.orFail
+
 /** Fixtures are drawn, not loaded. There is no test image in this repo by design, and a synthetic one is also
   * the only way to assert an *exact* bounding rect.
   */
@@ -132,7 +134,7 @@ class ContoursTest extends munit.FunSuite:
     Using.resource(Managed(blackCanvas())): canvas =>
       fill(canvas.get, boxA) // corners at pixel centres (10,10)..(49,39)
       val c = canvas.get.findContours().head
-      val Some(centre) = c.centroid: @unchecked
+      val centre = c.centroid.orFail("a centroid for the filled rectangle")
       assertEqualsDouble(centre.x, (10 + 49) / 2.0, 0.5)
       assertEqualsDouble(centre.y, (10 + 39) / 2.0, 0.5)
 

@@ -180,7 +180,7 @@ class ModelCacheTest extends munit.FunSuite:
       // Sixty-five distinct candidates guarantee a pair in the 64 persistent stripes.
       val pair = (0 until 65)
         .map(i => s"stripe-collision-$i".getBytes(UTF_8))
-        .groupBy(bytes => stripeOf(hash(bytes)))
+        .groupBy(bytes => ModelCache.lockFileName(hash(bytes)))
         .values
         .find(_.size > 1)
         .get
@@ -190,7 +190,7 @@ class ModelCacheTest extends munit.FunSuite:
       val firstDigest = hash(firstBytes)
       val secondDigest = hash(secondBytes)
       assertNotEquals(firstDigest, secondDigest)
-      assertEquals(stripeOf(firstDigest), stripeOf(secondDigest))
+      assertEquals(ModelCache.lockFileName(firstDigest), ModelCache.lockFileName(secondDigest))
       val second = source(dir, new String(secondBytes, UTF_8))
       val root = dir.resolve("cache")
       withServer(firstBytes): server =>
@@ -279,9 +279,6 @@ class ModelCacheTest extends munit.FunSuite:
   private def waitingOnStripe(thread: Thread): Boolean =
     thread.getStackTrace.exists(_.getMethodName == "lockInterruptibly")
 
-  /** The lock stripe, in-JVM and persistent alike, that `digest` maps to. */
-  private def stripeOf(digest: String): Int = Math.floorMod(digest.hashCode, ModelCache.StripeCount)
-
   /** Where the cache publishes `spec` under `root`. */
   private def entryPath(root: Path, spec: ModelSpec): Path =
     root.resolve("sha256").resolve(spec.sha256.get).resolve(spec.fileName)
@@ -362,7 +359,7 @@ class ModelCacheTest extends munit.FunSuite:
       val spec = source(dir, "file-lock cancellation")
       val root = dir.resolve("cache")
       val locks = Files.createDirectories(root.resolve(".locks"))
-      val lock = locks.resolve(s"${stripeOf(spec.sha256.get)}.lock")
+      val lock = locks.resolve(ModelCache.lockFileName(spec.sha256.get))
       val ready = dir.resolve("ready")
       val process = child(dir, "lock", lock.toString, ready.toString)
       var worker: Option[Thread] = None

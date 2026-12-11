@@ -359,7 +359,7 @@ class VideoTest extends SuiteTempDirectories:
       case Right(capture) =>
         capture.use: c =>
           val i = Video.info(c)
-          // Two attempts per frame: a camera may drop one without the stream being over.
+          // Three attempts per frame: a camera may drop one without the stream being over.
           val sizes = Video.frames(c, attemptsPerFrame = 3)(_.take(3).map(m => (m.cols, m.rows)).toVector)
           assert(sizes.nonEmpty, "the camera opened but delivered no frames")
           assert(

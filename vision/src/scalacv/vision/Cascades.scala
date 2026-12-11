@@ -89,6 +89,13 @@ object Cascades:
 
   private val ResourceDir = "share/opencv4/haarcascades"
 
+  /** The default pyramid growth per level for `Mat.detect` and `Image.detectHaar`. */
+  private[vision] inline val DefaultScaleFactor = 1.1
+
+  /** The default number of overlapping detections a candidate needs for `Mat.detect` and `Image.detectHaar`.
+    */
+  private[vision] inline val DefaultMinNeighbors = 3
+
   /** Extracts a cascade from the classifier jar and returns the file on disk.
     *
     * Needs no native library: this is pure resource extraction, so it can be called before `OpenCv.load()`.
@@ -190,8 +197,8 @@ extension (mat: Mat)
     */
   def detect(
       classifier: CascadeClassifier,
-      scaleFactor: Double = 1.1,
-      minNeighbors: Int = 3,
+      scaleFactor: Double = Cascades.DefaultScaleFactor,
+      minNeighbors: Int = Cascades.DefaultMinNeighbors,
       minSize: Option[Size] = None
   ): Seq[Rect] =
     require(scaleFactor > 1.0, s"scaleFactor must be greater than 1, was $scaleFactor")
@@ -219,7 +226,7 @@ extension (img: Image)
     */
   def detectHaar(
       classifier: CascadeClassifier,
-      scaleFactor: Double = 1.1,
-      minNeighbors: Int = 3,
+      scaleFactor: Double = Cascades.DefaultScaleFactor,
+      minNeighbors: Int = Cascades.DefaultMinNeighbors,
       minSize: Option[Size] = None
   ): Seq[Rect] = img.mat.detect(classifier, scaleFactor, minNeighbors, minSize)

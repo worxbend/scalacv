@@ -21,7 +21,7 @@ import scala.util.Using
   val clip = clipPath.toString
   val edges = edgesPath.toString
 
-  Cleanup.releasingAfter(Cleanup.releaseAll(Seq(clipPath, edgesPath, dir))(Files.deleteIfExists(_): Unit)):
+  Cleanup.releasingEachAfter(Seq(clipPath, edgesPath, dir))(Files.deleteIfExists(_): Unit):
     // 1. Record `frameCount` synthetic frames (a circle sweeping across the frame) with the built-in MJPG
     //    codec. A failed write throws inside `Recorder.using`, which folds it into the `Left` that skips step 2.
     val recorded =

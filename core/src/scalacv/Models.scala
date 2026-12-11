@@ -115,9 +115,9 @@ object Models:
     * prior target unchanged rather than falling back to a potentially partial copy. For coordinated,
     * content-addressed storage, opt in to [[fetchCached]].
     *
-    * `spec.fileName` must be a single path component — see `isSafeFileName`. A name that would resolve
-    * outside `into` (`../x`, an absolute path) or below it (`sub/x`) is a `Left(CvError.LoadFailed)` returned
-    * before the cache is consulted or the directory created, never a write somewhere else.
+    * `spec.fileName` must be a single path component — see [[ModelSpec]] for the rule. A name that would
+    * resolve outside `into` (`../x`, an absolute path) or below it (`sub/x`) is a `Left(CvError.LoadFailed)`
+    * returned before the cache is consulted or the directory created, never a write somewhere else.
     */
   def fetch(spec: ModelSpec, into: Path): Either[CvError, Path] = fetch(spec, into, RequestTimeout)
 
@@ -138,10 +138,10 @@ object Models:
       resolveTarget(spec, into).flatMap: target =>
         if cacheHit(spec, target) then Right(target)
         else
-          // Only this one step belongs under the `catch` below. A wider `try` would take a failure raised while
-          // downloading — a temp file that could not be created, a mirror that refused the connection — and
-          // report it as "could not create the download directory", pointing the reader at the step that had
-          // demonstrably just succeeded. `fetchFirst` reports its own failures, per mirror.
+          // Only this one step belongs under the `catch` below. A wider `try` would take a failure raised
+          // while downloading — a temp file that could not be created, a mirror that refused the connection —
+          // and report it as "could not create the download directory", pointing the reader at the step that
+          // had demonstrably just succeeded. `fetchFirst` reports its own failures, per mirror.
           val prepared: Either[CvError, Path] =
             try Right(Files.createDirectories(into))
             catch

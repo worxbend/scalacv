@@ -61,4 +61,4 @@ extension (self: Mat)
     if a > 45.0 then a - 90.0 else if a <= -45.0 then a + 90.0 else a
 
 /** The smallest tilt, in degrees, worth a resampling warp; anything flatter is returned as a plain copy. */
-private val MinSkewDegrees = 0.1
+private inline val MinSkewDegrees = 0.1

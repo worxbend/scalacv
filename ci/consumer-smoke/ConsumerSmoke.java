@@ -26,14 +26,11 @@ public class ConsumerSmoke {
     }
     m.release();
 
-    // Link one public type from vision and one from graphs, so a failure to resolve either published
-    // artifact surfaces here rather than passing silently. Class literals force both the compile-time
-    // classpath entry and the runtime class load.
-    Class<?> visionType = scalacv.vision.QrCode.class;
-    Class<?> graphsType = scalacv.graphs.Color.class;
-    if (visionType == null || graphsType == null) {
-      throw new RuntimeException("vision/graphs types did not link");
-    }
+    // Link one public type from vision and one from graphs. Class literals force both the compile-time
+    // classpath entry and the runtime class load, so a published artifact that does not resolve fails
+    // javac, or throws NoClassDefFoundError here at run time -- a class literal is never null.
+    System.out.println(
+        "LINKED=" + scalacv.vision.QrCode.class.getName() + "," + scalacv.graphs.Color.class.getName());
 
     // The OpenCV coordinate the library was built against; run.sh pins its own natives coordinate to
     // this line so the two cannot drift apart unnoticed.

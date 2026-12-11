@@ -23,6 +23,22 @@ class ReleaseValidationTest(unittest.TestCase):
             with self.subTest(tag=tag), self.assertRaises(ValueError):
                 release.validate_versions(tag, dict.fromkeys(release.MODULES, tag[1:]))
 
+    def test_validate_tag_returns_the_version_and_rejects_snapshots(self):
+        self.assertEqual("0.5.0-RC.1", release.validate_tag("v0.5.0-RC.1"))
+        for tag in ("master", "v0.4.3-SNAPSHOT", "v0.4.3-snapshot"):
+            with self.subTest(tag=tag), self.assertRaises(ValueError):
+                release.validate_tag(tag)
+
+    def test_release_tag_from_env_requires_a_tag_ref_with_a_release_name(self):
+        with patch.dict(os.environ, {"GITHUB_REF_TYPE": "tag", "GITHUB_REF_NAME": "v0.4.3"}, clear=True):
+            self.assertEqual("v0.4.3", release.release_tag_from_env("boom"))
+        for env in ({"GITHUB_REF_TYPE": "branch", "GITHUB_REF_NAME": "v0.4.3"},
+                    {"GITHUB_REF_TYPE": "tag", "GITHUB_REF_NAME": "v0.4"},
+                    {"GITHUB_REF_TYPE": "tag"}, {}):
+            with self.subTest(env=env), patch.dict(os.environ, env, clear=True):
+                with self.assertRaisesRegex(ValueError, "^boom$"):
+                    release.release_tag_from_env("boom")
+
     def test_rejects_dirty_stale_or_incomplete_versions(self):
         for bad in ("0.4.2", "0.4.3-DIRTY123", None):
             versions = dict.fromkeys(release.MODULES, "0.4.3")

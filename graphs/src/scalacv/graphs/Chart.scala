@@ -87,8 +87,8 @@ object Chart:
     * on top of its own fill — so they share one definition. Were each to derive it, a later change to the
     * scaling on one side would let a fill drift away from its own outline, with nothing to catch it.
     *
-    * Callers are responsible for the `values.sizeIs < 2` guard: with fewer than two points the
-    * `values.size - 1` divisor is zero, and there is no line to draw anyway.
+    * Only [[series]] calls this, after its `values.sizeIs < 2` guard: the `values.size - 1` divisor is zero
+    * below two points.
     */
   private def seriesPoints(values: Seq[Double], width: Int, height: Int): Seq[Point] =
     val peak = peakMagnitude(values)
@@ -97,6 +97,13 @@ object Chart:
     values.zipWithIndex.map { (v, i) =>
       Point(i.toDouble / last * width, height - math.abs(v) / peak * plot)
     }
+
+  /** The validation and empty-series handling [[line]] and [[area]] share; `draw` gets [[seriesPoints]]. */
+  private def series(values: Seq[Double], width: Int, height: Int)(draw: Seq[Point] => Picture): Picture =
+    requireBox(width, height)
+    requireFinite(values)
+    if values.sizeIs < 2 then Picture.empty
+    else draw(seriesPoints(values, width, height))
 
   /** A line chart of `values` across the width (scaled to the largest magnitude).
     *
@@ -114,12 +121,9 @@ object Chart:
       color: Color = Color.Green,
       strokeWidth: Int = 2
   ): Picture =
-    requireBox(width, height)
-    requireFinite(values)
-    if values.sizeIs < 2 then Picture.empty
-    else
-      val points = seriesPoints(values, width, height)
+    series(values, width, height)(points =>
       Picture.polyline(points).strokeColor(color).strokeWidth(strokeWidth)
+    )
 
   /** A scatter plot of `(x, y)` data, its range mapped into the box. Marker radii shrink to half the shorter
     * dimension when necessary to keep geometry inside the box.
@@ -164,11 +168,7 @@ object Chart:
       color: Color = Color.Blue,
       strokeWidth: Int = 2
   ): Picture =
-    requireBox(width, height)
-    requireFinite(values)
-    if values.sizeIs < 2 then Picture.empty
-    else
-      val top = seriesPoints(values, width, height)
+    series(values, width, height): top =>
       val filled = (Point(0, height.toDouble) +: top) :+ Point(width.toDouble, height.toDouble)
       Picture
         .polyline(top)

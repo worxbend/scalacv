@@ -90,7 +90,8 @@ private[scalacv] object Pnp:
   )(decode: (Managed.Scope, Mat, Mat) => A): Either[CvError, Option[A]] =
     require(
       objectPoints.size == imagePoints.size,
-      s"need one image point per object point, got ${objectPoints.size} object and ${imagePoints.size} image points"
+      s"need one image point per object point, got ${objectPoints.size} object and " +
+        s"${imagePoints.size} image points"
     )
     val world = objectPoints.map(p => Vector(p.x, p.y, p.z))
     val pixels = imagePoints.map(p => Vector(p.x, p.y, 0.0))
@@ -99,26 +100,28 @@ private[scalacv] object Pnp:
       hasPlane(world) && hasPlane(pixels)
     if !wellPosed then Right(None)
     else
-      Managed.scope: own =>
-        val camera = own(intrinsics.cameraMatrix)
-        val distortion = own(intrinsics.distCoeffs)
-        val rvec = own(Mat())
-        val tvec = own(Mat())
+      // The whole scope runs inside the attempt: staging the intrinsics, the output vectors and the point
+      // Mats is native work that can fail too, and so can the scope's releases.
+      Cv.attempt(s"solvePnP($solver)"):
+        Managed.scope: own =>
+          val camera = own(intrinsics.cameraMatrix)
+          val distortion = own(intrinsics.distCoeffs)
+          val rvec = own(Mat())
+          val tvec = own(Mat())
 
-        // Whether the solved pose puts every point in front of the camera and reprojects onto `imagePoints`.
-        def isAcceptable(obj: MatOfPoint3f): Boolean =
-          val rotation = own(Mat())
-          Calib3d.Rodrigues(rvec, rotation)
-          val r = Mats.readMatrix(rotation, 3, 3)
-          val t = Mats.readColumn(tvec, 3)
-          val inFront =
-            obj.toArray.forall(p => r(2)(0) * p.x + r(2)(1) * p.y + r(2)(2) * p.z + t(2) > InFrontEpsilon)
-          val projected = own(MatOfPoint2f())
-          Calib3d.projectPoints(obj, rvec, tvec, camera, distortion, projected)
-          inFront && withinReprojectionGate(projected, imagePoints)
+          // Whether the solved pose puts every point in front of the camera and reprojects onto
+          // `imagePoints`.
+          def isAcceptable(obj: MatOfPoint3f): Boolean =
+            val rotation = own(Mat())
+            Calib3d.Rodrigues(rvec, rotation)
+            val r = Mats.readMatrix(rotation, 3, 3)
+            val t = Mats.readColumn(tvec, 3)
+            val inFront =
+              obj.toArray.forall(p => r(2)(0) * p.x + r(2)(1) * p.y + r(2)(2) * p.z + t(2) > InFrontEpsilon)
+            val projected = own(MatOfPoint2f())
+            Calib3d.projectPoints(obj, rvec, tvec, camera, distortion, projected)
+            inFront && withinReprojectionGate(projected, imagePoints)
 
-        // The point Mats are staged inside the attempt: filling them is native work that can fail too.
-        Cv.attempt(s"solvePnP($solver)"):
           val obj = own(MatOfPoint3f())
           obj.fromArray(objectPoints.iterator.map(_.toCv).toArray*)
           val img = own(MatOfPoint2f())

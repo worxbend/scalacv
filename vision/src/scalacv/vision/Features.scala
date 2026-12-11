@@ -54,20 +54,19 @@ object Features:
     require(maxFeatures > 0, s"maxFeatures must be positive, got $maxFeatures")
     Producing[Descriptors]: keep =>
       Mats.withGrayscale(image.mat): gray =>
-        val created = internal.NativeFactory
-          .create("ORB.create", "OpenCV returned no ORB detector")(ORB.create(maxFeatures))
-          .getOrThrow
-        Managed(created).use: orb =>
-          Managed.use(MatOfKeyPoint()): keypoints =>
-            val descriptors = Mat() // transferred to the returned Descriptors, so not released here
-            // Until that transfer nobody else owns it, so a failure frees it here.
-            Cleanup.releasingOnFailure(descriptors.release()):
-              Managed.use(Mat()): noMask =>
-                Cv.orThrow("ORB.detectAndCompute")(
-                  orb.detectAndCompute(gray, noMask, keypoints, descriptors)
-                )
-              val points = keypoints.toArray.map(kp => Point.from(kp.pt)).toSeq
-              keep(new Descriptors(points, Managed(descriptors)))
+        internal.NativeFactory
+          .managed("ORB.create", "OpenCV returned no ORB detector")(ORB.create(maxFeatures))
+          .use: orb =>
+            Managed.use(MatOfKeyPoint()): keypoints =>
+              val descriptors = Mat() // transferred to the returned Descriptors, so not released here
+              // Until that transfer nobody else owns it, so a failure frees it here.
+              Cleanup.releasingOnFailure(descriptors.release()):
+                Managed.use(Mat()): noMask =>
+                  Cv.orThrow("ORB.detectAndCompute")(
+                    orb.detectAndCompute(gray, noMask, keypoints, descriptors)
+                  )
+                val points = keypoints.toArray.map(kp => Point.from(kp.pt)).toSeq
+                keep(new Descriptors(points, Managed(descriptors)))
 
   /** Matches two descriptor sets with a brute-force Hamming matcher and cross-check (each match is mutually
     * best), keeps those within `maxDistance`, and returns them best (smallest distance) first.
@@ -105,12 +104,12 @@ object Features:
   ): A =
     var shared: Option[Managed[BFMatcher]] = None
     def matcher(): BFMatcher =
-      shared
-        .getOrElse:
+      shared match
+        case Some(m) => m.get
+        case None =>
           val created = Managed(newMatcher())
           shared = Some(created)
-          created
-        .get
+          created.get
     def count(a: Descriptors, b: Descriptors): Int =
       if a.isEmpty || b.isEmpty then 0
       else matchWith(matcher(), a, b)(_.count(_.distance <= maxDistance))
@@ -121,11 +120,9 @@ object Features:
     else Managed(newMatcher()).use(matchWith(_, a, b)(f))
 
   private def newMatcher(): BFMatcher =
-    internal.NativeFactory
-      .create("BFMatcher.create", "OpenCV returned no brute-force matcher")(
-        BFMatcher.create(Core.NORM_HAMMING, true)
-      )
-      .getOrThrow
+    internal.NativeFactory.createOrThrow("BFMatcher.create", "OpenCV returned no brute-force matcher")(
+      BFMatcher.create(Core.NORM_HAMMING, true)
+    )
 
   private def matchWith[A](matcher: BFMatcher, a: Descriptors, b: Descriptors)(f: Array[DMatch] => A): A =
     Managed.use(MatOfDMatch()): dm =>

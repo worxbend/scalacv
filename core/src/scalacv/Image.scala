@@ -133,13 +133,21 @@ final class Image private (private val handle: Managed[Mat]) extends AutoCloseab
     if radius == 0 then Image(handle.move())
     else transform(_.gaussianBlur(Size(side.toDouble, side.toDouble)))
 
-  /** Gaussian blur with an explicit kernel and sigmas — the mid-level `Ops` signature. */
+  /** Gaussian blur with an explicit kernel and sigmas — the mid-level `Ops` signature.
+    *
+    * @throws IllegalArgumentException
+    *   as the mid-level `gaussianBlur`: if `kernel` is neither `Size(0, 0)` nor positive and odd in both
+    *   extents, or if it is zero with no positive `sigmaX` to derive it from.
+    */
   def gaussianBlur(kernel: Size, sigmaX: Double = 0, sigmaY: Double = 0): Image =
     transform(_.gaussianBlur(kernel, sigmaX, sigmaY))
 
   /** Canny edge detection. The result is always `CV_8UC1`. `threshold1` is the weak (linking) edge and
     * `threshold2` the strong one; they are both `Double` and silently swappable, so name them at the call
     * site — `canny(threshold1 = 80, threshold2 = 160)` — when the values are not obviously ordered.
+    *
+    * @throws IllegalArgumentException
+    *   as the mid-level `canny`: if `apertureSize` is not 3, 5 or 7.
     */
   def canny(
       threshold1: Double,
@@ -163,11 +171,19 @@ final class Image private (private val handle: Managed[Mat]) extends AutoCloseab
   ): Image =
     transform(_.threshold(value, maxValue, kind).image)
 
-  /** Resizes to an absolute pixel size. */
+  /** Resizes to an absolute pixel size.
+    *
+    * @throws IllegalArgumentException
+    *   as the mid-level `resize`: if `size` truncates to less than 1x1 pixel.
+    */
   def resizeTo(size: Size, interpolation: Interpolation = Interpolation.Linear): Image =
     transform(_.resize(size, interpolation))
 
-  /** Resizes to absolute `width`×`height`. */
+  /** Resizes to absolute `width`×`height`.
+    *
+    * @throws IllegalArgumentException
+    *   as the mid-level `resize`: if `width` or `height` is less than 1.
+    */
   def resize(width: Int, height: Int): Image = resizeTo(Size(width.toDouble, height.toDouble))
 
   /** Scales by a single factor on both axes — `0.5` halves each side.
@@ -259,6 +275,10 @@ final class Image private (private val handle: Managed[Mat]) extends AutoCloseab
     * across the tiers (`blockSize: Int` here vs `maxValue: Double` there), so a positional call meant for one
     * tier does not compile against the other. Use named arguments —
     * `adaptiveThreshold(blockSize = 15, c = 4)` — and the order stops mattering entirely.
+    *
+    * @throws IllegalArgumentException
+    *   as the mid-level `adaptiveThreshold`: if `blockSize` is not odd and at least 3, or if `mode` is not
+    *   `Binary` or `BinaryInv`.
     */
   def adaptiveThreshold(
       blockSize: Int = 11,
@@ -267,14 +287,25 @@ final class Image private (private val handle: Managed[Mat]) extends AutoCloseab
       mode: Threshold.Mode = Threshold.Mode.Binary
   ): Image = transform(_.adaptiveThreshold(255, method, blockSize, c, mode))
 
-  /** Morphological erosion — shrinks bright regions, clears small bright specks. */
+  /** Morphological erosion — shrinks bright regions, clears small bright specks.
+    *
+    * @throws IllegalArgumentException
+    *   as the mid-level `erode`: if `radius` is less than 1 or too large for a kernel side.
+    */
   def erode(radius: Int = 1, shape: MorphShape = MorphShape.Rect): Image = transform(_.erode(radius, shape))
 
-  /** Morphological dilation — grows bright regions, fills small dark gaps. */
+  /** Morphological dilation — grows bright regions, fills small dark gaps.
+    *
+    * @throws IllegalArgumentException
+    *   as the mid-level `dilate`: if `radius` is less than 1 or too large for a kernel side.
+    */
   def dilate(radius: Int = 1, shape: MorphShape = MorphShape.Rect): Image = transform(_.dilate(radius, shape))
 
   /** A compound morphological operation — opening, closing, gradient, top-hat, black-hat. See [[MorphOp]].
     * (There is no bare `close` method because `close()` already releases the image.)
+    *
+    * @throws IllegalArgumentException
+    *   as the mid-level `morphology`: if `radius` is less than 1 or too large for a kernel side.
     */
   def morphology(op: MorphOp, radius: Int = 1, shape: MorphShape = MorphShape.Rect): Image =
     transform(_.morphology(op, radius, shape))
@@ -291,7 +322,11 @@ final class Image private (private val handle: Managed[Mat]) extends AutoCloseab
   /** Converts BGR → HSV — the space to threshold in for colour segmentation (see [[inRange]]). */
   def toHsv: Image = convert(ColorConversion.BgrToHsv)
 
-  /** Unsharp-mask sharpening; `amount` ~1 is a firm sharpen, higher haloes the edges. */
+  /** Unsharp-mask sharpening; `amount` ~1 is a firm sharpen, higher haloes the edges.
+    *
+    * @throws IllegalArgumentException
+    *   as the mid-level `sharpen`: if `amount` is negative or not finite.
+    */
   def sharpen(amount: Double = 1.0): Image = transform(_.sharpen(amount))
 
   /** Min-max normalises values into `[min, max]` — a quick contrast stretch, and the standard way of making a
@@ -320,19 +355,35 @@ final class Image private (private val handle: Managed[Mat]) extends AutoCloseab
     */
   def colorMap(map: Colormap): Image = transform(_.colorMap(map))
 
-  /** A smooth, painterly cartoon stylisation. */
+  /** A smooth, painterly cartoon stylisation.
+    *
+    * @throws IllegalArgumentException
+    *   as the mid-level `stylize`: if the receiver is not an 8-bit 3-channel (`CV_8UC3`) image.
+    */
   def stylize(strength: Float = 60, detail: Float = 0.45f): Image = transform(_.stylize(strength, detail))
 
-  /** A colour pencil-sketch rendering. */
+  /** A colour pencil-sketch rendering.
+    *
+    * @throws IllegalArgumentException
+    *   as the mid-level `pencilSketch`: if the receiver is not an 8-bit 3-channel (`CV_8UC3`) image.
+    */
   def sketch(strength: Float = 60, detail: Float = 0.07f, shade: Float = 0.02f): Image =
     transform(_.pencilSketch(strength, detail, shade))
 
-  /** Detail enhancement — boosts local contrast and texture. */
+  /** Detail enhancement — boosts local contrast and texture.
+    *
+    * @throws IllegalArgumentException
+    *   as the mid-level `detailEnhance`: if the receiver is not an 8-bit 3-channel (`CV_8UC3`) image.
+    */
   def enhance(strength: Float = 10, detail: Float = 0.15f): Image = transform(
     _.detailEnhance(strength, detail)
   )
 
-  /** Edge-preserving smoothing — flattens texture while keeping edges. */
+  /** Edge-preserving smoothing — flattens texture while keeping edges.
+    *
+    * @throws IllegalArgumentException
+    *   as the mid-level `edgePreserving`: if the receiver is not an 8-bit 3-channel (`CV_8UC3`) image.
+    */
   def edgePreserving(strength: Float = 60, detail: Float = 0.4f): Image = transform(
     _.edgePreserving(strength, detail)
   )
@@ -349,10 +400,19 @@ final class Image private (private val handle: Managed[Mat]) extends AutoCloseab
   def seamlessCloneInto(background: Image, mask: Image, center: Point): Image =
     transform(_.seamlessCloneInto(background.mat, mask.mat, center))
 
-  /** Sepia tone. */
+  /** Sepia tone.
+    *
+    * @throws IllegalArgumentException
+    *   as the mid-level `sepia`: if the receiver is not an 8-bit 3-channel (`CV_8UC3`) image.
+    */
   def sepia: Image = transform(_.sepia)
 
-  /** Gamma correction (`< 1` darkens, `> 1` lifts the mid-tones). */
+  /** Gamma correction (`< 1` darkens, `> 1` lifts the mid-tones).
+    *
+    * @throws IllegalArgumentException
+    *   as the mid-level `gamma`: if `g` is not a finite positive number, or the receiver is not an 8-bit
+    *   3-channel (`CV_8UC3`) image.
+    */
   def gamma(g: Double): Image = transform(_.gamma(g))
 
   /** Posterises to `levels` tones per channel. Needs 8-bit input; other depths fail as
@@ -366,10 +426,20 @@ final class Image private (private val handle: Managed[Mat]) extends AutoCloseab
   /** Emboss. */
   def emboss: Image = transform(_.emboss)
 
-  /** Saturation (`> 1` vivid, `< 1` muted, `0` grey). */
+  /** Saturation (`> 1` vivid, `< 1` muted, `0` grey).
+    *
+    * @throws IllegalArgumentException
+    *   as the mid-level `saturate`: if `factor` is negative or not finite, or the receiver is not an 8-bit
+    *   3-channel (`CV_8UC3`) image.
+    */
   def saturate(factor: Double): Image = transform(_.saturate(factor))
 
-  /** Colour temperature (`> 0` warm, `< 0` cool). */
+  /** Colour temperature (`> 0` warm, `< 0` cool).
+    *
+    * @throws IllegalArgumentException
+    *   as the mid-level `temperature`: if `shift` is outside `[-1, 1]`, or the receiver is not an 8-bit
+    *   3-channel (`CV_8UC3`) image.
+    */
   def temperature(shift: Double): Image = transform(_.temperature(shift))
 
   /** Applies a named, composable [[Filter]] — `image.filter(Filter.vintage)`. */
@@ -377,11 +447,17 @@ final class Image private (private val handle: Managed[Mat]) extends AutoCloseab
 
   /** Detects the text skew and rotates the image upright — the OCR straightening step. See the Mat `deskew`
     * extension in Deskew.scala.
+    *
+    * @throws IllegalArgumentException
+    *   as the mid-level `deskew`: if `maxAngle` is outside `(0, 90]`, or if the image has two channels.
     */
   def deskew(maxAngle: Double = 45.0): Image = transform(_.deskew(maxAngle))
 
   /** A binary mask of the pixels whose channels all fall within `[lo, hi]` — the core of colour segmentation.
     * Consumes this image and returns the mask; usually run after [[toHsv]].
+    *
+    * @throws IllegalArgumentException
+    *   as the mid-level `inRange`: if `lo` exceeds `hi` in any channel.
     */
   def inRange(lo: Scalar, hi: Scalar): Image = transform(_.inRange(lo, hi))
 
@@ -406,7 +482,12 @@ final class Image private (private val handle: Managed[Mat]) extends AutoCloseab
   def drawRect(rect: Rect, color: Scalar = Scalar.White, thickness: Thickness = Thickness.Default): Image =
     paint(_.drawRect(rect, color, thickness))
 
-  /** Draws a circle. */
+  /** Draws a circle.
+    *
+    * @throws IllegalArgumentException
+    *   as the mid-level `drawCircle`: if the image is empty, `radius` is negative, or `center` is not finite
+    *   or exceeds `Int` range.
+    */
   def drawCircle(
       center: Point,
       radius: Int,
@@ -415,11 +496,21 @@ final class Image private (private val handle: Managed[Mat]) extends AutoCloseab
   ): Image =
     paint(_.drawCircle(center, radius, color, thickness))
 
-  /** Draws text with its baseline's left end at `at` (see [[Draw]] for the baseline caveat). */
+  /** Draws text with its baseline's left end at `at` (see [[Draw]] for the baseline caveat).
+    *
+    * @throws IllegalArgumentException
+    *   as the mid-level `drawText`: if the image is empty, `at` is not finite or exceeds `Int` range, or
+    *   `scale` is not finite.
+    */
   def drawText(text: String, at: Point, color: Scalar = Scalar.White, scale: Double = 1.0): Image =
     paint(_.drawText(text, at, color, scale = scale))
 
-  /** Draws every contour — [[Thickness.Filled]] turns them back into a mask. */
+  /** Draws every contour — [[Thickness.Filled]] turns them back into a mask.
+    *
+    * @throws IllegalArgumentException
+    *   as the mid-level `drawContours`: if the image is empty, or if any contour point is not finite or lies
+    *   outside the `Int` range.
+    */
   def drawContours(
       contours: Seq[Contour],
       color: Scalar = Scalar.White,
@@ -570,15 +661,15 @@ object Image:
     * use-after-move) still throw, as everywhere else.
     */
   def reading[A](path: String, flags: ImreadFlags = ImreadFlags.Color)(use: Image => A): Either[CvError, A] =
-    read(path, flags).flatMap(usingRead(use))
+    read(path, flags).flatMap(usingRead(path, use))
 
   /** The `String` `reading` for a `java.nio.file.Path`, decoding as colour. */
   def reading[A](path: Path)(use: Image => A): Either[CvError, A] = reading(path, ImreadFlags.Color)(use)
 
   /** The `String` `reading` for a `java.nio.file.Path`. */
   def reading[A](path: Path, flags: ImreadFlags)(use: Image => A): Either[CvError, A] =
-    read(path, flags).flatMap(usingRead(use))
+    read(path, flags).flatMap(usingRead(path.toString, use))
 
-  /** The shared tail of every `reading`: run `use` scoped, with native failures as a `Left`. */
-  private def usingRead[A](use: Image => A)(image: Image): Either[CvError, A] =
-    Cv.attempt("reading")(scoped(image)(use))
+  /** The shared tail of every `reading`: run `use` scoped, with native failures as a `Left` naming `path`. */
+  private def usingRead[A](path: String, use: Image => A)(image: Image): Either[CvError, A] =
+    Cv.attempt(s"Image.reading('$path') block")(scoped(image)(use))

@@ -40,11 +40,11 @@ final case class Intrinsics(
 
   /** The 3×3 camera matrix as a caller-owned `CV_64F` Mat.
     *
-    * The write goes through [[Mats.fillNative]] for the reason `Mats.column`'s does: between the bare
-    * `Mat.zeros` and the caller taking ownership nobody frees it, so a throwing `put` would strand it.
+    * Built through [[Mats.fillNative]]: between the bare `Mat.zeros` and the caller taking ownership nobody
+    * frees it, so a throwing `put` would strand it.
     */
   private[scalacv] def cameraMatrix: Mat =
-    Mats.fillNative(Cv.orThrow("Intrinsics.cameraMatrix")(Mat.zeros(3, 3, CvType.CV_64F))):
+    Mats.fillNative("Intrinsics.cameraMatrix")(Mat.zeros(3, 3, CvType.CV_64F)):
       _.put(0, 0, fx, 0.0, cx, 0.0, fy, cy, 0.0, 0.0, 1.0): Unit
 
   /** The distortion coefficients as a caller-owned `MatOfDouble` (empty ⇒ no distortion).
@@ -53,7 +53,7 @@ final case class Intrinsics(
     * can still throw while copying the coefficients in.
     */
   private[scalacv] def distCoeffs: MatOfDouble =
-    Mats.fillNative(Cv.orThrow("Intrinsics.distCoeffs")(MatOfDouble())): m =>
+    Mats.fillNative("Intrinsics.distCoeffs")(MatOfDouble()): m =>
       if distortion.nonEmpty then m.fromArray(distortion*)
 
 object Intrinsics:

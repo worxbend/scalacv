@@ -2,6 +2,8 @@ package scalacv
 
 import java.nio.charset.StandardCharsets
 
+import scala.util.Using
+
 import org.opencv.core.{CvType, Mat, Point as CvPoint, Scalar as CvScalar, Size as CvSize}
 import org.opencv.imgproc.Imgproc
 
@@ -129,6 +131,7 @@ class CascadesTest extends munit.FunSuite:
       m
 
   test("detect finds a synthetic face, and minSize filters it out again"):
+    assume(cascadesShipped, "this platform ships no Haar cascades")
     val managed = Cascades.load(CascadeName.FrontalFaceAlt).orFail
     managed.use: classifier =>
       val face = syntheticFace()
@@ -151,3 +154,16 @@ class CascadesTest extends munit.FunSuite:
           face.detect(classifier, scaleFactor = 1.05, minNeighbors = 1, minSize = Some(Size(10, 10)))
         assertEquals(kept.size, 1, s"minSize 10x10 should have kept the face, got $kept")
       finally face.release()
+
+  test("Image.detectHaar finds the synthetic face, honours minSize, and leaves the image usable"):
+    assume(cascadesShipped, "this platform ships no Haar cascades")
+    val managed = Cascades.load(CascadeName.FrontalFaceAlt).orFail
+    managed.use: classifier =>
+      Using.resource(Image.wrap(Managed(syntheticFace()))): image =>
+        val hits = image.detectHaar(classifier, scaleFactor = 1.05, minNeighbors = 1)
+        assertEquals(hits.size, 1, s"expected exactly one detection, got $hits")
+        val filtered =
+          image.detectHaar(classifier, scaleFactor = 1.05, minNeighbors = 1, minSize = Some(Size(390, 390)))
+        assertEquals(filtered, Seq.empty[Rect])
+        // detectHaar borrows the image: it must still be readable afterwards.
+        assertEquals((image.width, image.height), (400, 400))

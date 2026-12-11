@@ -134,7 +134,9 @@ class VisionContractsTest extends munit.ScalaCheckSuite:
     // fx != fy and cx != cy, so a transposed camera matrix or swapped principal point cannot pass.
     val intr = Intrinsics(100, 200, 50, 60)
     val pose = Pose3D(Seq(0, 0, 0), Seq(0, 0, 2))
-    val Seq(p) = Ar.project(Seq(Point3(0.5, 0.25, 0)), pose, intr): @unchecked
+    val projected = Ar.project(Seq(Point3(0.5, 0.25, 0)), pose, intr)
+    assertEquals(projected.size, 1)
+    val p = projected.head
     assertEqualsDouble(p.x, 75.0, 1e-6)
     assertEqualsDouble(p.y, 85.0, 1e-6)
 

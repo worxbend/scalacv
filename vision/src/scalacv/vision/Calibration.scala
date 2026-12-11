@@ -48,10 +48,7 @@ final case class ChessboardPattern(columns: Int, rows: Int, squareSize: Double =
       yield Point3(c * squareSize, r * squareSize, 0.0)
     // Allocated empty and filled under a rollback: the varargs constructor allocates before it copies, so
     // a failed copy would strand the native Mat before the caller could own it.
-    val points = MatOfPoint3f()
-    Cleanup.releasingOnFailure(points.release()):
-      points.fromArray(pts*)
-      points
+    Mats.fillNative("Calibration.objectPoints")(MatOfPoint3f())(_.fromArray(pts*))
 
 /** The result of a camera calibration: the recovered [[Intrinsics]], the image size they were measured at,
   * and the RMS reprojection error (in pixels) the solver achieved.
@@ -96,6 +93,12 @@ object Calibration:
 
   /** Sub-pixel refinement stops at 30 iterations or a 1e-3 px move, whichever comes first. */
   private val RefineCriteria = TermCriteria(TermCriteria.EPS + TermCriteria.COUNT, 30, 1e-3)
+
+  /** cornerSubPix search half-window: 11 px half-size, a 23x23 window. */
+  private val RefineHalfWindow = CvSize(11, 11)
+
+  /** cornerSubPix dead zone: (-1, -1) disables it. */
+  private val NoDeadZone = CvSize(-1, -1)
 
   /** Finds and sub-pixel-refines the inner-corner grid of `pattern` in `image`.
     *
@@ -272,7 +275,7 @@ object Calibration:
         if !found then Left(())
         else
           Cv.attempt("cornerSubPix")(
-            Imgproc.cornerSubPix(gray, corners, CvSize(11, 11), CvSize(-1, -1), RefineCriteria)
+            Imgproc.cornerSubPix(gray, corners, RefineHalfWindow, NoDeadZone, RefineCriteria)
           ).fold(_ => Left(()), _ => Right(corners))
       .toOption
 

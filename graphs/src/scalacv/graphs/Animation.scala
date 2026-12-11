@@ -112,6 +112,26 @@ object Animation:
               deletePartial(path, failure)
               throw failure
 
+  /** The `String` [[record]] for a `java.nio.file.Path`, with the default fps, background and codec. OpenCV
+    * writes video by native path string, so the `Path` must be on the default filesystem.
+    */
+  def record(path: Path, frames: Int, width: Int, height: Int)(frame: Int => Picture): Either[CvError, Long] =
+    record(path.toString, frames, width, height)(frame)
+
+  /** The `String` [[record]] for a `java.nio.file.Path`. OpenCV writes video by native path string, so the
+    * `Path` must be on the default filesystem.
+    */
+  def record(
+      path: Path,
+      frames: Int,
+      width: Int,
+      height: Int,
+      fps: Double,
+      background: Color,
+      codec: Codec
+  )(frame: Int => Picture): Either[CvError, Long] =
+    record(path.toString, frames, width, height, fps, background, codec)(frame)
+
   /** Renders and writes frames `0 until frames` in order, closing each canvas after its write. A failed
     * encode is thrown as its [[CvError]]; the caller owns and closes `recorder`.
     */
@@ -213,6 +233,26 @@ object Animation:
         // A returned-false or CvException encode can still leave a half-written GIF behind; drop it.
         result.left.foreach(deletePartial(path, _))
         result
+
+  /** The `String` [[gif]] for a `java.nio.file.Path`, with the default fps, background and loop. OpenCV
+    * writes images by native path string, so the `Path` must be on the default filesystem.
+    */
+  def gif(path: Path, frames: Int, width: Int, height: Int)(frame: Int => Picture): Either[CvError, Long] =
+    gif(path.toString, frames, width, height)(frame)
+
+  /** The `String` [[gif]] for a `java.nio.file.Path`. OpenCV writes images by native path string, so the
+    * `Path` must be on the default filesystem.
+    */
+  def gif(
+      path: Path,
+      frames: Int,
+      width: Int,
+      height: Int,
+      fps: Double,
+      background: Color,
+      loop: Boolean
+  )(frame: Int => Picture): Either[CvError, Long] =
+    gif(path.toString, frames, width, height, fps, background, loop)(frame)
 
   /** Hands every canvas to `imwriteanimation` in one call. The caller owns and closes `images`. */
   private def encodeGif(

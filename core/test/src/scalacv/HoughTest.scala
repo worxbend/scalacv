@@ -147,9 +147,11 @@ class HoughTest extends munit.FunSuite:
       assertEquals(m.get.houghLinesP(threshold = 100000), Seq.empty[Segment])
 
   test("a non-8UC1 receiver is a precondition failure, not a native abort"):
-    Using.resource(Managed(Mat.zeros(16, 16, CvType.CV_8UC3))): m =>
+    Using.resource(Managed(Mat.zeros(16, 24, CvType.CV_8UC3))): m =>
       val e = intercept[IllegalArgumentException](m.get.houghLinesP(threshold = 10))
       assert(e.getMessage.contains("8-bit single-channel"), e.getMessage)
+      // Width x height, the library's convention: 24 columns by 16 rows.
+      assert(e.getMessage.contains("got 24x16 "), e.getMessage)
 
   test("an empty receiver is a precondition failure"):
     Using.resource(Managed(Mat())): m =>

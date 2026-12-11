@@ -31,6 +31,9 @@ final case class TemplateMatch(location: Rect, score: Double)
   */
 object Screen:
 
+  /** The default normalised-correlation floor for [[locate]] and [[findAll]]: a confident match. */
+  private[vision] inline val DefaultMinScore = 0.8
+
   /** Finds the single best occurrence of `template` in `image`, or `None` if nothing matches at or above
     * `minScore`. Both images are borrowed. `minScore` is a normalised correlation in `[-1, 1]`; `0.8`+ is a
     * confident match.
@@ -41,7 +44,7 @@ object Screen:
     *   if OpenCV's `matchTemplate` rejects the pair (for example, mismatched types), or a later native step
     *   of the search fails.
     */
-  def locate(image: Image, template: Image, minScore: Double = 0.8): Option[TemplateMatch] =
+  def locate(image: Image, template: Image, minScore: Double = DefaultMinScore): Option[TemplateMatch] =
     findAll(image, template, minScore, maxMatches = 1).headOption
 
   /** Finds up to `maxMatches` non-overlapping occurrences of `template`, best first, each at or above
@@ -56,7 +59,7 @@ object Screen:
   def findAll(
       image: Image,
       template: Image,
-      minScore: Double = 0.8,
+      minScore: Double = DefaultMinScore,
       maxMatches: Int = 20
   ): Seq[TemplateMatch] =
     val img = image.mat
@@ -82,17 +85,21 @@ object Screen:
             // before the score, since with minScore == -1 the sentinel value would otherwise pass as a hit.
             if mm.maxLoc.x < 0 || !(mm.maxVal.isFinite && mm.maxVal >= minScore) then acc.reverse
             else
-              val x = mm.maxLoc.x.toInt
-              val y = mm.maxLoc.y.toInt
-              // Exclude every top-left position whose rectangle overlaps this hit. The mask, not a
-              // correlation-domain sentinel, represents exhaustion (including minScore == -1).
-              val x0 = math.max(0, x - tw + 1)
-              val y0 = math.max(0, y - th + 1)
-              val x1 = math.min(result.cols.toLong, x.toLong + tw).toInt
-              val y1 = math.min(result.rows.toLong, y.toLong + th).toInt
-              Managed.use(eligible.submat(y0, y1, x0, x1))(patch => patch.setTo(CvScalar(0)): Unit)
-              search(TemplateMatch(Rect(x, y, tw, th), mm.maxVal) :: acc, found + 1)
+              val hit = Rect(mm.maxLoc.x.toInt, mm.maxLoc.y.toInt, tw, th)
+              excludeOverlapping(eligible, hit)
+              search(TemplateMatch(hit, mm.maxVal) :: acc, found + 1)
         search(Nil, 0)
+
+  /** Clears, in the `eligible` mask (one cell per top-left position), every position whose template-sized
+    * rectangle overlaps `hit`. The mask, not a correlation-domain sentinel, represents exhaustion (including
+    * minScore == -1).
+    */
+  private def excludeOverlapping(eligible: Mat, hit: Rect): Unit =
+    val x0 = math.max(0, hit.x - hit.width + 1)
+    val y0 = math.max(0, hit.y - hit.height + 1)
+    val x1 = math.min(eligible.cols.toLong, hit.x.toLong + hit.width).toInt
+    val y1 = math.min(eligible.rows.toLong, hit.y.toLong + hit.height).toInt
+    Managed.use(eligible.submat(y0, y1, x0, x1))(patch => patch.setTo(CvScalar(0)): Unit)
 
   /** The regions that changed between two same-size captures — a one-shot screen diff. Both are borrowed; the
     * result is plain `Rect` data (largest first).

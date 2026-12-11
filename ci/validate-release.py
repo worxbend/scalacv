@@ -6,15 +6,21 @@ import os
 import re
 import subprocess
 
-from release_modules import MODULES, ROOT, is_release_tag, mill
+from release_modules import MODULES, ROOT, is_release_tag, mill, release_tag_from_env
+
+
+def validate_tag(tag: str) -> str:
+    """The version a well-formed, non-snapshot release tag publishes: the tag without its leading `v`."""
+    if not is_release_tag(tag):
+        raise ValueError(f"invalid release tag: {tag!r}")
+    version = tag[1:]
+    if version.upper().endswith("-SNAPSHOT"):
+        raise ValueError("release tags cannot publish snapshots")
+    return version
 
 
 def validate_versions(tag: str, versions: dict[str, str]) -> str:
-    if not is_release_tag(tag):
-        raise ValueError(f"invalid release tag: {tag!r}")
-    expected = tag[1:]
-    if expected.upper().endswith("-SNAPSHOT"):
-        raise ValueError("release tags cannot publish snapshots")
+    expected = validate_tag(tag)
     if set(versions) != set(MODULES):
         raise ValueError(f"release versions must cover exactly {', '.join(MODULES)}")
     for module, version in versions.items():
@@ -29,10 +35,8 @@ def validate_changelog(version: str, changelog: str) -> None:
 
 
 def main() -> None:
-    if os.environ.get("GITHUB_REF_TYPE") != "tag":
-        raise ValueError("select a release tag, not a branch, when dispatching publication")
-    tag = os.environ["GITHUB_REF_NAME"]
-    version = validate_versions(tag, dict.fromkeys(MODULES, tag[1:]))
+    tag = release_tag_from_env("select a release tag, not a branch, when dispatching publication")
+    version = validate_tag(tag)
     subprocess.run(["git", "diff", "--exit-code", "HEAD"], cwd=ROOT, check=True)
     head = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=ROOT, text=True).strip()
     tagged = subprocess.check_output(["git", "rev-parse", f"refs/tags/{tag}^{{commit}}"], cwd=ROOT, text=True).strip()

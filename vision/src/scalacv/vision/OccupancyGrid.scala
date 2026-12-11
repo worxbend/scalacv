@@ -1,5 +1,7 @@
 package scalacv.vision
 
+import java.math.{BigDecimal as Decimal, MathContext}
+
 import scala.annotation.tailrec
 
 import org.opencv.core.{CvType, Mat}
@@ -19,11 +21,13 @@ import scalacv.*
   */
 final class OccupancyGrid private (val cols: Int, val rows: Int, val resolution: Double):
 
-  import OccupancyGrid.{Clamp, LogHit, LogMiss}
-  import java.math.{BigDecimal as Decimal, MathContext}
+  import OccupancyGrid.{Clamp, LogHit, LogMiss, MaxIntCell, MinIntCell}
 
   /** A clipping parameter kept as an exact `numerator / denominator` fraction. */
   private final case class Fraction(numerator: Decimal, denominator: Decimal)
+
+  /** The parametric span `[enter, leave]` of a ray that survives clipping so far. */
+  private final case class Interval(enter: Fraction, leave: Fraction)
 
   /** A ray clipped to the grid: the cells it enters and leaves at, and whether the obstacle itself lies
     * inside the grid (so the leave cell is a hit rather than just the boundary).
@@ -33,6 +37,10 @@ final class OccupancyGrid private (val cols: Int, val rows: Int, val resolution:
   /** The largest cell index on each axis, exact, for clipping rays against the grid. */
   private val maxX = Decimal.valueOf(cols.toLong - 1)
   private val maxY = Decimal.valueOf(rows.toLong - 1)
+
+  /** The cell index world coordinate 0 maps to on each axis: the grid is centred on the origin. */
+  private val centreX = cols / 2
+  private val centreY = rows / 2
 
   private val logOdds = Array.fill(cols * rows)(0.0)
 
@@ -44,17 +52,14 @@ final class OccupancyGrid private (val cols: Int, val rows: Int, val resolution:
     */
   def cellOf(x: Double, y: Double): (Int, Int) =
     def checked(value: Double, offset: Int): Int =
+      val cell =
+        scaledCell(value, offset, s"grid coordinates must be finite, got $value at resolution $resolution")
       require(
-        value.isFinite && (value / resolution).isFinite,
-        s"grid coordinates must be finite, got $value at resolution $resolution"
-      )
-      val rounded = math.round(value / resolution).toDouble + offset
-      require(
-        rounded >= Int.MinValue && rounded <= Int.MaxValue,
+        cell.compareTo(MinIntCell) >= 0 && cell.compareTo(MaxIntCell) <= 0,
         s"grid coordinate $value exceeds Int range at resolution $resolution"
       )
-      rounded.toInt
-    (checked(x, cols / 2), checked(y, rows / 2))
+      cell.intValue()
+    (checked(x, centreX), checked(y, centreY))
 
   /** Records an obstacle (a "hit") at world `(x, y)`.
     *
@@ -99,23 +104,18 @@ final class OccupancyGrid private (val cols: Int, val rows: Int, val resolution:
       s"ray coordinates must be finite, got ($fromX, $fromY) to ($obstacleX, $obstacleY)"
     )
     def coordinate(value: Double, offset: Int): Decimal =
-      val scaled = value / resolution
-      require(
-        scaled.isFinite,
+      scaledCell(
+        value,
+        offset,
         s"ray coordinate $value exceeds finite grid coordinate range at resolution $resolution"
       )
-      val rounded =
-        if scaled >= Long.MinValue.toDouble && scaled < Long.MaxValue.toDouble then
-          Decimal.valueOf(math.round(scaled))
-        else Decimal.valueOf(scaled) // beyond Long range a finite Double has no fractional component
-      rounded.add(Decimal.valueOf(offset.toLong))
-    val x0 = coordinate(fromX, cols / 2)
-    val y0 = coordinate(fromY, rows / 2)
-    val x1 = coordinate(obstacleX, cols / 2)
-    val y1 = coordinate(obstacleY, rows / 2)
+    val x0 = coordinate(fromX, centreX)
+    val y0 = coordinate(fromY, centreY)
+    val x1 = coordinate(obstacleX, centreX)
+    val y1 = coordinate(obstacleY, centreY)
     val dx = x1.subtract(x0)
     val dy = y1.subtract(y0)
-    clipFractions(dx, dy, x0, y0).map: (enter, leave) =>
+    clipFractions(dx, dy, x0, y0).map: interval =>
       def endpoint(origin: Decimal, delta: Decimal, t: Fraction, max: Int): Int =
         val v =
           origin
@@ -124,10 +124,10 @@ final class OccupancyGrid private (val cols: Int, val rows: Int, val resolution:
             .divide(t.denominator, MathContext.DECIMAL128)
             .doubleValue()
         math.max(0L, math.min(max.toLong, math.round(v))).toInt
-      val ax = endpoint(x0, dx, enter, cols - 1)
-      val ay = endpoint(y0, dy, enter, rows - 1)
-      val bx = endpoint(x0, dx, leave, cols - 1)
-      val by = endpoint(y0, dy, leave, rows - 1)
+      val ax = endpoint(x0, dx, interval.enter, cols - 1)
+      val ay = endpoint(y0, dy, interval.enter, rows - 1)
+      val bx = endpoint(x0, dx, interval.leave, cols - 1)
+      val by = endpoint(y0, dy, interval.leave, rows - 1)
       val hitInside =
         x1.signum() >= 0 && x1.compareTo(maxX) <= 0 && y1.signum() >= 0 && y1.compareTo(maxY) <= 0
       ClippedRay(ax, ay, bx, by, hitInside)
@@ -137,27 +137,48 @@ final class OccupancyGrid private (val cols: Int, val rows: Int, val resolution:
       dy: Decimal,
       x0: Decimal,
       y0: Decimal
-  ): Option[(Fraction, Fraction)] =
+  ): Option[Interval] =
     // Keep clipping parameters as exact fractions. Double interpolation collapses both endpoints
     // onto the same cell for very distant rays (e.g. +/-1e100); only bounded endpoints are rounded.
-    var enter = Fraction(Decimal.ZERO, Decimal.ONE)
-    var leave = Fraction(Decimal.ONE, Decimal.ONE)
-    def compare(a: Fraction, b: Fraction): Int =
-      a.numerator.multiply(b.denominator).compareTo(b.numerator.multiply(a.denominator))
-    def clip(p: Decimal, q: Decimal): Boolean =
-      if p.signum() == 0 then q.signum() >= 0
-      else
+    val whole = Interval(Fraction(Decimal.ZERO, Decimal.ONE), Fraction(Decimal.ONE, Decimal.ONE))
+    for
+      left <- clip(whole, dx.negate(), x0)
+      right <- clip(left, dx, maxX.subtract(x0))
+      top <- clip(right, dy.negate(), y0)
+      bottom <- clip(top, dy, maxY.subtract(y0))
+    yield bottom
+
+  /** Liang–Barsky clip of `interval` against one edge `p * t <= q`; `None` once nothing of the ray is left.
+    */
+  private def clip(interval: Interval, p: Decimal, q: Decimal): Option[Interval] =
+    if p.signum() == 0 then Option.when(q.signum() >= 0)(interval)
+    else
+      val narrowed =
         if p.signum() < 0 then
           val t = Fraction(q.negate(), p.negate())
-          if compare(t, enter) > 0 then enter = t
+          if compare(t, interval.enter) > 0 then interval.copy(enter = t) else interval
         else
           val t = Fraction(q, p)
-          if compare(t, leave) < 0 then leave = t
-        compare(enter, leave) <= 0
-    if clip(dx.negate(), x0) && clip(dx, maxX.subtract(x0)) &&
-      clip(dy.negate(), y0) && clip(dy, maxY.subtract(y0))
-    then Some((enter, leave))
-    else None
+          if compare(t, interval.leave) < 0 then interval.copy(leave = t) else interval
+      Option.when(compare(narrowed.enter, narrowed.leave) <= 0)(narrowed)
+
+  private def compare(a: Fraction, b: Fraction): Int =
+    a.numerator.multiply(b.denominator).compareTo(b.numerator.multiply(a.denominator))
+
+  /** World coordinate `value` as an exact cell index: scaled by `resolution`, rounded to nearest (ties toward
+    * +infinity), shifted by `offset`.
+    *
+    * @throws IllegalArgumentException
+    *   with `finiteMessage` if `value` or its scaled index is nonfinite.
+    */
+  private def scaledCell(value: Double, offset: Int, finiteMessage: => String): Decimal =
+    val scaled = value / resolution
+    require(value.isFinite && scaled.isFinite, finiteMessage)
+    val rounded =
+      if scaled >= Long.MinValue.toDouble && scaled < Long.MaxValue.toDouble then
+        Decimal.valueOf(math.round(scaled))
+      else Decimal.valueOf(scaled) // beyond Long range a finite Double has no fractional component
+    rounded.add(Decimal.valueOf(offset.toLong))
 
   /** Occupancy probability in `[0, 1]` at world `(x, y)` — `0.5` for an unobserved or out-of-bounds cell.
     *
@@ -187,11 +208,11 @@ final class OccupancyGrid private (val cols: Int, val rows: Int, val resolution:
     val bytes = logOdds.map(l => (sigmoid(l) * 255).toByte)
     // Under `Cv.orThrow` so an allocation OpenCV refuses (an enormous grid) is the documented
     // `CvError.NativeCall` naming this method, not a raw CvException.
-    val mat = Cv.orThrow("OccupancyGrid.toImage")(Mat(rows, cols, CvType.CV_8UC1))
-    val handle = Managed(mat)
-    Cleanup.releasingOnFailure(handle.release()):
-      mat.put(0, 0, bytes): Unit
-      Image.wrap(handle)
+    Image.wrap(
+      Managed(
+        Mats.fillNative("OccupancyGrid.toImage")(Mat(rows, cols, CvType.CV_8UC1))(_.put(0, 0, bytes): Unit)
+      )
+    )
 
   private def sigmoid(l: Double): Double = 1.0 - 1.0 / (1.0 + math.exp(l))
 
@@ -224,6 +245,10 @@ final class OccupancyGrid private (val cols: Int, val rows: Int, val resolution:
     step(x0, y0, dx.toLong + dy)
 
 object OccupancyGrid:
+
+  /** The `Int` range [[OccupancyGrid.cellOf]] can return, exact, for range-checking a scaled cell index. */
+  private val MinIntCell = Decimal.valueOf(Int.MinValue.toLong)
+  private val MaxIntCell = Decimal.valueOf(Int.MaxValue.toLong)
 
   /** The log-odds a single obstacle reading adds to a cell. */
   private val LogHit = 0.85

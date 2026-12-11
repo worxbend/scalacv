@@ -84,35 +84,34 @@ class ImageOwnershipTest extends SuiteTempDirectories:
   ):
     // A small interior region rather than an all-white mask: inpaint and seamlessClone over a mask that covers
     // the whole source, or touches its border, is not a well-defined OpenCV input.
-    val mask = Image
-      .blank(20, 20, Scalar.Black, channels = 1)
-      .drawRect(Rect(8, 8, 4, 4), Scalar.White, Thickness.Filled)
-    val other = Image.blank(20, 20, Scalar(1, 2, 3))
-    val background = Image.blank(40, 40)
-
     def assertAlive(label: String, arg: Image)(using munit.Location): Unit =
       assertEquals(arg.width, 20, s"$label must not be consumed") // an IllegalStateException if it was
       assert(arg.mat.dataAddr() != 0L, s"$label must keep its native buffer")
 
-    Image.blank(20, 20).applyMask(mask).close()
-    assertAlive("applyMask's mask", mask)
+    Using
+      .Manager: use =>
+        val mask = use(
+          Image
+            .blank(20, 20, Scalar.Black, channels = 1)
+            .drawRect(Rect(8, 8, 4, 4), Scalar.White, Thickness.Filled)
+        )
+        val other = use(Image.blank(20, 20, Scalar(1, 2, 3)))
+        val background = use(Image.blank(40, 40))
 
-    Image.blank(20, 20).blend(other, 0.5).close()
-    assertAlive("blend's other", other)
+        Image.blank(20, 20).applyMask(mask).close()
+        assertAlive("applyMask's mask", mask)
 
-    Image.blank(20, 20).inpaint(mask).close()
-    assertAlive("inpaint's mask", mask)
+        Image.blank(20, 20).blend(other, 0.5).close()
+        assertAlive("blend's other", other)
 
-    Image.blank(20, 20).seamlessCloneInto(background, mask, Point(20, 20)).close()
-    assertEquals(background.width, 40, "seamlessCloneInto's background must not be consumed")
-    assert(background.mat.dataAddr() != 0L, "seamlessCloneInto's background must keep its native buffer")
-    assertAlive("seamlessCloneInto's mask", mask)
+        Image.blank(20, 20).inpaint(mask).close()
+        assertAlive("inpaint's mask", mask)
 
-    // Exactly once each, and not in a `finally`: close is idempotent, so a finally-close would pass even if
-    // the op had already spent the argument.
-    mask.close()
-    other.close()
-    background.close()
+        Image.blank(20, 20).seamlessCloneInto(background, mask, Point(20, 20)).close()
+        assertEquals(background.width, 40, "seamlessCloneInto's background must not be consumed")
+        assert(background.mat.dataAddr() != 0L, "seamlessCloneInto's background must keep its native buffer")
+        assertAlive("seamlessCloneInto's mask", mask)
+      .get
 
   test(
     "an Image over an empty Mat reports isEmpty and 0×0, prints safely before and after close, and its terminals answer Left without throwing"

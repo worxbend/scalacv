@@ -48,6 +48,9 @@ final case class Segment(x1: Int, y1: Int, x2: Int, y2: Int):
   /** Euclidean length, useful for the near-universal "keep the long ones" filter. */
   def length: Double = math.hypot(x2.toDouble - x1, y2.toDouble - y1)
 
+/** One degree in radians: the default angular resolution of every Hough transform. */
+private inline val OneDegree = math.Pi / 180
+
 /** A [[PolarLine]] plus its accumulator score.
   *
   * `HoughLinesWithAccumulator` exists precisely so the votes are visible; they are the only way to rank
@@ -55,9 +58,6 @@ final case class Segment(x1: Int, y1: Int, x2: Int, y2: Int):
   * whole numbers stored in a float channel, hence the narrowing to `Int`; `rho` and `theta` are widened to
   * `Double` like [[PolarLine]].
   */
-/** One degree in radians: the default angular resolution of every Hough transform. */
-private inline val OneDegree = math.Pi / 180
-
 final case class PolarLineWithVotes(rho: Double, theta: Double, votes: Int):
   def line: PolarLine = PolarLine(rho, theta)
 

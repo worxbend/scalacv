@@ -94,24 +94,26 @@ final case class FaceMatch(name: String, similarity: Double)
   *
   * Immutable and value-like: [[enroll]] returns a new gallery, so a gallery is safe to share and snapshot.
   */
-final class Gallery private (private val entries: Vector[(String, FaceEmbedding)]):
+final class Gallery private (private val entries: Vector[Gallery.Enrolled]):
 
   /** This gallery plus one more enrolled face. The same name may be enrolled several times (different poses);
     * [[identify]] takes the best-scoring of them.
     */
-  def enroll(name: String, embedding: FaceEmbedding): Gallery = new Gallery(entries :+ (name -> embedding))
+  def enroll(name: String, embedding: FaceEmbedding): Gallery = new Gallery(
+    entries :+ Gallery.Enrolled(name, embedding)
+  )
 
   /** The best match for `embedding` at or above `threshold` cosine similarity, or `None` if no one is close
     * enough. The default threshold is SFace's recommended 0.363.
     */
   def identify(embedding: FaceEmbedding, threshold: Double = Gallery.CosineThreshold): Option[FaceMatch] =
     entries.iterator
-      .map((name, e) => FaceMatch(name, e.cosineSimilarity(embedding)))
+      .map(enrolled => FaceMatch(enrolled.name, enrolled.embedding.cosineSimilarity(embedding)))
       .filter(_.similarity >= threshold)
       .maxByOption(_.similarity)
 
   /** Every enrolled name (with duplicates if a name was enrolled more than once). */
-  def names: Seq[String] = entries.map(_._1)
+  def names: Seq[String] = entries.map(_.name)
 
   /** How many faces are enrolled, counting a name enrolled more than once each time. */
   def size: Int = entries.size
@@ -126,6 +128,9 @@ object Gallery:
 
   /** An empty gallery to enroll into. */
   val empty: Gallery = new Gallery(Vector.empty)
+
+  /** One enrolled face: the name it answers to and its embedding. */
+  private final case class Enrolled(name: String, embedding: FaceEmbedding)
 
 /** Face recognition via `org.opencv.objdetect.FaceRecognizerSF` (SFace) — turns an aligned face into an
   * embedding you can compare or look up in a [[Gallery]].
@@ -172,8 +177,8 @@ final class FaceRecognizer private (private val handle: Managed[FaceRecognizerSF
         throw internal.ModelOutput.mismatch(
           "decoding the FaceRecognizerSF feature",
           s"expected a 1x${FaceRecognizer.EmbeddingSize} CV_32F feature row but the model produced " +
-            s"${feature.rows}x${feature.cols} of ${CvType.typeToString(feature.`type`())}. " +
-            "This is not the SFace this API decodes."
+            s"${feature.rows}x${feature.cols} of ${CvType.typeToString(feature.`type`())}.",
+          "SFace"
         )
       // feature() reuses an internal buffer across calls, so copy the row out before it is overwritten.
       val out = Array.ofDim[Float](feature.cols)
@@ -242,7 +247,6 @@ object FaceRecognizer:
     */
   private[scalacv] def faceRow(face: Face): Mat =
     val row = FaceDetect.toRow(face)
-    val m = Mat(1, FaceDetect.ResultColumns, CvType.CV_32F)
-    Cleanup.releasingOnFailure(m.release()):
-      m.put(0, 0, row): Unit
-      m
+    Mats.fillNative("FaceRecognizer.faceRow")(Mat(1, FaceDetect.ResultColumns, CvType.CV_32F))(
+      _.put(0, 0, row): Unit
+    )

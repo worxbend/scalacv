@@ -22,14 +22,22 @@ object ScalacvZioSpec extends ZIOSpecDefault:
   import ZioFixtures.*
 
   private val FrameCount = 8
+  // Grey level of frame i is GreyBase + i * GreyStep; MJPG is lossy, so a decoded level is only within
+  // GreyTolerance of it — far below the step, so neighbouring frames cannot be mistaken for each other.
+  private val GreyBase = 10
+  private val GreyStep = 20
+  private val GreyTolerance = 8.0
   private val MissingVideo = "/does/not/exist.avi"
   private val MissingImage = "/does/not/exist.png"
+  // Far past any device a test machine has, so the open must fail.
+  private val MissingCameraIndex = 9999
   // A native call, so it must not run until loadNatives has: lazy, not val.
   private lazy val fourcc = VideoWriter.fourcc('M', 'J', 'P', 'G')
 
-  /** Writes a short MJPG/AVI whose frames are individually identifiable: a grey level that steps per frame,
-    * and a white marker whose x-position tracks the frame index. A dropped, repeated or reordered frame
-    * cannot survive either signal. MJPG is the one writer always built in to bytedeco's OpenCV.
+  /** Writes a short MJPG/AVI whose frames are individually identifiable by their grey level, which steps by
+    * [[GreyStep]] per frame (a white marker whose x-position tracks the frame index is drawn too, but the
+    * tests read only the grey). [[assertFrameGreys]] checks that level per index, so a dropped, repeated or
+    * reordered frame fails it. MJPG is the one writer always built in to bytedeco's OpenCV.
     */
   private def writeSample(): ZIO[Scope, Throwable, Path] =
     tempFile("scalacv-zio-", ".avi").flatMap(path => ZIO.attemptBlocking(writeFrames(path)))
@@ -39,11 +47,19 @@ object ScalacvZioSpec extends ZIOSpecDefault:
     Cleanup.releasingAfter(writer.release()):
       require(writer.isOpened, "could not open an MJPG VideoWriter")
       (0 until FrameCount).foreach: i =>
-        val f = Mat(64, 64, CvType.CV_8UC3, CvScalar(10 + i * 20, 10 + i * 20, 10 + i * 20))
+        val grey = expectedGrey(i)
+        val f = Mat(64, 64, CvType.CV_8UC3, CvScalar(grey, grey, grey))
         Cleanup.releasingAfter(f.release()):
           Imgproc.rectangle(f, CvPoint(4 + i * 6, 28), CvPoint(12 + i * 6, 36), CvScalar(255, 255, 255), -1)
           writer.write(f)
       path
+
+  private def expectedGrey(frameIndex: Int): Double = (GreyBase + frameIndex * GreyStep).toDouble
+
+  /** Exactly [[FrameCount]] grey levels, each within [[GreyTolerance]] of the level written at its index. */
+  private def assertFrameGreys(greys: Chunk[Double]): TestResult =
+    assertTrue(greys.size == FrameCount) &&
+      assertTrue(greys.zipWithIndex.forall((grey, i) => math.abs(grey - expectedGrey(i)) < GreyTolerance))
 
   private def openCapture(path: String): ZIO[Scope, Throwable, VideoCapture] =
     acquireRelease(VideoCapture(path)).flatMap: cap =>
@@ -135,10 +151,7 @@ object ScalacvZioSpec extends ZIOSpecDefault:
             // The fill is grey, so any channel at a non-marker pixel carries the per-frame level.
             .map(f => f.get(2, 2)(0): Double)
             .runCollect
-        yield assertTrue(greys.size == FrameCount) &&
-          // grey steps by 20 per frame, so the sequence must be strictly increasing.
-          assertTrue(greys.toList == greys.toList.sorted) &&
-          assertTrue(greys.head < greys.last)
+        yield assertFrameGreys(greys)
     ,
 
     test("frameStream stays flat in memory: every element is a view over the same one buffer"):
@@ -229,6 +242,13 @@ object ScalacvZioSpec extends ZIOSpecDefault:
         _ <- loadNatives
         exit <- ZIO.scoped(captureScoped(MissingVideo)).exit
       yield assert(exit)(fails(openFailedFor(MissingVideo)))
+    ,
+
+    test("captureScoped on a camera index with no device fails with a typed CvError, not a defect"):
+      for
+        _ <- loadNatives
+        exit <- ZIO.scoped(captureScoped(MissingCameraIndex)).exit
+      yield assert(exit)(fails(isSubtype[CvError](anything)))
     ,
 
     test("frameStream on a capture that never opened fails rather than completing with zero frames"):
@@ -366,14 +386,13 @@ object ScalacvZioSpec extends ZIOSpecDefault:
           raws = frames.map(_.get)
           // Read only after the whole stream has completed: aliases of the one decode buffer would all
           // show the last frame's grey here, whereas true clones keep the level they were pulled with.
-          greys = raws.map(_.get(2, 2)(0))
+          greys = raws.map(_.get(2, 2)(0): Double)
           addrs = raws.map(_.dataAddr())
           _ <- ZIO.succeed(frames.foreach(_.release()))
           freed = raws.forall(_.dataAddr() == 0L)
         yield assertTrue(addrs.size == FrameCount) &&
           assertTrue(addrs.toSet.size == FrameCount) &&
-          assertTrue(greys.toList == greys.toList.sorted) &&
-          assertTrue(greys.head < greys.last) &&
+          assertFrameGreys(greys) &&
           assertTrue(freed)
     ,
 
