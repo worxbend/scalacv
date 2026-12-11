@@ -119,6 +119,8 @@ object Models:
             "(no separators, '.', '..' or drive prefixes)"
         )
       )
+    else if spec.sha256.exists(!isValidSha256(_)) then
+      Left(CvError.LoadFailed(spec.fileName, "the pinned SHA-256 must be 64 hex digits"))
     else
       val target = into.resolve(spec.fileName)
       if cacheHit(spec, target) then Right(target)
@@ -156,7 +158,7 @@ object Models:
     */
   def fetchCached(spec: ModelSpec, cacheRoot: Path): Either[CvError, Path] =
     spec.sha256 match
-      case Some(digest) if digest.matches("[0-9a-fA-F]{64}") && isSafeFileName(spec.fileName) =>
+      case Some(digest) if isValidSha256(digest) && isSafeFileName(spec.fileName) =>
         val key = digest.toLowerCase(java.util.Locale.ROOT)
         try
           ModelCache.withLock(cacheRoot, key, spec.fileName): target =>
@@ -186,6 +188,9 @@ object Models:
   private[scalacv] def isSafeFileName(name: String): Boolean =
     name.nonEmpty && name != "." && name != ".." &&
       !name.exists(c => c == '/' || c == '\\' || c == ':' || c == 0.toChar)
+
+  /** Whether `digest` is exactly 64 hex digits, the only SHA-256 form either fetch accepts. */
+  private[scalacv] def isValidSha256(digest: String): Boolean = digest.matches("[0-9a-fA-F]{64}")
 
   private def cancelled(cause: IOException): Nothing =
     Thread.currentThread().interrupt()
@@ -291,7 +296,7 @@ object Models:
         // re-attributed to the URL it came from.
         verify(spec, tmp).left
           .map(e => CvError.LoadFailed(url, describe(e)))
-          .map(_ => move(tmp, target))
+          .map(_ => ModelCache.publish(tmp, target))
     catch
       case interrupted: InterruptedException =>
         Thread.currentThread().interrupt()
@@ -342,9 +347,6 @@ object Models:
   /** `60 s` for whole seconds, `500 ms` otherwise — a sub-second test budget must not read as "0 s". */
   private def describeBudget(budget: Duration): String =
     if budget.toMillis % 1000 == 0 then s"${budget.toSeconds} s" else s"${budget.toMillis} ms"
-
-  private def move(tmp: Path, target: Path): Path =
-    ModelCache.publish(tmp, target)
 
   /** The SHA-256 of a file, hashed as it is read.
     *

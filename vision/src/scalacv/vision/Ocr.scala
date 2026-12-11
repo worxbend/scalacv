@@ -52,8 +52,7 @@ object Ocr:
   def read(image: Image, engine: OcrEngine, preprocess: Boolean = true): OcrResult =
     if preprocess then
       val prepared = image.copy.forOcr()
-      try engine.recognize(prepared)
-      finally prepared.close()
+      Cleanup.releasingAfter(prepared.close())(engine.recognize(prepared))
     else engine.recognize(image)
 
 /** The high-level OCR-preparation verb on [[Image]] — an extension method so the preprocessing pipeline lives

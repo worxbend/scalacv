@@ -11,16 +11,12 @@ class UndistorterTest extends FunSuite:
 
   private def fixture(width: Int, height: Int, channels: Int = 3): Mat =
     val src = Mat(height, width, CvType.CV_8UC(channels))
-    try
+    Cleanup.releasingOnFailure(src.release()):
       val row = new Array[Byte](width * channels)
       for y <- 0 until height do
         for x <- row.indices do row(x) = ((x * 73 + y * 29 + x * y * 3) & 255).toByte
         src.put(y, 0, row)
       src
-    catch
-      case error: Throwable =>
-        src.release()
-        throw error
 
   test("preparation snapshots even an unsafely array-backed coefficient sequence"):
     val coefficients = Array(-0.21, 0.04, 0.003, -0.002, 0.01)

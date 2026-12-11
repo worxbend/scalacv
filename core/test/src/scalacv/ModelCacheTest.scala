@@ -1,18 +1,32 @@
 package scalacv
 
-import java.net.InetSocketAddress
+import java.io.{File, IOException}
+import java.net.{InetSocketAddress, URI}
+import java.nio.channels.FileChannel
 import java.nio.charset.StandardCharsets.UTF_8
-import java.nio.file.{Files, Path}
+import java.nio.file.{
+  AtomicMoveNotSupportedException,
+  FileSystemException,
+  FileSystems,
+  Files,
+  Path,
+  StandardOpenOption
+}
 import java.security.MessageDigest
-import java.util.concurrent.atomic.AtomicInteger
-import java.util.concurrent.{Callable, CountDownLatch, Executors, FutureTask, TimeUnit}
+import java.util.concurrent.atomic.{AtomicInteger, AtomicReference}
+import java.util.concurrent.{Callable, ConcurrentLinkedQueue, CountDownLatch, Executors, FutureTask, TimeUnit}
+import java.util.{Locale, UUID}
 
 import scala.jdk.CollectionConverters.*
 import scala.util.Using
 
 import com.sun.net.httpserver.{HttpExchange, HttpServer}
 
+import scalacv.TestEither.orFail
+
 class ModelCacheTest extends munit.FunSuite:
+  import ModelCacheTest.*
+
   private def withDirectory[A](body: Path => A): A = TempDirs.withTempDirectory("scalacv-model-cache-")(body)
 
   private def hash(bytes: Array[Byte]): String =
@@ -29,7 +43,7 @@ class ModelCacheTest extends munit.FunSuite:
       firstChunkBytes: Int = 0,
       mirrorRequests: AtomicInteger = new AtomicInteger
   )(
-      body: (String, AtomicInteger, CountDownLatch, CountDownLatch) => A
+      body: GatedServer => A
   ): A =
     val requests = new AtomicInteger
     val entered = new CountDownLatch(1)
@@ -59,18 +73,19 @@ class ModelCacheTest extends munit.FunSuite:
           finally exchange.close()
       )
       server.start()
-      body(s"http://127.0.0.1:${server.getAddress.getPort}/model", requests, entered, release)
+      body(GatedServer(s"http://127.0.0.1:${server.getAddress.getPort}/model", requests, entered, release))
     finally
       release.countDown()
       server.stop(0)
       executor.shutdownNow()
-      assert(executor.awaitTermination(10, TimeUnit.SECONDS))
+      assert(executor.awaitTermination(TimeoutSeconds, TimeUnit.SECONDS))
 
   private def modelAfterGate(bytes: Array[Byte], entered: CountDownLatch, release: CountDownLatch)(
       exchange: HttpExchange
   ): Unit =
     entered.countDown()
-    if !release.await(10, TimeUnit.SECONDS) then throw new java.io.IOException("test response gate timed out")
+    if !release.await(TimeoutSeconds, TimeUnit.SECONDS) then
+      throw new IOException("test response gate timed out")
     exchange.sendResponseHeaders(200, bytes.length.toLong)
     exchange.getResponseBody.write(bytes, 0, bytes.length)
 
@@ -84,14 +99,16 @@ class ModelCacheTest extends munit.FunSuite:
     exchange.getResponseBody.write(bytes, 0, firstChunkBytes)
     exchange.getResponseBody.flush()
     entered.countDown()
-    if !release.await(10, TimeUnit.SECONDS) then throw new java.io.IOException("test response gate timed out")
+    if !release.await(TimeoutSeconds, TimeUnit.SECONDS) then
+      throw new IOException("test response gate timed out")
     exchange.getResponseBody.write(bytes, firstChunkBytes, bytes.length - firstChunkBytes)
 
   test("simultaneous cached misses download once and all callers receive verified bytes"):
     withDirectory: dir =>
       val bytes = "one download, many callers".getBytes(UTF_8)
-      withServer(bytes): (url, requests, entered, release) =>
-        val poolThreads = new java.util.concurrent.ConcurrentLinkedQueue[Thread]
+      withServer(bytes): server =>
+        import server.{entered, release, requests, url}
+        val poolThreads = new ConcurrentLinkedQueue[Thread]
         val pool = Executors.newFixedThreadPool(
           12,
           task =>
@@ -107,20 +124,19 @@ class ModelCacheTest extends munit.FunSuite:
             pool.submit(new Callable[Either[CvError, Path]]:
               def call(): Either[CvError, Path] =
                 ready.countDown()
-                if !start.await(10, TimeUnit.SECONDS) then throw new IllegalStateException("start timed out")
+                if !start.await(TimeoutSeconds, TimeUnit.SECONDS) then
+                  throw new IllegalStateException("start timed out")
                 Models.fetchCached(spec, dir.resolve("cache")))
-          assert(ready.await(10, TimeUnit.SECONDS))
+          assert(ready.await(TimeoutSeconds, TimeUnit.SECONDS))
           start.countDown()
-          assert(entered.await(10, TimeUnit.SECONDS))
+          assert(entered.await(TimeoutSeconds, TimeUnit.SECONDS))
           // Keep the first download in flight until every other caller is parked on the cache lock behind it.
           awaitCondition(poolThreads.asScala.count(parkedOnCacheLock) == 11)
           release.countDown()
           val results = jobs.map(_.get(15, TimeUnit.SECONDS))
-          results.foreach(result => assert(result.isRight, result.toString))
-          val paths = results.map(_.toOption.get)
+          val paths = results.map(_.orFail)
           assertEquals(paths.distinct.size, 1)
           assertEquals(Files.readAllBytes(paths.head).toSeq, bytes.toSeq)
-          println(s"ModelCache counting server: 12 simultaneous misses, ${requests.get()} downloads")
           assertEquals(requests.get(), 1)
           assertEquals(Models.fetchCached(spec, dir.resolve("cache")), results.head)
           assertEquals(requests.get(), 1)
@@ -128,7 +144,7 @@ class ModelCacheTest extends munit.FunSuite:
           start.countDown()
           release.countDown()
           pool.shutdownNow()
-          assert(pool.awaitTermination(10, TimeUnit.SECONDS))
+          assert(pool.awaitTermination(TimeoutSeconds, TimeUnit.SECONDS))
 
   private def symbolicLink(link: Path, target: Path): Path =
     try Files.createSymbolicLink(link, target)
@@ -136,8 +152,8 @@ class ModelCacheTest extends munit.FunSuite:
       case _: UnsupportedOperationException =>
         assume(false, "symbolic links are unsupported by this filesystem")
         link
-      case error: java.nio.file.FileSystemException if Option(error.getReason).exists(reason =>
-            val lower = reason.toLowerCase(java.util.Locale.ROOT)
+      case error: FileSystemException if Option(error.getReason).exists(reason =>
+            val lower = reason.toLowerCase(Locale.ROOT)
             lower.contains("not supported") || lower.contains("privilege is not held")
           ) =>
         assume(false, s"symbolic links are unavailable: ${error.getReason}")
@@ -148,38 +164,35 @@ class ModelCacheTest extends munit.FunSuite:
       firstRoot: Path,
       second: ModelSpec,
       secondRoot: Path,
-      entered: CountDownLatch,
-      release: CountDownLatch
+      server: GatedServer
   ): (Path, Path) =
+    import server.{entered, release}
     val ownerJob = new FutureTask[Either[CvError, Path]](() => Models.fetchCached(first, firstRoot))
     val waiterJob = new FutureTask[Either[CvError, Path]](() => Models.fetchCached(second, secondRoot))
     val owner = new Thread(ownerJob, "model-cache-owner")
     val waiter = new Thread(waiterJob, "model-cache-waiter")
     owner.start()
     try
-      val downloading = entered.await(10, TimeUnit.SECONDS)
+      val downloading = entered.await(TimeoutSeconds, TimeUnit.SECONDS)
       assert(downloading, "first download did not reach the response gate")
       waiter.start()
       // Observe actual contention, not just thread startup; an erroneous overlapping file lock can
       // complete with Left, which must fail here rather than masquerade as a successfully queued caller.
       awaitCondition(
-        waiterJob.isDone || (waiter.getState == Thread.State.WAITING &&
-          waiter.getStackTrace.exists(_.getMethodName == "lockInterruptibly"))
+        waiterJob.isDone || (waiter.getState == Thread.State.WAITING && waitingOnStripe(waiter))
       )
       if waiterJob.isDone then
         fail(s"second caller escaped the held stripe: ${waiterJob.get(1, TimeUnit.SECONDS)}")
       release.countDown()
       val a = ownerJob.get(15, TimeUnit.SECONDS)
       val b = waiterJob.get(15, TimeUnit.SECONDS)
-      assert(a.isRight, a.toString)
-      assert(b.isRight, b.toString)
-      (a.toOption.get, b.toOption.get)
+      (a.orFail, b.orFail)
     finally
       release.countDown()
       owner.interrupt()
       waiter.interrupt()
-      owner.join(10000)
-      waiter.join(10000)
+      owner.join(TimeoutMillis)
+      waiter.join(TimeoutMillis)
       assert(!owner.isAlive && !waiter.isAlive, "cache callers did not terminate")
 
   test("distinct digests sharing a persistent lock stripe both succeed under contention"):
@@ -187,7 +200,7 @@ class ModelCacheTest extends munit.FunSuite:
       // Sixty-five distinct candidates guarantee a pair in the 64 persistent stripes.
       val pair = (0 until 65)
         .map(i => s"stripe-collision-$i".getBytes(UTF_8))
-        .groupBy(bytes => Math.floorMod(hash(bytes).hashCode, 64))
+        .groupBy(bytes => stripeOf(hash(bytes)))
         .values
         .find(_.size > 1)
         .get
@@ -197,33 +210,35 @@ class ModelCacheTest extends munit.FunSuite:
       val firstDigest = hash(firstBytes)
       val secondDigest = hash(secondBytes)
       assertNotEquals(firstDigest, secondDigest)
-      assertEquals(Math.floorMod(firstDigest.hashCode, 64), Math.floorMod(secondDigest.hashCode, 64))
+      assertEquals(stripeOf(firstDigest), stripeOf(secondDigest))
       val second = source(dir, new String(secondBytes, UTF_8))
       val root = dir.resolve("cache")
-      withServer(firstBytes): (url, requests, entered, release) =>
+      withServer(firstBytes): server =>
+        import server.{requests, url}
         val first = ModelSpec("model.bin", Seq(url), firstDigest)
-        val (a, b) = contendingFetches(first, root, second, root, entered, release)
+        val (a, b) = contendingFetches(first, root, second, root, server)
         assertNotEquals(a, b)
         assertEquals(Files.readAllBytes(a).toSeq, firstBytes.toSeq)
         assertEquals(Files.readAllBytes(b).toSeq, secondBytes.toSeq)
         assertEquals(requests.get(), 1)
-        assertEquals(Using.resource(Files.list(root.resolve(".locks")))(_.count()), 1L)
+        assertEquals(lockFileCount(root), 1L)
 
   test("real and symlink cache roots coalesce concurrent misses into one download"):
     withDirectory: dir =>
       val root = Files.createDirectory(dir.resolve("cache"))
       val alias = symbolicLink(dir.resolve("alias"), root)
       val bytes = "same cache through two root paths".getBytes(UTF_8)
-      withServer(bytes): (url, requests, entered, release) =>
+      withServer(bytes): server =>
+        import server.{requests, url}
         val spec = ModelSpec("model.bin", Seq(url), hash(bytes))
-        val (a, b) = contendingFetches(spec, root, spec, alias, entered, release)
-        assertEquals(a, root.resolve("sha256").resolve(spec.sha256.get).resolve(spec.fileName))
-        assertEquals(b, alias.resolve("sha256").resolve(spec.sha256.get).resolve(spec.fileName))
+        val (a, b) = contendingFetches(spec, root, spec, alias, server)
+        assertEquals(a, entryPath(root, spec))
+        assertEquals(b, entryPath(alias, spec))
         assert(Files.isSameFile(a, b))
         assertEquals(Files.readAllBytes(a).toSeq, bytes.toSeq)
         assertEquals(Files.readAllBytes(b).toSeq, bytes.toSeq)
         assertEquals(requests.get(), 1)
-        assertEquals(Using.resource(Files.list(root.resolve(".locks")))(_.count()), 1L)
+        assertEquals(lockFileCount(root), 1L)
 
   test("an already interrupted caller cannot create a cache or publish a verified temporary file"):
     withDirectory: dir =>
@@ -233,7 +248,7 @@ class ModelCacheTest extends munit.FunSuite:
         Thread.currentThread().interrupt()
         Models.fetchCached(spec, root)
         ()
-      caller.join(10000)
+      caller.join(TimeoutMillis)
       assertEquals(callerResult.get(), "interrupted:true")
       assert(!Files.exists(root))
       val temporary = Files.writeString(dir.resolve("download.part"), "new")
@@ -242,7 +257,7 @@ class ModelCacheTest extends munit.FunSuite:
         Thread.currentThread().interrupt()
         ModelCache.publish(temporary, target)
         ()
-      publisher.join(10000)
+      publisher.join(TimeoutMillis)
       assertEquals(publisherResult.get(), "interrupted:true")
       assertEquals(Files.readString(target), "old")
       assert(Files.exists(temporary))
@@ -254,15 +269,15 @@ class ModelCacheTest extends munit.FunSuite:
         val original = source(dir, s"revision-$i")
         val spec = ModelSpec(".lock", original.urls, original.sha256.get)
         assert(Models.fetchCached(spec, root).isRight)
-      assert(Using.resource(Files.list(root.resolve(".locks")))(_.count()) <= 64L)
+      assert(lockFileCount(root) <= ModelCache.StripeCount.toLong)
 
   test("publication fails closed when atomic move is unsupported, preserving the old target"):
     withDirectory: dir =>
       val temporary = Files.writeString(dir.resolve("download.part"), "verified new bytes")
-      val uri = java.net.URI.create("jar:" + dir.resolve("cache.zip").toUri.toString)
-      Using.resource(java.nio.file.FileSystems.newFileSystem(uri, java.util.Map.of("create", "true"))): zip =>
+      val uri = URI.create("jar:" + dir.resolve("cache.zip").toUri.toString)
+      Using.resource(FileSystems.newFileSystem(uri, java.util.Map.of("create", "true"))): zip =>
         val target = Files.writeString(zip.getPath("/model.bin"), "old bytes")
-        intercept[java.nio.file.AtomicMoveNotSupportedException](ModelCache.publish(temporary, target))
+        intercept[AtomicMoveNotSupportedException](ModelCache.publish(temporary, target))
         assertEquals(Files.readString(target), "old bytes")
         assertEquals(Files.readString(temporary), "verified new bytes")
 
@@ -278,26 +293,44 @@ class ModelCacheTest extends munit.FunSuite:
   private def parkedOnCacheLock(thread: Thread): Boolean =
     val state = thread.getState
     (state == Thread.State.WAITING || state == Thread.State.BLOCKED) &&
+    waitingOnStripe(thread)
+
+  /** True while `thread`'s stack is inside the cache's in-JVM stripe lock acquisition. */
+  private def waitingOnStripe(thread: Thread): Boolean =
     thread.getStackTrace.exists(_.getMethodName == "lockInterruptibly")
 
+  /** The lock stripe, in-JVM and persistent alike, that `digest` maps to. */
+  private def stripeOf(digest: String): Int = Math.floorMod(digest.hashCode, ModelCache.StripeCount)
+
+  /** Where the cache publishes `spec` under `root`. */
+  private def entryPath(root: Path, spec: ModelSpec): Path =
+    root.resolve("sha256").resolve(spec.sha256.get).resolve(spec.fileName)
+
+  /** The persistent lock files the cache has created under `root`. */
+  private def lockFileCount(root: Path): Long = Using.resource(Files.list(root.resolve(".locks")))(_.count())
+
+  /** Every in-flight `.part` download anywhere under `dir`. */
+  private def partFiles(dir: Path): List[Path] =
+    Using.resource(Files.walk(dir))(_.iterator.asScala.filter(_.toString.endsWith(".part")).toList)
+
   private def awaitCondition(condition: => Boolean): Unit =
-    val deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(10)
+    val deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(TimeoutSeconds)
     while !condition && System.nanoTime() < deadline do Thread.sleep(10)
     assert(condition, "condition timed out")
 
   private def child(dir: Path, args: String*): Process =
-    val classpath = ChildJvm.classpathEntries(getClass.getClassLoader).mkString(java.io.File.pathSeparator)
+    val classpath = ChildJvm.classpathEntries(getClass.getClassLoader).mkString(File.pathSeparator)
     new ProcessBuilder((Seq(ChildJvm.javaExecutable, "-cp", classpath, "scalacv.ModelCacheWorker") ++ args)*)
       .redirectErrorStream(true)
-      .redirectOutput(dir.resolve("child-" + java.util.UUID.randomUUID() + ".log").toFile)
+      .redirectOutput(dir.resolve("child-" + UUID.randomUUID() + ".log").toFile)
       .start()
 
   private def stop(process: Process): Unit =
     if process.isAlive then process.destroyForcibly()
-    assert(process.waitFor(10, TimeUnit.SECONDS))
+    assert(process.waitFor(TimeoutSeconds, TimeUnit.SECONDS))
 
-  private def cancelling(body: => Unit): (Thread, java.util.concurrent.atomic.AtomicReference[String]) =
-    val outcome = new java.util.concurrent.atomic.AtomicReference[String]("not completed")
+  private def cancelling(body: => Unit): (Thread, AtomicReference[String]) =
+    val outcome = new AtomicReference[String]("not completed")
     val thread = new Thread(() =>
       try
         body
@@ -311,17 +344,18 @@ class ModelCacheTest extends munit.FunSuite:
 
   private def interrupted(
       thread: Thread,
-      outcome: java.util.concurrent.atomic.AtomicReference[String]
+      outcome: AtomicReference[String]
   ): Unit =
     thread.interrupt()
-    thread.join(10000)
+    thread.join(TimeoutMillis)
     assert(!thread.isAlive)
     assertEquals(outcome.get(), "interrupted:true")
 
   test("independent JVMs coalesce simultaneous misses through persistent file locks"):
     withDirectory: dir =>
       val bytes = "across processes".getBytes(UTF_8)
-      withServer(bytes): (url, requests, entered, release) =>
+      withServer(bytes): server =>
+        import server.{entered, release, requests, url}
         val root = dir.resolve("cache")
         val gate = dir.resolve("start")
         val ready = (0 until 2).map(i => dir.resolve(s"ready-$i"))
@@ -331,15 +365,14 @@ class ModelCacheTest extends munit.FunSuite:
         try
           awaitCondition(ready.forall(Files.exists(_)))
           Files.createFile(gate)
-          assert(entered.await(10, TimeUnit.SECONDS))
+          assert(entered.await(TimeoutSeconds, TimeUnit.SECONDS))
           Thread.sleep(200)
           release.countDown()
           processes.foreach: process =>
             assert(process.waitFor(15, TimeUnit.SECONDS))
             assertEquals(process.exitValue(), 0)
-          println(s"ModelCache counting server: 2 independent JVMs, ${requests.get()} downloads")
           assertEquals(requests.get(), 1)
-          assertEquals(Using.resource(Files.list(root.resolve(".locks")))(_.count()), 1L)
+          assertEquals(lockFileCount(root), 1L)
         finally
           release.countDown()
           processes.foreach(stop)
@@ -349,7 +382,7 @@ class ModelCacheTest extends munit.FunSuite:
       val spec = source(dir, "file-lock cancellation")
       val root = dir.resolve("cache")
       val locks = Files.createDirectories(root.resolve(".locks"))
-      val lock = locks.resolve(s"${Math.floorMod(spec.sha256.get.hashCode, 64)}.lock")
+      val lock = locks.resolve(s"${stripeOf(spec.sha256.get)}.lock")
       val ready = dir.resolve("ready")
       val process = child(dir, "lock", lock.toString, ready.toString)
       var worker: Option[Thread] = None
@@ -368,86 +401,83 @@ class ModelCacheTest extends munit.FunSuite:
       finally
         worker.foreach(_.interrupt())
         stop(process)
-        worker.foreach(_.join(10000))
+        worker.foreach(_.join(TimeoutMillis))
       assert(Models.fetchCached(spec, root).isRight)
 
   test("interruption cleans a download and a JVM lock waiter without trying a second mirror"):
     withDirectory: dir =>
       val bytes = "cancel me".getBytes(UTF_8)
       val local = source(dir, "cancel me")
-      withServer(bytes): (url, requests, entered, release) =>
+      withServer(bytes): server =>
+        import server.{entered, release, requests, url}
         val root = dir.resolve("cache")
         val spec = ModelSpec(local.fileName, url +: local.urls, hash(bytes))
         val (owner, ownerResult) = cancelling { Models.fetchCached(spec, root); () }
         var waiter: Option[Thread] = None
         try
-          assert(entered.await(10, TimeUnit.SECONDS))
+          assert(entered.await(TimeoutSeconds, TimeUnit.SECONDS))
           val (thread, outcome) = cancelling { Models.fetchCached(spec, root); () }
           waiter = Some(thread)
-          awaitCondition(thread.getStackTrace.exists(_.getMethodName == "lockInterruptibly"))
+          awaitCondition(waitingOnStripe(thread))
           interrupted(thread, outcome)
           interrupted(owner, ownerResult)
           assertEquals(requests.get(), 1)
-          assert(!Files.exists(root.resolve("sha256").resolve(spec.sha256.get).resolve(spec.fileName)))
-          assertEquals(
-            Using.resource(Files.walk(root))(_.iterator.asScala.count(_.toString.endsWith(".part"))),
-            0
-          )
+          assert(!Files.exists(entryPath(root, spec)))
+          assertEquals(partFiles(root), Nil)
           assert(Models.fetchCached(local, root).isRight)
         finally
           owner.interrupt()
           waiter.foreach(_.interrupt())
           release.countDown()
-          owner.join(10000)
-          waiter.foreach(_.join(10000))
+          owner.join(TimeoutMillis)
+          waiter.foreach(_.join(TimeoutMillis))
 
   test("post-headers cancellation removes partial bytes, preserves a corrupt target and skips mirrors"):
     withDirectory: dir =>
       val bytes = Array.tabulate[Byte](128 * 1024)(i => (i % 251).toByte)
       val chunkSize = 32 * 1024
       val mirrors = new AtomicInteger
-      withServer(bytes, firstChunkBytes = chunkSize, mirrorRequests = mirrors):
-        (url, requests, entered, release) =>
-          val root = dir.resolve("cache")
-          val spec = ModelSpec("model.bin", Seq(url, url.stripSuffix("/model") + "/mirror"), hash(bytes))
-          val entry = Files.createDirectories(root.resolve("sha256").resolve(spec.sha256.get))
-          val target = Files.writeString(entry.resolve(spec.fileName), "existing corrupt target")
-          def parts: List[Path] =
-            Using.resource(Files.walk(root))(_.iterator.asScala.filter(_.toString.endsWith(".part")).toList)
-          val (caller, outcome) = cancelling { Models.fetchCached(spec, root); () }
-          try
-            val flushed = entered.await(10, TimeUnit.SECONDS)
-            assert(flushed, "server did not flush the first body chunk")
-            awaitCondition(parts.exists(path => Files.size(path) > 0) || !caller.isAlive)
-            assert(caller.isAlive, s"download completed before cancellation: ${outcome.get()}")
-            val partial = parts
-            assertEquals(partial.size, 1)
-            val partialBytes = Files.readAllBytes(partial.head)
-            assert(partialBytes.nonEmpty && partialBytes.length <= chunkSize)
-            assertEquals(partialBytes.toSeq, bytes.take(partialBytes.length).toSeq)
-            assertEquals(release.getCount, 1L)
-            interrupted(caller, outcome)
-            assertEquals(requests.get(), 1)
-            assertEquals(mirrors.get(), 0)
-            assertEquals(parts, Nil)
-            assertEquals(Files.readString(target), "existing corrupt target")
-            release.countDown()
-            assertEquals(Models.fetchCached(spec, root), Right(target))
-            assertEquals(Files.readAllBytes(target).toSeq, bytes.toSeq)
-            assertEquals(requests.get(), 2)
-            assertEquals(mirrors.get(), 0)
-            assertEquals(parts, Nil)
-          finally
-            caller.interrupt()
-            release.countDown()
-            caller.join(10000)
-            assert(!caller.isAlive, "cancelled download caller did not terminate")
+      withServer(bytes, firstChunkBytes = chunkSize, mirrorRequests = mirrors): server =>
+        import server.{entered, release, requests, url}
+        val root = dir.resolve("cache")
+        val spec = ModelSpec("model.bin", Seq(url, url.stripSuffix("/model") + "/mirror"), hash(bytes))
+        val entry = Files.createDirectories(root.resolve("sha256").resolve(spec.sha256.get))
+        val target = Files.writeString(entry.resolve(spec.fileName), "existing corrupt target")
+        def parts: List[Path] = partFiles(root)
+        val (caller, outcome) = cancelling { Models.fetchCached(spec, root); () }
+        try
+          val flushed = entered.await(TimeoutSeconds, TimeUnit.SECONDS)
+          assert(flushed, "server did not flush the first body chunk")
+          awaitCondition(parts.exists(path => Files.size(path) > 0) || !caller.isAlive)
+          assert(caller.isAlive, s"download completed before cancellation: ${outcome.get()}")
+          val partial = parts
+          assertEquals(partial.size, 1)
+          val partialBytes = Files.readAllBytes(partial.head)
+          assert(partialBytes.nonEmpty && partialBytes.length <= chunkSize)
+          assertEquals(partialBytes.toSeq, bytes.take(partialBytes.length).toSeq)
+          assertEquals(release.getCount, 1L)
+          interrupted(caller, outcome)
+          assertEquals(requests.get(), 1)
+          assertEquals(mirrors.get(), 0)
+          assertEquals(parts, Nil)
+          assertEquals(Files.readString(target), "existing corrupt target")
+          release.countDown()
+          assertEquals(Models.fetchCached(spec, root), Right(target))
+          assertEquals(Files.readAllBytes(target).toSeq, bytes.toSeq)
+          assertEquals(requests.get(), 2)
+          assertEquals(mirrors.get(), 0)
+          assertEquals(parts, Nil)
+        finally
+          caller.interrupt()
+          release.countDown()
+          caller.join(TimeoutMillis)
+          assert(!caller.isAlive, "cancelled download caller did not terminate")
 
   test("every hit rehashes even same-size same-mtime tampering; roots remain separate namespaces"):
     withDirectory: dir =>
       val spec = source(dir, "good bytes")
       val root = dir.resolve("cache")
-      val target = Models.fetchCached(spec, root).toOption.get
+      val target = Models.fetchCached(spec, root).orFail
       val time = Files.getLastModifiedTime(target)
       Files.writeString(target, "evil bytes")
       Files.setLastModifiedTime(target, time)
@@ -455,13 +485,11 @@ class ModelCacheTest extends munit.FunSuite:
       assertEquals(Files.readString(target), "good bytes")
       Files.writeString(target, "evil bytes")
       Files.setLastModifiedTime(target, time)
-      Files.delete(Path.of(java.net.URI.create(spec.urls.head)))
+      Files.delete(Path.of(URI.create(spec.urls.head)))
       assert(Models.fetchCached(spec, root).isLeft)
       assertEquals(Files.readString(target), "evil bytes")
       assert(Models.fetchCached(spec, dir.resolve("other-namespace")).isLeft)
-      val parts =
-        Using.resource(Files.walk(dir))(_.iterator.asScala.filter(_.toString.endsWith(".part")).toList)
-      assertEquals(parts, Nil)
+      assertEquals(partFiles(dir), Nil)
 
   test("cache rejects symlinked layout components and entries instead of following them"):
     withDirectory: dir =>
@@ -474,7 +502,7 @@ class ModelCacheTest extends munit.FunSuite:
         assertEquals(Using.resource(Files.list(outside))(_.count()), 0L)
       val root = Files.createDirectory(dir.resolve("entry-cache"))
       val entryDir = Files.createDirectories(root.resolve("sha256").resolve(spec.sha256.get))
-      symbolicLink(entryDir.resolve(spec.fileName), Path.of(java.net.URI.create(spec.urls.head)))
+      symbolicLink(entryDir.resolve(spec.fileName), Path.of(URI.create(spec.urls.head)))
       assert(Models.fetchCached(spec, root).isLeft)
 
   test("cached fetch rejects malformed pins and escaping filenames before creating any directories"):
@@ -492,7 +520,7 @@ class ModelCacheTest extends munit.FunSuite:
       val lower = Models.fetchCached(good, dir.resolve("valid"))
       assertEquals(
         Models.fetchCached(
-          ModelSpec(good.fileName, good.urls, good.sha256.get.toUpperCase(java.util.Locale.ROOT)),
+          ModelSpec(good.fileName, good.urls, good.sha256.get.toUpperCase(Locale.ROOT)),
           dir.resolve("valid")
         ),
         lower
@@ -503,8 +531,8 @@ class ModelCacheTest extends munit.FunSuite:
       val first = source(dir, "first revision")
       val second = source(dir, "other revision")
       val root = dir.resolve("cache")
-      val a = Models.fetchCached(first, root).toOption.get
-      val b = Models.fetchCached(second, root).toOption.get
+      val a = Models.fetchCached(first, root).orFail
+      val b = Models.fetchCached(second, root).orFail
       assertEquals(a, root.resolve("sha256").resolve(first.sha256.get).resolve(first.fileName))
       assertNotEquals(a, b)
       assertEquals(Files.readString(a), "first revision")
@@ -528,7 +556,7 @@ class ModelCacheTest extends munit.FunSuite:
     finally
       server.stop(0)
       executor.shutdownNow()
-      assert(executor.awaitTermination(10, TimeUnit.SECONDS))
+      assert(executor.awaitTermination(TimeoutSeconds, TimeUnit.SECONDS))
 
   test("legacy fetch rejects escaping, absolute and nested file names before touching the filesystem"):
     withDirectory: dir =>
@@ -578,11 +606,32 @@ class ModelCacheTest extends munit.FunSuite:
             case other =>
               fail(s"expected Left(LoadFailed) from a stalled mirror, got $other after $elapsedMs ms")
           assert(elapsedMs < 3000, s"a 500 ms budget took $elapsedMs ms to expire")
-          val parts = Using.resource(Files.list(dir))(
-            _.iterator.asScala.filter(_.getFileName.toString.endsWith(".part")).toList
-          )
-          assertEquals(parts, Nil)
+          assertEquals(partFiles(dir), Nil)
       finally finish.countDown()
+
+object ModelCacheTest:
+
+  /** How long any one gate, latch, thread or child process may take before the test fails. */
+  private val TimeoutSeconds = 10L
+  private val TimeoutMillis = TimeUnit.SECONDS.toMillis(TimeoutSeconds)
+
+  /** A loopback model server whose `/model` response is held at a gate.
+    *
+    * @param url
+    *   the gated model URL
+    * @param requests
+    *   how many `/model` requests the server has received
+    * @param entered
+    *   opened once a request has reached the gate
+    * @param release
+    *   opens the gate and lets the held response finish
+    */
+  private final case class GatedServer(
+      url: String,
+      requests: AtomicInteger,
+      entered: CountDownLatch,
+      release: CountDownLatch
+  )
 
 /** A real second JVM, with no shared Models singleton or in-memory synchronization. */
 object ModelCacheWorker:
@@ -597,11 +646,7 @@ object ModelCacheWorker:
         require(result.isRight, result.toString)
       case "lock" =>
         Using.resource(
-          java.nio.channels.FileChannel.open(
-            Path.of(args(1)),
-            java.nio.file.StandardOpenOption.CREATE,
-            java.nio.file.StandardOpenOption.WRITE
-          )
+          FileChannel.open(Path.of(args(1)), StandardOpenOption.CREATE, StandardOpenOption.WRITE)
         ): channel =>
           Using.resource(channel.lock()): _ =>
             Files.createFile(Path.of(args(2)))

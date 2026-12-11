@@ -32,14 +32,14 @@ import scalacv.vision.*
       case None => println(s"$label: solvePnP did not converge")
 
   // Body/hand skeleton with your own ONNX keypoint model:
-  //   Dnn.fromOnnx("movenet.onnx").foreach { net =>
+  //   Dnn.fromOnnx("movenet.onnx").foreach(_.use { net =>
   //     Image.reading("person.jpg") { img =>
   //       Dnn.blobFromImage(img.mat, size = Some(Size(192, 192)), swapRB = true).use { blob =>
-  //         Dnn.forward(net.get, blob).use { out =>
-  //           val pose = PoseEstimator.decode(out.mat, img.size, KeypointLayout.Regression)
+  //         Dnn.forward(net, blob).use { out =>
+  //           val pose = PoseEstimator.decode(out, img.size, KeypointLayout.Regression)
   //           img.drawSkeleton(pose).write("skeleton.png")
   //         }
   //       }
   //     }
-  //   }
+  //   })
   println("OK")

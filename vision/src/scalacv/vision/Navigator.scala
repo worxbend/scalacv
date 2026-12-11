@@ -55,20 +55,21 @@ object Navigator:
       dangerPixels.isFinite && dangerPixels > 0 && blockedPixels.isFinite && blockedPixels >= dangerPixels,
       "pixel thresholds must be finite, positive and ordered"
     )
-    disparity.pixelsCopy.use: pixels =>
-      pixels.convertTo(pixels, CvType.CV_64F)
-      disparity.validityCopy.use: validity =>
-        Managed.use(Mat()): invalid =>
-          Core.bitwise_not(validity, invalid)
-          Imgproc.threshold(
-            pixels,
-            pixels,
-            blockedPixels,
-            blockedPixels,
-            Imgproc.THRESH_TRUNC
-          )
-          pixels.setTo(CvScalar(blockedPixels), invalid)
-          guidance(pixels, dangerPixels / blockedPixels, 1.0, blockedPixels)
+    // The measurement's own buffers are only read: the float map converts into a fresh owned Mat, so no
+    // clone of either buffer is needed per frame.
+    Managed.use(Mat()): pixels =>
+      disparity.borrowPixels.convertTo(pixels, CvType.CV_64F)
+      Managed.use(Mat()): invalid =>
+        Core.bitwise_not(disparity.borrowValidity, invalid)
+        Imgproc.threshold(
+          pixels,
+          pixels,
+          blockedPixels,
+          blockedPixels,
+          Imgproc.THRESH_TRUNC
+        )
+        pixels.setTo(CvScalar(blockedPixels), invalid)
+        guidance(pixels, dangerPixels / blockedPixels, 1.0, blockedPixels)
 
   /** Suggests steering from an 8-bit display map. Thresholds remain brightness fractions, NOT distances. Uses
     * the strongest 5x5 local mean (smaller on tiny bands), rather than a whole-band mean. Display
@@ -93,8 +94,11 @@ object Navigator:
     )
     val mat = disparity.mat
     require(!mat.empty() && mat.depth() == CvType.CV_8U, "steer needs a non-empty 8-bit map")
-    Mats.grayscale(mat).use(gray => guidance(gray, dangerNearness, blockedNearness, 255.0))
+    // `guidance` only reads its input, so a single-channel map is used as-is instead of cloned.
+    if mat.channels == 1 then guidance(mat, dangerNearness, blockedNearness, 255.0)
+    else Mats.grayscale(mat).use(gray => guidance(gray, dangerNearness, blockedNearness, 255.0))
 
+  /** Reads `mat` (borrowed, never written) into a [[Guidance]]. */
   private def guidance(
       mat: Mat,
       dangerNearness: Double,

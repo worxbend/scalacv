@@ -3,6 +3,8 @@ package scalacv.bench
 import java.awt.Color as AwtColor
 import java.awt.image.BufferedImage
 
+import scala.util.Using
+
 import scalacv.*
 
 /** Benchmarks [[Image.fromBufferedImage]] (i.e. `Interop.toMat`) — the path for pulling an AWT/Swing/ ImageIO
@@ -44,9 +46,8 @@ object ToMatBench:
     // Correctness: hash the resulting Mat so before/after is provably pixel-exact.
     println("=== fromBufferedImage output hashes (must be identical before/after) ===")
     for (w, h) <- sizes; (name, mk) <- Sources do
-      val img = Image.fromBufferedImage(mk(w, h))
-      try println(f"${w}x$h%-9s $name%-10s hash=${PixelHash.of(img.mat)}%d")
-      finally img.close()
+      Using.resource(Image.fromBufferedImage(mk(w, h))): img =>
+        println(f"${w}x$h%-9s $name%-10s hash=${PixelHash.of(img.mat)}%d")
 
     val results =
       for

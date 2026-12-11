@@ -90,12 +90,16 @@ def pathref(value):
     return value.split(":", 3)[3]
 
 
+def selectors(targets):
+    """Mill's multi-target command line: the first target bare, every later one preceded by its own '+'."""
+    return [part for index, target in enumerate(targets) for part in (("+", target) if index else (target,))]
+
+
 def outputs(checkout):
     # Resolve classpaths explicitly so missing dependencies fail the comparison;
     # never use --ignore-missing-classes or a blanket exclusion filter.
     targets = [f"{m}.{t}" for m in MODULES for t in ("jar", "runClasspath")]
-    selectors = [part for index, target in enumerate(targets) for part in (("+", target) if index else (target,))]
-    run(checkout / "mill", "--no-server", "-j", "1", *selectors, cwd=checkout)
+    run(checkout / "mill", "--no-server", "-j", "1", *selectors(targets), cwd=checkout)
     result = {}
     for module in MODULES:
         out = checkout / "out" / module

@@ -55,7 +55,7 @@ class GraphicsAlphaRoiTest extends munit.FunSuite:
         val out = Mat()
         try
           Core.addWeighted(layer.mat, t, bg, 1 - t, 0, out)
-          hash(out)
+          PixelHash.of(out)
         finally out.release()
       finally layer.close()
     finally bg.release()
@@ -64,11 +64,9 @@ class GraphicsAlphaRoiTest extends munit.FunSuite:
     val bg = background()
     try
       val img = Image.wrap(Managed(bg.clone())).draw(build(alpha))
-      try hash(img.mat)
+      try PixelHash.of(img.mat)
       finally img.close()
     finally bg.release()
-
-  private def hash(m: Mat): Long = PixelHash.of(m)
 
   private def col(a: Int): Color = Color.Orange.withAlpha(a)
 

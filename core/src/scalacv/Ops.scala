@@ -420,9 +420,12 @@ extension (self: Mat)
 
   /** Unsharp-mask sharpening: adds back `amount` × (image − its blur). `amount` 0 is a no-op; ~1 is a firm
     * sharpen. Overdo it and haloes appear at edges.
+    *
+    * @throws IllegalArgumentException
+    *   if `amount` is negative or not finite
     */
   def sharpen(amount: Double = 1.0): Managed[Mat] =
-    require(amount >= 0, s"sharpen amount cannot be negative, got $amount")
+    require(amount.isFinite && amount >= 0, s"sharpen amount cannot be negative, got $amount")
     gaussianBlur(Size(0, 0), sigmaX = 3.0).replacing(blurred => addWeighted(1 + amount, blurred, -amount))
 
   /** Applies a false-colour map — turns a single-channel image (a depth map, a motion field, any data) into a
@@ -456,7 +459,7 @@ extension (self: Mat)
     require(iterations >= 1, s"$op iterations must be ≥ 1, got $iterations")
     // `radius * 2 + 1` wraps negative past this bound and would be rejected as "a Size cannot be negative",
     // a message that names neither the radius nor the operation.
-    require(radius <= (Int.MaxValue - 1) / 2, s"$op radius $radius is too large")
+    Preconditions.requireKernelRadius(op, radius)
     val side = radius * 2 + 1
     val kernel = Cv.orThrow("getStructuringElement"):
       Imgproc.getStructuringElement(shape.cvValue, Size(side.toDouble, side.toDouble).toCv)

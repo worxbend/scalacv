@@ -1,6 +1,6 @@
 package scalacv.vision
 
-import org.opencv.core.{MatOfByte, MatOfFloat, MatOfPoint, MatOfPoint2f}
+import org.opencv.core.{Mat, MatOfByte, MatOfFloat, MatOfPoint, MatOfPoint2f}
 import org.opencv.imgproc.Imgproc
 import org.opencv.video.Video as CvVideo
 
@@ -35,9 +35,16 @@ object OpticalFlow:
   ): Seq[Point] =
     require(maxPoints > 0, s"maxPoints must be positive, got $maxPoints")
     require(quality > 0, s"quality must be positive, got $quality")
-    Managed.scope: own =>
-      val gray = own.adopt(Mats.grayscale(image.mat))
-      val corners = own(MatOfPoint())
+    Mats.grayscale(image.mat).use(gray => goodFeaturesGray(gray, maxPoints, quality, minDistance))
+
+  /** [[goodFeatures]] on an already-grey `gray` (borrowed, `CV_8UC1`), with arguments already validated. */
+  private[vision] def goodFeaturesGray(
+      gray: Mat,
+      maxPoints: Int = 200,
+      quality: Double = 0.01,
+      minDistance: Double = 7.0
+  ): Seq[Point] =
+    Managed.use(MatOfPoint()): corners =>
       Cv.orThrow("goodFeaturesToTrack")(
         Imgproc.goodFeaturesToTrack(gray, corners, maxPoints, quality, minDistance)
       )
@@ -52,7 +59,17 @@ object OpticalFlow:
       Managed.scope: own =>
         val prevGray = own.adopt(Mats.grayscale(previous.mat))
         val currentGray = own.adopt(Mats.grayscale(current.mat))
-        val prevPts = own(MatOfPoint2f(points.map(_.toCv)*))
+        trackGray(prevGray, currentGray, points)
+
+  /** [[track]] between two already-grey frames (both borrowed, `CV_8UC1`). */
+  private[vision] def trackGray(prevGray: Mat, currentGray: Mat, points: Seq[Point]): Seq[Track] =
+    // Indexed once: a caller's `Seq` may be a `List`, and the result loop below reads it by position.
+    val seeds = points.toIndexedSeq
+    if seeds.isEmpty then Seq.empty
+    else
+      Managed.scope: own =>
+        val prevPts = own(MatOfPoint2f())
+        prevPts.fromArray(seeds.map(_.toCv)*)
         val nextPts = own(MatOfPoint2f())
         val status = own(MatOfByte())
         // `err` carries the per-point matching error, which this API does not expose; the tracker still
@@ -63,7 +80,7 @@ object OpticalFlow:
         )
         val next = nextPts.toArray
         val kept = status.toArray
-        points.indices.map(i => Track(points(i), Point.from(next(i)), kept(i) != 0))
+        seeds.indices.map(i => Track(seeds(i), Point.from(next(i)), kept(i) != 0))
 
   /** Seeds good features on `previous` and tracks them into `current` — the one-call form. */
   def track(previous: Image, current: Image): Seq[Track] =

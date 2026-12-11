@@ -1,12 +1,19 @@
 package scalacv
 
+import scala.util.Using
+
 import scalacv.vision.*
 
 /** Motion detection over a stream of JPEG frames — the ESP32-CAM shape.
   *
-  * Here the MJPEG stream is synthesised (a white square that sits still, then jumps at frame 5); a real
-  * ESP32-CAM is either `Camera.usingFile("http://esp32-cam.local:81/stream")(_.foreach(detector.detect))` or,
-  * as shown here, feeding each raw JPEG straight to `detector.detect(bytes)`.
+  * Here the MJPEG stream is synthesised (a white square that sits still, then jumps at frame 5). A real
+  * ESP32-CAM is either opened as a capture:
+  * {{{
+  * Camera.usingFile("http://esp32-cam.local:81/stream")(
+  *   _.foreach(frame => if detector.detect(frame).moving then println("motion"))
+  * )
+  * }}}
+  * or, as shown here, fed one raw JPEG at a time straight to `detector.detect(bytes)`.
   */
 @main def motionDemo(): Unit =
   OpenCv.load()
@@ -22,8 +29,7 @@ import scalacv.vision.*
 
   val stream = (0 until 10).map(jpegFrame)
 
-  val detector = MotionDetector.frameDifference(minArea = 50)
-  try
+  Using.resource(MotionDetector.frameDifference(minArea = 50)): detector =>
     for (jpeg, i) <- stream.zipWithIndex do
       detector.detect(jpeg) match
         case Right(m) if m.moving =>
@@ -31,4 +37,3 @@ import scalacv.vision.*
         case Right(_) => println(f"frame $i%2d: still")
         case Left(err) => println(f"frame $i%2d: ${err.getMessage}")
     println("OK")
-  finally detector.close()

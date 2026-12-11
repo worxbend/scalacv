@@ -32,7 +32,8 @@ object StereoDepth:
     *   if OpenCV cannot create the stereo matcher or the match itself fails.
     */
   def disparity(left: Image, right: Image, numDisparities: Int = 64, blockSize: Int = 9): Image =
-    withRaw(left, right, numDisparities, blockSize)(raw => Image.wrap(raw.normalize(0, 255)))
+    Producing[Image]: keep =>
+      withRaw(left, right, numDisparities, blockSize)(raw => keep(Image.wrap(raw.normalize(0, 255))))
 
   /** Measures owned pixel disparity and validity. Inputs are borrowed and must already be rectified. Unlike
     * [[disparity]], values do not change when an unrelated scene extremum changes.
@@ -44,10 +45,11 @@ object StereoDepth:
     *   if OpenCV cannot create the stereo matcher or the match itself fails.
     */
   def measure(left: Image, right: Image, numDisparities: Int = 64, blockSize: Int = 9): DisparityMeasurement =
-    withRaw(left, right, numDisparities, blockSize): raw =>
-      Managed.use(Mat()): pixels =>
-        raw.convertTo(pixels, CvType.CV_32F, 1.0 / 16)
-        DisparityMeasurement.fromPixels(pixels)
+    Producing[DisparityMeasurement]: keep =>
+      withRaw(left, right, numDisparities, blockSize): raw =>
+        Managed.use(Mat()): pixels =>
+          raw.convertTo(pixels, CvType.CV_32F, 1.0 / 16)
+          keep(DisparityMeasurement.fromPixels(pixels))
 
   private def withRaw[A](left: Image, right: Image, numDisparities: Int, blockSize: Int)(
       decode: Mat => A

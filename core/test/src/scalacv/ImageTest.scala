@@ -2,10 +2,9 @@ package scalacv
 
 import java.nio.file.Files
 
-import org.opencv.core as cv
 import org.opencv.core.{Core, CvType, Mat}
-import org.opencv.imgproc.Imgproc
 
+import scalacv.TestEither.orFail
 import scalacv.vision.*
 
 /** The high-level [[Image]] API: the fluent chain, and — the part that matters — its ownership discipline.
@@ -23,22 +22,18 @@ class ImageTest extends munit.FunSuite:
 
   /** A bimodal scene with hard edges, so gray/canny/threshold have something real to work on. */
   private def scene(): Mat =
-    val m = Mat(Height, Width, CvType.CV_8UC3, cv.Scalar(30, 30, 30))
-    Cleanup.releasingOnFailure(m.release()):
-      Imgproc.rectangle(m, cv.Point(20, 20), cv.Point(70, 90), cv.Scalar(220, 220, 220), -1)
-      Imgproc.circle(m, cv.Point(115, 60), 30, cv.Scalar(255, 255, 255), -1)
-      m
+    CoreScenes.bimodal(rectGrey = 220)
 
   /** A fresh decodable Image from the scene, round-tripped through PNG bytes so no test shares a Mat. */
   private def sample(): Image =
-    val bytes = Managed.use(scene())(Images.encode(_, ".png")).fold(e => fail(e.getMessage), identity)
-    Image.decode(bytes).fold(e => fail(e.getMessage), identity)
+    val bytes = Managed.use(scene())(Images.encode(_, ".png")).orFail
+    Image.decode(bytes).orFail
 
   test("decode → gray → blur → canny → bytes produces a PNG and consumes the image"):
     val img = sample()
     val out = img.gray.blur(2).canny(80, 160).bytes(".png")
     assert(out.isRight, s"expected encoded bytes, got $out")
-    assert(out.toOption.get.nonEmpty)
+    assert(out.orFail.nonEmpty)
 
   test("a transform spends the image it was called on"):
     val img = sample()
@@ -166,7 +161,7 @@ class ImageTest extends munit.FunSuite:
   test("Image.reading closes the image and returns a query result"):
     val tmp = Files.createTempFile("scalacv-reading-", ".png")
     try
-      Managed.use(scene())(Images.write(tmp.toString, _)).fold(e => fail(e.getMessage), identity)
+      Managed.use(scene())(Images.write(tmp.toString, _)).orFail
       val result = Image.reading(tmp.toString)(_.size)
       assertEquals(result, Right(Size(Width.toDouble, Height.toDouble)))
     finally Files.deleteIfExists(tmp)

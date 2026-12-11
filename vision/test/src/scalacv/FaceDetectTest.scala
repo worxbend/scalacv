@@ -7,6 +7,7 @@ import org.opencv.core.{Core, CvType, Mat, Point as CvPoint, Scalar as CvScalar,
 import org.opencv.imgproc.Imgproc
 import org.opencv.objdetect.FaceDetectorYN
 
+import scalacv.TestEither.orFail
 import scalacv.vision.*
 
 /** Where the features of `FaceDetectTest.synthFace` were actually drawn, so the assertions can compare
@@ -50,7 +51,7 @@ class FaceDetectTest extends munit.FunSuite:
     val reason = s"the YuNet model could not be obtained (no network?): ${model.left.toOption.orNull}"
     if sys.env.get("SCALACV_REQUIRE_MODELS").contains("1") then assert(model.isRight, reason)
     else assume(model.isRight, s"skipped: $reason")
-    model.toOption.get.toString
+    model.orFail.toString
 
   /** Draws a frontal face big enough for YuNet to find, and reports where every feature went.
     *

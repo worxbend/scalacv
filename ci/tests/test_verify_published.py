@@ -1,22 +1,16 @@
 from contextlib import ExitStack, redirect_stdout
-import importlib.util
 import io
 import json
 import os
 from pathlib import Path
-import sys
 import tempfile
 import unittest
 from unittest.mock import patch
 from urllib.error import HTTPError, URLError
 
+from support import load_script
 
-CI = Path(__file__).resolve().parents[1]
-# The script imports its sibling release_modules, which python3 ci/verify-published.py finds by itself.
-sys.path.insert(0, str(CI))
-spec = importlib.util.spec_from_file_location("verify_published", CI / "verify-published.py")
-published = importlib.util.module_from_spec(spec)
-spec.loader.exec_module(published)
+published = load_script("verify-published")
 
 
 class VerifyPublishedTest(unittest.TestCase):
@@ -53,6 +47,18 @@ class VerifyPublishedTest(unittest.TestCase):
             self.output = io.StringIO()
             stack.enter_context(redirect_stdout(self.output))
             published.main()
+
+    def test_main_rejects_a_branch_or_non_v_tag_before_any_mill_or_network_call(self):
+        for ref_type, ref_name in (("branch", "v0.4.4"), ("tag", "x1.0.0")):
+            with self.subTest(ref_type=ref_type, ref_name=ref_name), ExitStack() as stack:
+                stack.enter_context(patch.dict(os.environ, {"GITHUB_REF_NAME": ref_name, "GITHUB_REF_TYPE": ref_type}))
+                stack.enter_context(patch("sys.argv", ["verify-published.py", published.CENTRAL]))
+                mill = stack.enter_context(patch.object(published.subprocess, "check_output"))
+                network = stack.enter_context(patch.object(published.urllib.request, "urlopen"))
+                with self.assertRaisesRegex(ValueError, "requires a release tag"):
+                    published.main()
+                mill.assert_not_called()
+                network.assert_not_called()
 
     def test_matches_all_bytes_closes_responses_and_reports_each_file(self):
         responses = [self.response() for _ in self.names]

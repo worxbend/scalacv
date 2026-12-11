@@ -5,6 +5,7 @@ import scala.util.Using
 import org.scalacheck.Gen
 import org.scalacheck.Prop.forAll
 
+import scalacv.TestEither.orFail
 import scalacv.graphs.*
 
 /** Property/invariant laws over generated Mat sizes and channel counts — the roundtrip and identity checks a
@@ -49,22 +50,19 @@ class PropertyTest extends munit.ScalaCheckSuite:
       img = img.drawRect(Rect(x, y, 1 + rnd.nextInt(w - x), 1 + rnd.nextInt(h - y)), c, Thickness.Filled)
     img
 
-  /** The module's one pixel-exact content hash — see [[PixelHash]] for why every bit-exactness gate here
-    * folds pixels the same way. Borrows the image rather than consuming it.
-    */
-  private def hash(img: Image): Long = PixelHash.of(img.mat)
-
   /** dims/channels equal and pixels byte-identical. Consumes neither. */
   private def samePixels(a: Image, b: Image): Boolean =
-    a.width == b.width && a.height == b.height && a.channels == b.channels && hash(a) == hash(b)
+    a.width == b.width && a.height == b.height && a.channels == b.channels && PixelHash.of(a) == PixelHash.of(
+      b
+    )
 
   property("imencode/imdecode PNG roundtrip is lossless"):
     forAll(genDims, genChannels, Gen.choose(0, 1_000_000)): (dims, ch, seed) =>
       val (w, h) = dims
       val src = build(w, h, ch, seed)
       try
-        val bytes = src.copy.bytes(".png").fold(throw _, identity)
-        val decoded = Image.decode(bytes, ImreadFlags.Unchanged).fold(throw _, identity)
+        val bytes = src.copy.bytes(".png").orFail
+        val decoded = Image.decode(bytes, ImreadFlags.Unchanged).orFail
         try samePixels(src, decoded)
         finally decoded.close()
       finally src.close()
@@ -186,15 +184,6 @@ class PropertyTest extends munit.ScalaCheckSuite:
     intercept[IllegalArgumentException](Intrinsics.approx(Size(640, 480), horizontalFovDegrees = 180))
     intercept[IllegalArgumentException](Intrinsics.approx(Size(0, 480)))
 
-  /** A face whose landmarks are irrelevant — `Face` insists on exactly five, and the clip reads none of them.
-    */
-  /** The pixel set a rectangle encloses — the oracle a clip is checked against. Small boxes only. */
-  private def pixels(r: Rect): Set[(Int, Int)] =
-    (for
-      x <- r.x until r.x + r.width
-      y <- r.y until r.y + r.height
-    yield (x, y)).toSet
-
   private val genBox: Gen[Rect] =
     for
       x <- Gen.choose(-15, 15)
@@ -213,10 +202,10 @@ class PropertyTest extends munit.ScalaCheckSuite:
   property("Face.clippedBox is the pixel intersection of box and frame, or None when that set is empty"):
     forAll(genBox, genFrame): (box, frame) =>
       val (w, h) = frame
-      val expected = pixels(box).intersect(pixels(Rect(0, 0, w, h)))
+      val expected = Rects.pixels(box).intersect(Rects.pixels(Rect(0, 0, w, h)))
       Faces.at(box).clippedBox(w, h) match
         case None => expected.isEmpty
-        case Some(r) => r.width > 0 && r.height > 0 && pixels(r) == expected
+        case Some(r) => r.width > 0 && r.height > 0 && Rects.pixels(r) == expected
 
   /** Whether every point of `p`'s bounding box lies within the `w`×`h` chart box (an empty picture does). */
   private def inside(p: Picture, w: Int, h: Int): Boolean =

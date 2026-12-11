@@ -5,7 +5,8 @@ import org.opencv.imgproc.Imgproc
 
 import scalacv.*
 
-/** Sizes the per-frame destination-allocation cost the report flags as headroom #1. Runs the canonical
+/** Sizes the per-frame destination-allocation cost — the arena question recorded under "Measured and
+  * rejected: per-frame destination reuse" in `docs/mdoc/benchmark-results.md`. Runs the canonical
   * `gray -> blur -> canny` preprocessing chain two ways on the same frame, per "frame":
   *
   *   - `chain` — the pure API: every stage allocates a fresh destination Mat (Mats.chain / Ops), the current
@@ -14,7 +15,7 @@ import scalacv.*
   *     dims/type match), i.e. what an opt-in scratch-arena pipeline would do.
   *
   * Both produce bit-identical output (verified by hash), so the delta is exactly the cost of the per-frame
-  * allocation + free. This decides whether the arena feature is worth its surface.
+  * allocation + free. That delta is why the arena was not built.
   *
   * Run: `./mill benchmarks.runMain scalacv.bench.ArenaReuseBench`
   */

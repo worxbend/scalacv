@@ -70,31 +70,32 @@ object Images:
     *   no way to silence it.
     */
   def read(path: String, flags: ImreadFlags = ImreadFlags.Color): Either[CvError, Managed[Mat]] =
-    def failed(details: String): Either[CvError, Managed[Mat]] = Left(CvError.DecodeFailed(path, details))
-    resolve(path) match
-      case Left(why) => failed(why)
-      case Right(file) =>
-        if !Files.exists(file) then failed("there is no file at this path")
-        else if Files.isDirectory(file) then failed("this path is a directory, not a file")
-        else
-          sizeOf(file) match
-            case Left(why) => failed(why)
-            // `Files.readAllBytes` refuses an array this long with an `OutOfMemoryError` — an `Error`, which
-            // must not escape a method whose contract is an `Either`. Its own limit is `Int.MaxValue - 8`.
-            case Right(size) if size > Int.MaxValue - 8 =>
-              failed(s"the file is $size bytes; an image above 2 GB cannot be read into a JVM array")
-            case Right(_) =>
-              readAllBytes(file) match
-                case Left(why) => failed(why)
-                // decode rejects an empty array too, but as "<bytes>" with no filename and no hint that the
-                // emptiness is the file's rather than the caller's.
-                case Right(bytes) if bytes.isEmpty => failed("the file is empty")
-                case Right(bytes) =>
-                  decode(bytes, flags).left.map:
-                    // decode never saw a filename, so it names its source "<N bytes>". Put the path back —
-                    // an error that does not say which file failed is half an error.
-                    case CvError.DecodeFailed(_, details) => CvError.DecodeFailed(path, details)
-                    case other => other
+    val fileBytes: Either[String, Array[Byte]] =
+      for
+        file <- resolve(path)
+        _ <- Either.cond(Files.exists(file), (), "there is no file at this path")
+        _ <- Either.cond(!Files.isDirectory(file), (), "this path is a directory, not a file")
+        size <- sizeOf(file)
+        // `Files.readAllBytes` refuses an array this long with an `OutOfMemoryError` — an `Error`, which must
+        // not escape a method whose contract is an `Either`. Its own limit is `Int.MaxValue - 8`.
+        _ <- Either.cond(
+          size <= Int.MaxValue - 8,
+          (),
+          s"the file is $size bytes; an image above 2 GB cannot be read into a JVM array"
+        )
+        bytes <- readAllBytes(file)
+        // decode rejects an empty array too, but as "<bytes>" with no filename and no hint that the emptiness
+        // is the file's rather than the caller's.
+        _ <- Either.cond(bytes.nonEmpty, (), "the file is empty")
+      yield bytes
+    fileBytes.left
+      .map[CvError](CvError.DecodeFailed(path, _))
+      .flatMap: bytes =>
+        decode(bytes, flags).left.map:
+          // decode never saw a filename, so it names its source "<N bytes>". Put the path back — an error
+          // that does not say which file failed is half an error.
+          case CvError.DecodeFailed(_, details) => CvError.DecodeFailed(path, details)
+          case other => other
 
   /** Writes `mat` to `path`, choosing the encoder from the path's extension.
     *
@@ -206,13 +207,14 @@ object Images:
     catch case e: InvalidPathException => Left(s"this is not a usable filesystem path: ${e.getReason}")
 
   /** A file's size, reporting an `IOException` as text rather than throwing it. */
-  private def sizeOf(file: Path): Either[String, Long] =
-    try Right(Files.size(file))
-    catch case e: IOException => Left(describe(e))
+  private def sizeOf(file: Path): Either[String, Long] = io(Files.size(file))
 
   /** Reads a whole file, reporting an `IOException` as text rather than throwing it. */
-  private def readAllBytes(file: Path): Either[String, Array[Byte]] =
-    try Right(Files.readAllBytes(file))
+  private def readAllBytes(file: Path): Either[String, Array[Byte]] = io(Files.readAllBytes(file))
+
+  /** Runs one file-system step, reporting an `IOException` as text rather than throwing it. */
+  private def io[A](step: => A): Either[String, A] =
+    try Right(step)
     catch case e: IOException => Left(describe(e))
 
   /** Writes `bytes` over `file`, separating the two causes `imwrite` used to merge into one `false`. */

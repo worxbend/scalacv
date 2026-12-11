@@ -23,7 +23,7 @@ import scalacv.graphs.*
     .blank(220, 200, Scalar(60, 45, 40))
     .draw(overlay)
     .bytes(".png")
-    .foreach(b => println(s"annotation:     ${b.length} bytes"))
+    .fold(e => throw e, b => println(s"annotation:     ${b.length} bytes"))
 
   // 2. Creative coding — concentric rotated hexagons in shifting hues.
   val art = Picture.all((0 until 12).map { i =>
@@ -32,14 +32,17 @@ import scalacv.graphs.*
       .strokeColor(Color.hsl(i * 30, 0.7, 0.6))
       .strokeWidth(2)
   })
-  art.render(300, 300, Color.Black).bytes(".png").foreach(b => println(s"generative art: ${b.length} bytes"))
+  art
+    .render(300, 300, Color.Black)
+    .bytes(".png")
+    .fold(e => throw e, b => println(s"generative art: ${b.length} bytes"))
 
   // 3. Data visualisation — a bar chart.
   Chart
     .bars(Seq(3.0, 7.0, 4.0, 9.0, 5.0, 8.0), 240, 120, Color.Cyan)
     .render(240, 120, Color.DarkGray)
     .bytes(".png")
-    .foreach(b => println(s"bar chart:      ${b.length} bytes"))
+    .fold(e => throw e, b => println(s"bar chart:      ${b.length} bytes"))
 
   // 4. Animation — a spinning star written to a video.
   val clip = Files.createTempFile("scalacv-anim-", ".avi")
@@ -51,6 +54,6 @@ import scalacv.graphs.*
           .strokeColor(Color.Yellow)
           .strokeWidth(2)
       }
-      .foreach(n => println(s"animation:      $n frames"))
+      .fold(e => throw e, n => println(s"animation:      $n frames"))
   finally Files.deleteIfExists(clip): Unit
   println("OK")

@@ -30,8 +30,10 @@ object Chart:
       s"chart values must be finite, ${Rejected.firstInvalid(values)(_.isFinite)}"
     )
 
-  /** The largest magnitude, floored so an all-zero series divides safely. `values` must be non-empty. */
-  private def peakMagnitude(values: Seq[Double]): Double = values.map(math.abs).max.max(1e-9)
+  /** The largest magnitude, or 1 for an all-zero series so it divides safely. `values` must be non-empty. */
+  private def peakMagnitude(values: Seq[Double]): Double =
+    val peak = values.map(math.abs).max
+    if peak > 0 then peak else 1.0
 
   /** Pixels a series may span: a 2px top inset keeps the tallest stroke inside the box, shrinking to leave at
     * least one pixel in tiny boxes.

@@ -22,28 +22,24 @@ import scalacv.vision.*
   import CalibrationScene.*
   OpenCv.load()
 
-  // The three helper matrices outlive every view, so they are freed in a `finally`, on every path.
-  val k = Mat(3, 3, CvType.CV_64F, cv.Scalar(0))
-  val aFlat = Mat(3, 3, CvType.CV_64F, cv.Scalar(0))
-  val aInv = Mat()
-  try
+  // One scope owns the helper matrices and every view the moment each exists, so a throwing projection or
+  // calibration frees all of them, not only on the happy path.
+  Managed.scope: own =>
+    given Releasable[Image] = _.close()
+    val k = own(Mat(3, 3, CvType.CV_64F, cv.Scalar(0)))
+    val aFlat = own(Mat(3, 3, CvType.CV_64F, cv.Scalar(0)))
+    val aInv = own(Mat())
     fillCameraMatrix(k)
     fillBoardToImage(aFlat)
     Core.invert(aFlat, aInv)
 
-    // Each view is owned the moment it exists, so a throwing projection or calibration frees the flat board
-    // and every view already built, not only on the happy path.
-    Using
-      .Manager: own =>
-        val views = Using.resource(flatBoard()): flat =>
-          Calibration.findCorners(flat, board) match
-            case Some(corners) =>
-              println(s"found ${corners.size} of ${board.corners} inner corners on the flat board")
-            case None => println("no board found (unexpected)")
-          tilts.map((rx, ry) => own(warpView(flat, k, aInv, rx, ry)))
-        report(Calibration.fromChessboard(views, board, minViews = 4), views)
-      .get
-  finally Seq(k, aFlat, aInv).foreach(_.release())
+    val views = Using.resource(flatBoard()): flat =>
+      Calibration.findCorners(flat, board) match
+        case Some(corners) =>
+          println(s"found ${corners.size} of ${board.corners} inner corners on the flat board")
+        case None => println("no board found (unexpected)")
+      tilts.map((rx, ry) => own(warpView(flat, k, aInv, rx, ry)))
+    report(Calibration.fromChessboard(views, board, minViews = 4), views)
 
   // Reading a real capture from disk instead:
   //   val frames = (1 to 15).flatMap(i => Image.read(s"calib/$i.jpg").toOption)
@@ -157,5 +153,5 @@ private object CalibrationScene:
         views.head
           .undistort(calib)
           .bytes(".png")
-          .foreach(b => println(s"undistorted a frame: ${b.length} bytes"))
+          .fold(e => throw e, b => println(s"undistorted a frame: ${b.length} bytes"))
       case Left(err) => println(s"calibration failed: ${err.getMessage}")

@@ -111,7 +111,12 @@ final class PictureLayout(val textMeasurer: TextMeasurer):
         case None => p
     })
 
-  /** A text label boxed using this backend's metrics, including descenders and padding. */
+  /** A text label boxed using this backend's metrics, including descenders and padding.
+    *
+    * @throws IllegalArgumentException
+    *   if `padding` is negative, `at` is non-finite or outside the `Int` range, or the box size overflows an
+    *   `Int`.
+    */
   def label(
       text: String,
       at: Point,
@@ -121,10 +126,16 @@ final class PictureLayout(val textMeasurer: TextMeasurer):
       fontScale: Double = 0.5,
       font: Font = Font.Simplex
   ): Picture =
+    require(padding >= 0, s"label padding must be non-negative, got $padding")
+    require(
+      at.x.isFinite && at.y.isFinite && fitsInt(at.x.round) && fitsInt(at.y.round),
+      s"label anchor `at` must be finite and within the Int range, got $at"
+    )
     val m = textMeasurer.measure(text, font, fontScale)
-    val w = m.size.width.round.toInt + 2 * padding
-    val h = m.size.height.round.toInt + m.baseline + 2 * padding
-    val box = Rect(at.x.round.toInt, at.y.round.toInt, w, h)
+    val w = m.size.width.round + 2L * padding
+    val h = m.size.height.round + m.baseline + 2L * padding
+    require(fitsInt(w) && fitsInt(h), s"label box size exceeds the Int range, got ${w}x$h")
+    val box = Rect(at.x.round.toInt, at.y.round.toInt, w.toInt, h.toInt)
     val baseline = Point(at.x + padding, at.y + padding + m.size.height)
     Picture
       .text(text, baseline)
@@ -132,6 +143,8 @@ final class PictureLayout(val textMeasurer: TextMeasurer):
       .fontScale(fontScale)
       .font(font)
       .on(Picture.rectangle(box).fillColor(background).noStroke)
+
+  private def fitsInt(value: Long): Boolean = value >= Int.MinValue && value <= Int.MaxValue
 
   private def union(a: Option[Bounds], b: Option[Bounds]): Option[Bounds] = (a, b) match
     case (Some(x), Some(y)) => Some(x.union(y))

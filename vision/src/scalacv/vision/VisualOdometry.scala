@@ -1,7 +1,7 @@
 package scalacv.vision
 
 import org.opencv.calib3d.Calib3d
-import org.opencv.core.{CvType, Mat, MatOfPoint2f}
+import org.opencv.core.{CvType, Mat, MatOfPoint2f, Point as CvPoint}
 
 import scalacv.*
 
@@ -72,8 +72,10 @@ object VisualOdometry:
     else
       Cv.attempt("visual odometry") {
         Managed.scope: own =>
-          val pts1 = own(MatOfPoint2f(from.map(_.toCv)*))
-          val pts2 = own(MatOfPoint2f(to.map(_.toCv)*))
+          val pts1 = own(MatOfPoint2f())
+          pts1.fromArray(from.map(_.toCv)*)
+          val pts2 = own(MatOfPoint2f())
+          pts2.fromArray(to.map(_.toCv)*)
           val camera = own(intrinsics.cameraMatrix)
           val distortion = own(intrinsics.distCoeffs)
           val a = own(MatOfPoint2f())
@@ -96,17 +98,28 @@ object VisualOdometry:
           )
           if essential.empty || essential.cols != 3 || essential.rows % 3 != 0 then Seq.empty
           else
+            // Read back once per estimate, not once per candidate: `recoverPose` only reads `a` and `b`.
+            val normalized = Correspondences(a, b, a.toArray, b.toArray)
             val candidates = (0 until essential.rows by 3).flatMap: row =>
-              recoveredMotion(essential, row, robustMask, a, b, identity)
+              recoveredMotion(essential, row, robustMask, normalized, identity)
             candidates.sortBy(-_.inliers)
       }.getOrElse(Seq.empty) // solvers CV_Assert on degenerate input: that means no candidates
+
+  /** The undistorted point pairs of one estimate, both as the native Mats the solver takes and as the arrays
+    * the parallax gate reads.
+    */
+  private final class Correspondences(
+      val fromMat: MatOfPoint2f,
+      val toMat: MatOfPoint2f,
+      val from: Array[CvPoint],
+      val to: Array[CvPoint]
+  )
 
   private def recoveredMotion(
       essential: Mat,
       row: Int,
       robustMask: Mat,
-      fromPoints: MatOfPoint2f,
-      toPoints: MatOfPoint2f,
+      points: Correspondences,
       identity: Mat
   ): Option[CameraMotion] =
     Managed.scope: candidateOwn =>
@@ -114,19 +127,45 @@ object VisualOdometry:
       val mask = candidateOwn(robustMask.clone())
       val rotation = candidateOwn(Mat())
       val translation = candidateOwn(Mat())
-      val support = Calib3d.recoverPose(e, fromPoints, toPoints, identity, rotation, translation, mask)
+      val support =
+        Calib3d.recoverPose(e, points.fromMat, points.toMat, identity, rotation, translation, mask)
       val r = Mats.readMatrix(rotation, 3, 3)
       val t = Mats.readColumn(translation, 3)
-      val parallax = fromPoints.toArray
-        .zip(toPoints.toArray)
-        .zipWithIndex
-        .collect:
-          case ((p, q), i) if mask.get(i, 0)(0) != 0 =>
-            val ray = Vector(p.x, p.y, 1.0)
-            val rotated = r.map(v => v.zip(ray).map(_ * _).sum)
-            math.hypot(rotated(0) / rotated(2) - q.x, rotated(1) / rotated(2) - q.y)
+      val parallax =
+        inlierParallax(r, points, inlierFlags(mask, math.min(points.from.length, points.to.length)))
       // Rotation-compensated normalized displacement: 0.001 radians is a heuristic
       // observability gate, not a confidence interval or metric translation accuracy.
       val usable = support >= 5 && r.flatten.forall(_.isFinite) && t.forall(_.isFinite) &&
         parallax.nonEmpty && parallax.sorted.apply(parallax.length / 2) > 0.001
       Option.when(usable)(CameraMotion(r, t, support))
+
+  /** Whether each of the first `count` rows of the `N x 1` recovery mask marks an inlier. A continuous
+    * single-channel `CV_8U` mask, the shape `recoverPose` writes, is read in one native call; any other shape
+    * falls back to a per-element read.
+    */
+  private def inlierFlags(mask: Mat, count: Int): Int => Boolean =
+    if mask.depth == CvType.CV_8U && mask.channels == 1 && mask.cols == 1 && mask.isContinuous &&
+      mask.rows >= count
+    then
+      val bytes = new Array[Byte](mask.rows)
+      mask.get(0, 0, bytes)
+      i => bytes(i) != 0
+    else i => mask.get(i, 0)(0) != 0
+
+  /** The rotation-compensated normalized displacement of each inlier pair, in point order. The rotated ray is
+    * summed in the same order as a `Seq.sum` over `r(k) zip (x, y, 1)`, so results are bit-identical to it.
+    */
+  private def inlierParallax(
+      r: Seq[Seq[Double]],
+      points: Correspondences,
+      isInlier: Int => Boolean
+  ): Array[Double] =
+    val rows = r.map(_.toArray).toArray
+    def rotated(k: Int, x: Double, y: Double): Double = rows(k)(0) * x + rows(k)(1) * y + rows(k)(2) * 1.0
+    points.from
+      .zip(points.to)
+      .zipWithIndex
+      .collect:
+        case ((p, q), i) if isInlier(i) =>
+          val z = rotated(2, p.x, p.y)
+          math.hypot(rotated(0, p.x, p.y) / z - q.x, rotated(1, p.x, p.y) / z - q.y)

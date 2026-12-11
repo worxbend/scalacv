@@ -97,7 +97,7 @@ class CalibrationTest extends munit.FunSuite:
     */
   private def renderView(flat: Image, rxDeg: Double, ryDeg: Double): Image =
     val dst = Managed(Mat())
-    try
+    Cleanup.releasingOnFailure(dst.release()):
       Managed.scope: own =>
         val h = viewHomography(own)(rxDeg, ryDeg)
         Imgproc.warpPerspective(
@@ -110,7 +110,6 @@ class CalibrationTest extends munit.FunSuite:
           cv.Scalar(255, 255, 255)
         )
       Image.wrap(dst)
-    catch case error: Throwable => scala.util.Using.resource(dst)(_ => throw error)
 
   /** The flat-pixels → view-pixels homography for orientation `(rxDeg, ryDeg)`, owned by `own`. */
   private def viewHomography(own: Managed.Scope)(rxDeg: Double, ryDeg: Double): Mat =

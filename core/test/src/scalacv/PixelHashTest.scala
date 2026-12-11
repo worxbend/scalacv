@@ -1,6 +1,6 @@
 package scalacv
 
-import org.opencv.core.{CvType, Mat, Scalar as CvScalar}
+import org.opencv.core.{CvType, Mat, Point as CvPoint, Scalar as CvScalar}
 import org.opencv.imgproc.Imgproc
 
 /** The CI half of the project's perf rule — "no optimization without a bit-identical output hash" — for the
@@ -19,18 +19,10 @@ class PixelHashTest extends munit.FunSuite:
   private def grayScene(w: Int, h: Int): Mat =
     val m = Mat(h, w, CvType.CV_8UC1, CvScalar(40))
     Cleanup.releasingOnFailure(m.release()):
-      var i = 0
-      while i < 12 do
+      (0 until 12).foreach: i =>
         val x = (i * 61) % w
         val y = (i * 27) % h
-        Imgproc.rectangle(
-          m,
-          org.opencv.core.Point(x, y),
-          org.opencv.core.Point(x + 40, y + 30),
-          CvScalar((i * 47) % 256),
-          -1
-        )
-        i += 1
+        Imgproc.rectangle(m, CvPoint(x, y), CvPoint(x + 40, y + 30), CvScalar((i * 47) % 256), -1)
       m
 
   test("gaussianBlur is bit-identical on the borrowed frame and a clone, and never mutates its source"):

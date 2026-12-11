@@ -191,3 +191,27 @@ class GraphicsPreconditionMessageTest extends munit.FunSuite:
     assert(path.getMessage.contains("NaN"), path.getMessage)
     val chart = intercept[IllegalArgumentException](Chart.line(Seq(1.0, Double.NegativeInfinity), 10, 10))
     assert(chart.getMessage.contains("got -Infinity at index 1"), chart.getMessage)
+
+class GraphicsRasterRangeTest extends munit.FunSuite:
+  override def beforeAll(): Unit = OpenCv.load()
+
+  test("a solid stroke ending beyond the Int range is clipped, not wrapped"):
+    val img = Picture.line(Point(5, 10), Point(3e9, 10)).strokeColor(Color.White).render(32, 20)
+    try assert(img.mat.get(10, 20)(0) > 200, img.mat.get(10, 20).toList)
+    finally img.close()
+
+  test("a filled polygon vertex beyond the Int range is rejected"):
+    val polygon = Picture.polygon(Seq(Point(0, 0), Point(4e9, 2e9), Point(0, 10))).fillColor(Color.Red)
+    intercept[IllegalArgumentException](polygon.render(32, 20).close())
+
+  test("a label anchor beyond the Int range is rejected, naming the anchor"):
+    val e = intercept[IllegalArgumentException](Picture.label("hi", Point(4294967306.0, 0)))
+    assert(e.getMessage.contains("`at`"), e.getMessage)
+
+  test("a negative label padding is rejected, naming the padding"):
+    val e = intercept[IllegalArgumentException](Picture.label("hi", Point(0, 0), padding = -20))
+    assert(e.getMessage.contains("padding") && e.getMessage.contains("-20"), e.getMessage)
+
+  test("a small-magnitude bar series is still scaled to the tallest bar"):
+    val b = Chart.bars(Seq(1e-10, 5e-11), 20, 100).bounds.get
+    assertEquals(b.height, 98.0)

@@ -59,8 +59,9 @@ object CvError:
     *
     * Also raised, with an `IllegalStateException` cause, when a model's output shape does not match the
     * decoder (`FaceDetect`, `FaceRecognizer`, `PoseEstimator`) or an OpenCV factory returns `null` because
-    * this build lacks the algorithm (`Tracker.create`, `StereoDepth`). A future minor release will give those
-    * their own cases.
+    * this build lacks the algorithm (`Tracker.create`, `StereoDepth`). Callers can tell those apart from a
+    * native failure by the cause's type. Adding cases to the sealed `CvError` is source-incompatible for
+    * exhaustive matches, so new cases are reserved for a major release.
     */
   final case class NativeCall(operation: String, cause: Throwable)
       extends CvError(

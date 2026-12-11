@@ -3,7 +3,9 @@ package scalacv
 import java.nio.file.Files
 
 import org.bytedeco.javacpp.Loader
-import org.opencv.core.{CvType, Mat}
+import org.opencv.core.{Core, CvType, Mat, Scalar as CvScalar}
+
+import scalacv.TestEither.orFail
 
 /** The Track D gate: the examples must produce asserted output, not merely compile.
   *
@@ -19,7 +21,7 @@ class ExamplesTest extends munit.FunSuite:
   private val cascadesShipped: Boolean = !Loader.getPlatform.startsWith("windows")
 
   test("CannyEdges writes a non-trivial PNG whose edges are real"):
-    val png = Fixtures.shapes().use(m => CannyEdges.run(m).fold(throw _, identity))
+    val png = Fixtures.shapes().use(m => CannyEdges.run(m).orFail)
     assert(png.length > 100, s"a PNG of ${png.length} bytes is implausibly small")
     // PNG magic, so we know it is actually an encoded image and not empty bytes.
     assertEquals(png.take(4).toSeq, Seq(0x89.toByte, 'P'.toByte, 'N'.toByte, 'G'.toByte))
@@ -31,7 +33,7 @@ class ExamplesTest extends munit.FunSuite:
         _.use { edges =>
           // The decoded PNG is 3-channel; countNonZero needs one channel, so measure on a gray view.
           edges.cvtColor(ColorConversion.BgrToGray).use { gray =>
-            val nonZero = org.opencv.core.Core.countNonZero(gray)
+            val nonZero = Core.countNonZero(gray)
             assert(nonZero > 50, s"expected real edges, found only $nonZero lit pixels")
           }
         }
@@ -49,7 +51,7 @@ class ExamplesTest extends munit.FunSuite:
     assertEquals(QrDecode.roundTrip(payload), Seq(payload))
 
   test("QrDecode finds nothing in a blank image without throwing"):
-    val blank = Mat(200, 200, CvType.CV_8UC3, org.opencv.core.Scalar(255, 255, 255))
+    val blank = Mat(200, 200, CvType.CV_8UC3, CvScalar(255, 255, 255))
     try assertEquals(QrDecode.run(blank), Seq.empty)
     finally blank.release()
 
@@ -66,7 +68,7 @@ class ExamplesTest extends munit.FunSuite:
     }
 
   test("Fixtures.drawn hands back the painted canvas"):
-    val canvas = Fixtures.drawn(4, 6, CvType.CV_8UC1, org.opencv.core.Scalar(0))(_.put(1, 2, 9.0): Unit)
+    val canvas = Fixtures.drawn(4, 6, CvType.CV_8UC1, CvScalar(0))(_.put(1, 2, 9.0): Unit)
     canvas.use { m =>
       assertEquals((m.rows, m.cols, m.`type`), (4, 6, CvType.CV_8UC1))
       assertEquals(m.get(1, 2)(0), 9.0)
@@ -77,7 +79,7 @@ class ExamplesTest extends munit.FunSuite:
     val boom = IllegalStateException("paint failed")
     var painted: Mat | Null = null
     val thrown = intercept[IllegalStateException]:
-      Fixtures.drawn(4, 6, CvType.CV_8UC3, org.opencv.core.Scalar(1, 2, 3)) { m =>
+      Fixtures.drawn(4, 6, CvType.CV_8UC3, CvScalar(1, 2, 3)) { m =>
         painted = m
         throw boom
       }
@@ -85,3 +87,14 @@ class ExamplesTest extends munit.FunSuite:
     painted match
       case m: Mat => assert(m.empty(), "the canvas must be released when painting fails")
       case null => fail("the paint function was never called")
+
+  test("FaceDetectHaar reports a native detect failure as a Left, not a throw"):
+    // Two channels is neither grey nor BGR, so the cascade's internal grey conversion throws natively.
+    val twoChannel = Mat(64, 64, CvType.CV_8UC2, CvScalar(0, 0))
+    try
+      FaceDetectHaar.run(twoChannel) match
+        case Left(err: CvError.NativeCall) =>
+          assertEquals(err.operation, "CascadeClassifier.detectMultiScale")
+        case Left(err) if !cascadesShipped => assume(false, s"this platform ships no Haar cascades: $err")
+        case other => fail(s"expected a NativeCall Left for a 2-channel image, got $other")
+    finally twoChannel.release()

@@ -49,23 +49,26 @@ final class Odometry private (intrinsics: Intrinsics) extends AutoCloseable:
       previous match
         case null =>
           // Build both new fields before touching either, so a throw leaves the (empty) state consistent.
-          val (copy, points) = snapshot(frame)
-          previous = copy
+          val (baseline, points) = snapshot(frame)
+          previous = baseline
           previousPoints = points
           None
         case prev =>
-          val tracked = OpticalFlow.track(prev, frame, previousPoints).filter(_.found)
-          val motion =
-            if tracked.size >= Odometry.MinTrackedPoints then
-              VisualOdometry.estimate(tracked.map(_.from), tracked.map(_.to), intrinsics)
-            else None
-          // Compute the new baseline first (prev still valid, no field mutated); only then swap it in as a
-          // pair, so a throw in copy/goodFeatures cannot strand `previous` on a closed handle or leave
-          // `previousPoints` stale against a fresh frame.
-          val (copy, points) = snapshot(frame)
-          prev.close()
-          previous = copy
+          // The frame is converted to grey once and that grey Mat serves tracking, re-seeding and, as the
+          // next baseline, the following step. A throw before the swap releases it.
+          val gray = greyBaseline(frame)
+          val (motion, points) = Cleanup.releasingOnFailure(gray.close()):
+            val tracked = OpticalFlow.trackGray(prev.mat, gray.mat, previousPoints).filter(_.found)
+            val estimated =
+              if tracked.size >= Odometry.MinTrackedPoints then
+                VisualOdometry.estimate(tracked.map(_.from), tracked.map(_.to), intrinsics)
+              else None
+            (estimated, OpticalFlow.goodFeaturesGray(gray.mat))
+          // Swap the new baseline in as a pair (prev still valid, no field mutated until here), and only then
+          // close the old frame, so a throwing close cannot leave `previous` on a spent handle.
+          previous = gray
           previousPoints = points
+          prev.close()
           motion
     // Counted only here, after every throwing call has returned: a frame whose update fails part-way was
     // never processed, and inflating the counter would make `framesProcessed` lie about the pipeline's
@@ -73,13 +76,16 @@ final class Odometry private (intrinsics: Intrinsics) extends AutoCloseable:
     frames += 1
     step
 
-  /** A fresh baseline: an owned copy of `frame` and its good features. Releases the copy if feature detection
-    * throws, so a failure allocates nothing.
+  /** A fresh baseline: an owned grey copy of `frame` and its good features. Releases the copy if feature
+    * detection throws, so a failure allocates nothing.
     */
   private def snapshot(frame: Image): (Image, Seq[Point]) =
-    val copy = frame.copy
-    val points = Cleanup.releasingOnFailure(copy.close())(OpticalFlow.goodFeatures(frame))
-    (copy, points)
+    val gray = greyBaseline(frame)
+    val points = Cleanup.releasingOnFailure(gray.close())(OpticalFlow.goodFeaturesGray(gray.mat))
+    (gray, points)
+
+  /** The owned grey frame the pipeline retains: tracking and seeding only ever read the grey image. */
+  private def greyBaseline(frame: Image): Image = Image.wrap(Mats.grayscale(frame.mat))
 
   /** How many frames have been successfully processed so far — an update that throws is not counted. */
   def framesProcessed: Int = frames

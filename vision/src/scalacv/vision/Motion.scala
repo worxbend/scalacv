@@ -111,7 +111,7 @@ object MotionDetector:
   private given Releasable[BackgroundSubtractorMOG2] = Releasable.nativeHandle
 
   /** The largest radius whose kernel side `radius * 2 + 1` still fits in an `Int`. */
-  private val MaxBlurRadius = (Int.MaxValue - 1) / 2
+  private val MaxBlurRadius = Preconditions.MaxKernelRadius
 
   /** Frame-difference motion detection: each frame is compared to the previous one. The first frame reports
     * [[Motion.still]] and becomes the baseline.
@@ -249,8 +249,10 @@ object MotionDetector:
             taken = Some(prev)
             // absdiff throws CvError.NativeCall when this frame's size or type differs from the baseline.
             val motion = difference(prev.get, current.get)
-            prev.release() // absdiff has returned; this call still owns the Mat it took out
+            // absdiff has returned. Drop ownership before releasing: Managed.release spends the handle even
+            // when it throws, so the catch below must not reinstall it as the baseline.
             taken = None
+            prev.release()
             gate.synchronized:
               if closed then current.release()
               else previous = current // this frame is the new baseline

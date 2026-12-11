@@ -83,6 +83,19 @@ class ModelsTest extends munit.FunSuite:
       assert(Models.fetch(missing, into).isLeft, "an unreachable source must fail")
     }
 
+  test("Models.fetch rejects a malformed pinned SHA-256 before downloading anything"):
+    withModelSource() { (src, sha, into) =>
+      val spec = ModelSpec("m.bin", Seq(src.toUri.toString), sha.take(63))
+      Models.fetch(spec, into) match
+        case Left(e: CvError.LoadFailed) =>
+          assert(
+            e.getMessage.contains("64 hex digits"),
+            s"the malformed hash must be named, got: ${e.getMessage}"
+          )
+        case other => fail(other.toString)
+      assert(!Files.exists(into.resolve("m.bin")), "a malformed hash must not download the model")
+    }
+
   test("the YuNet spec carries the same file and checksum FaceDetect pins"):
     assertEquals(FaceDetect.modelSpec.fileName, FaceDetect.ModelFileName)
     assertEquals(FaceDetect.modelSpec.sha256, Some(FaceDetect.ModelSha256))

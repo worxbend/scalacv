@@ -10,6 +10,7 @@ import org.opencv.imgproc.Imgproc
 import org.scalacheck.Gen
 import org.scalacheck.Prop.forAll
 
+import scalacv.TestEither.orFail
 import scalacv.vision.*
 
 /** Object tracking: IoU, the Kalman smoother, single-object CSRT tracking, and SORT-lite identity. */
@@ -77,7 +78,7 @@ class TrackingTest extends munit.ScalaCheckSuite:
   test("a CSRT tracker follows an object across frames"):
     Using
       .Manager: use =>
-        val tracker = use(Tracker.create(TrackerKind.Csrt).fold(throw _, identity))
+        val tracker = use(Tracker.create(TrackerKind.Csrt).orFail)
         val f0 = use(frame(50))
         tracker.init(f0, Rect(35, 85, 30, 30))
         val f1 = use(frame(90))
@@ -165,20 +166,13 @@ class TrackingTest extends munit.ScalaCheckSuite:
       h <- Gen.choose(0, 30)
     yield Rect(x, y, w, h)
 
-  /** The set of pixel cells a box covers — the brute-force oracle the closed-form IoU must agree with. */
-  private def pixels(r: Rect): Set[(Int, Int)] =
-    (for
-      px <- r.x until r.x + r.width
-      py <- r.y until r.y + r.height
-    yield (px, py)).toSet
-
   property(
     "iou is symmetric, within [0, 1], 1 for a non-empty box against itself, and matches a pixel-count oracle"
   ):
     forAll(genRect, genRect): (a, b) =>
       val i = ObjectTracker.iou(a, b)
-      val inter = (pixels(a) intersect pixels(b)).size.toDouble
-      val union = (pixels(a) union pixels(b)).size.toDouble
+      val inter = (Rects.pixels(a) intersect Rects.pixels(b)).size.toDouble
+      val union = (Rects.pixels(a) union Rects.pixels(b)).size.toDouble
       val expected = if union == 0 then 0.0 else inter / union
       i == ObjectTracker.iou(b, a)
       && i >= 0 && i <= 1
@@ -256,7 +250,7 @@ class TrackingTest extends munit.ScalaCheckSuite:
   test("Tracker.update before init is an IllegalArgumentException, not a native call"):
     Using
       .Manager: use =>
-        val fresh = use(Tracker.create(TrackerKind.Csrt).fold(throw _, identity))
+        val fresh = use(Tracker.create(TrackerKind.Csrt).orFail)
         val f0 = use(frame(50))
         intercept[IllegalArgumentException](fresh.update(f0)): Unit
       .get
@@ -265,7 +259,7 @@ class TrackingTest extends munit.ScalaCheckSuite:
     Using
       .Manager: use =>
         // Close is idempotent, so the manager's close only matters if init throws before the explicit one.
-        val t = use(Tracker.create(TrackerKind.Csrt).fold(throw _, identity))
+        val t = use(Tracker.create(TrackerKind.Csrt).orFail)
         val f0 = use(frame(50))
         t.init(f0, Rect(35, 85, 30, 30))
         t.close()
@@ -275,7 +269,7 @@ class TrackingTest extends munit.ScalaCheckSuite:
   test("Tracker.init after close is an IllegalStateException"):
     Using
       .Manager: use =>
-        val t = use(Tracker.create(TrackerKind.Csrt).fold(throw _, identity))
+        val t = use(Tracker.create(TrackerKind.Csrt).orFail)
         val f0 = use(frame(50))
         t.close()
         intercept[IllegalStateException](t.init(f0, Rect(35, 85, 30, 30))): Unit
@@ -317,7 +311,7 @@ class TrackingTest extends munit.ScalaCheckSuite:
     for kind <- TrackerKind.values do
       Using
         .Manager: use =>
-          val tr = use(Tracker.create(kind).fold(throw _, identity))
+          val tr = use(Tracker.create(kind).orFail)
           val f0 = use(frame(50))
           val f1 = use(frame(50))
           tr.init(f0, box)
@@ -332,7 +326,7 @@ class TrackingTest extends munit.ScalaCheckSuite:
     for kind <- TrackerKind.values do
       Using
         .Manager: use =>
-          val tr = use(Tracker.create(kind).fold(throw _, identity))
+          val tr = use(Tracker.create(kind).orFail)
           val f0 = use(frame(50))
           for box <- Seq(
               Rect(Int.MaxValue, 0, 1, 1),

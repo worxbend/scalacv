@@ -24,34 +24,19 @@ final case class RigidTransform(rotation: Seq[Seq[Double]], translation: Seq[Dou
   def rotationVector: Seq[Double] =
     val r = rotation
     val trace = r(0)(0) + r(1)(1) + r(2)(2)
-    var w = 0.0
-    var x = 0.0
-    var y = 0.0
-    var z = 0.0
-    if trace >= 0.0 then
-      val s = 2.0 * math.sqrt(1.0 + trace)
-      w = s / 4.0
-      x = (r(2)(1) - r(1)(2)) / s
-      y = (r(0)(2) - r(2)(0)) / s
-      z = (r(1)(0) - r(0)(1)) / s
-    else if r(0)(0) >= r(1)(1) && r(0)(0) >= r(2)(2) then
-      val s = 2.0 * math.sqrt(1.0 + r(0)(0) - r(1)(1) - r(2)(2))
-      w = (r(2)(1) - r(1)(2)) / s
-      x = s / 4.0
-      y = (r(0)(1) + r(1)(0)) / s
-      z = (r(0)(2) + r(2)(0)) / s
-    else if r(1)(1) >= r(2)(2) then
-      val s = 2.0 * math.sqrt(1.0 + r(1)(1) - r(0)(0) - r(2)(2))
-      w = (r(0)(2) - r(2)(0)) / s
-      x = (r(0)(1) + r(1)(0)) / s
-      y = s / 4.0
-      z = (r(1)(2) + r(2)(1)) / s
-    else
-      val s = 2.0 * math.sqrt(1.0 + r(2)(2) - r(0)(0) - r(1)(1))
-      w = (r(1)(0) - r(0)(1)) / s
-      x = (r(0)(2) + r(2)(0)) / s
-      y = (r(1)(2) + r(2)(1)) / s
-      z = s / 4.0
+    val (w, x, y, z) =
+      if trace >= 0.0 then
+        val s = 2.0 * math.sqrt(1.0 + trace)
+        (s / 4.0, (r(2)(1) - r(1)(2)) / s, (r(0)(2) - r(2)(0)) / s, (r(1)(0) - r(0)(1)) / s)
+      else if r(0)(0) >= r(1)(1) && r(0)(0) >= r(2)(2) then
+        val s = 2.0 * math.sqrt(1.0 + r(0)(0) - r(1)(1) - r(2)(2))
+        ((r(2)(1) - r(1)(2)) / s, s / 4.0, (r(0)(1) + r(1)(0)) / s, (r(0)(2) + r(2)(0)) / s)
+      else if r(1)(1) >= r(2)(2) then
+        val s = 2.0 * math.sqrt(1.0 + r(1)(1) - r(0)(0) - r(2)(2))
+        ((r(0)(2) - r(2)(0)) / s, (r(0)(1) + r(1)(0)) / s, s / 4.0, (r(1)(2) + r(2)(1)) / s)
+      else
+        val s = 2.0 * math.sqrt(1.0 + r(2)(2) - r(0)(0) - r(1)(1))
+        ((r(1)(0) - r(0)(1)) / s, (r(0)(2) + r(2)(0)) / s, (r(1)(2) + r(2)(1)) / s, s / 4.0)
     val sineHalf = math.hypot(math.hypot(x, y), z)
     if sineHalf == 0.0 then Vector(0.0, 0.0, 0.0)
     else
@@ -69,10 +54,8 @@ final case class RigidTransform(rotation: Seq[Seq[Double]], translation: Seq[Dou
     */
   def compose(other: RigidTransform): RigidTransform =
     val shifted = transformPoint(Point3(other.translation(0), other.translation(1), other.translation(2)))
-    val composed = Vector.tabulate(3, 3)((i, j) =>
-      rotation(i)(0) * other.rotation(0)(j) +
-        rotation(i)(1) * other.rotation(1)(j) + rotation(i)(2) * other.rotation(2)(j)
-    )
+    val otherColumns = Vector.tabulate(3)(j => Vector.tabulate(3)(k => other.rotation(k)(j)))
+    val composed = Vector.tabulate(3, 3)((i, j) => RigidTransform.dot(rotation(i), otherColumns(j)))
     RigidTransform(RigidTransform.orthonormalized(composed), Vector(shifted.x, shifted.y, shifted.z))
 
   /** Reverses this mapping: rotation `Rᵀ`, translation `-Rᵀ * t`, from destination back to source. The
@@ -83,23 +66,28 @@ final case class RigidTransform(rotation: Seq[Seq[Double]], translation: Seq[Dou
     val reversed = RigidTransform.orthonormalized(Vector.tabulate(3, 3)((i, j) => rotation(j)(i)))
     RigidTransform(
       reversed,
-      Vector.tabulate(3)(i =>
-        -(reversed(i)(0) * translation(0) + reversed(i)(1) * translation(1) +
-          reversed(i)(2) * translation(2))
-      )
+      Vector.tabulate(3)(i => -RigidTransform.dot(reversed(i), translation))
     )
 
   /** Maps a point from the source frame into the destination frame, including translation. */
   def transformPoint(point: Point3): Point3 =
+    val p = Vector(point.x, point.y, point.z)
     Point3(
-      rotation(0)(0) * point.x + rotation(0)(1) * point.y + rotation(0)(2) * point.z + translation(0),
-      rotation(1)(0) * point.x + rotation(1)(1) * point.y + rotation(1)(2) * point.z + translation(1),
-      rotation(2)(0) * point.x + rotation(2)(1) * point.y + rotation(2)(2) * point.z + translation(2)
+      RigidTransform.dot(rotation(0), p) + translation(0),
+      RigidTransform.dot(rotation(1), p) + translation(1),
+      RigidTransform.dot(rotation(2), p) + translation(2)
     )
 
 object RigidTransform:
 
   private val RotationTolerance = 1e-8
+
+  /** The dot product of two 3-vectors, summed left to right so results stay bit-identical everywhere. */
+  private[scalacv] def dot(a: Seq[Double], b: Seq[Double]): Double = a(0) * b(0) + a(1) * b(1) + a(2) * b(2)
+
+  /** The right-handed cross product `a × b` of two 3-vectors. */
+  private[scalacv] def cross(a: Seq[Double], b: Seq[Double]): Vector[Double] =
+    Vector(a(1) * b(2) - a(2) * b(1), a(2) * b(0) - a(0) * b(2), a(0) * b(1) - a(1) * b(0))
 
   /** Builds and validates a transform, copying both sequences so later edits to the caller's storage cannot
     * bypass the construction-time checks. `Vector.toVector` is the identity, so the common path allocates
@@ -119,13 +107,7 @@ object RigidTransform:
     val first = normalized(rotation(0))
     val projection = first.zip(rotation(1)).map(_ * _).sum
     val second = normalized(rotation(1).zip(first).map((value, axis) => value - projection * axis))
-    val third = normalized(
-      Vector(
-        first(1) * second(2) - first(2) * second(1),
-        first(2) * second(0) - first(0) * second(2),
-        first(0) * second(1) - first(1) * second(0)
-      )
-    )
+    val third = normalized(cross(first, second))
     Vector(first, second, third)
 
   private def validate(rotation: Seq[Seq[Double]], translation: Seq[Double]): Unit =
@@ -137,10 +119,11 @@ object RigidTransform:
     while i < 3 do
       var j = i
       while j < 3 do
-        val dot = rotation(i)(0) * rotation(j)(0) + rotation(i)(1) * rotation(j)(1) +
-          rotation(i)(2) * rotation(j)(2)
         val expected = if i == j then 1.0 else 0.0
-        require(math.abs(dot - expected) <= RotationTolerance, "rotation must be orthonormal")
+        require(
+          math.abs(dot(rotation(i), rotation(j)) - expected) <= RotationTolerance,
+          "rotation must be orthonormal"
+        )
         j += 1
       i += 1
     val determinant =

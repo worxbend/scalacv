@@ -1000,6 +1000,7 @@ object scalacv.BuildValues
   def openCvArtifactVersion(): java.lang.String
   def openCvVersion(): java.lang.String
   def scalaVersion(): java.lang.String
+  def zioVersion(): java.lang.String
 object scalacv.Camera
   extends java.lang.Object
   implements java.io.Serializable
@@ -1055,7 +1056,9 @@ object scalacv.Cleanup
   def releaseEach$default$2<A>(): scala.Option<java.lang.Throwable>
   def releaseEach<A>(scala.collection.IterableOnce<A>, scala.Option<java.lang.Throwable>, scala.Function1<A, scala.runtime.BoxedUnit>): scala.Option<java.lang.Throwable>
   def releasingAfter<A>(scala.Function0<scala.runtime.BoxedUnit>, scala.Function0<A>): A
+  def releasingEachAfter<A, B>(scala.Function0<scala.collection.IterableOnce<A>>, scala.Function1<A, scala.runtime.BoxedUnit>, scala.Function0<B>): B
   def releasingOnFailure<A>(scala.Function0<scala.runtime.BoxedUnit>, scala.Function0<A>): A
+  def releasingUnlessRight<E, A>(scala.Function0<scala.runtime.BoxedUnit>, scala.Function0<scala.util.Either<E, A>>): scala.util.Either<E, A>
   def rethrowAfterRelease(java.lang.Throwable, scala.Function0<scala.runtime.BoxedUnit>): scala.runtime.Nothing$
 object scalacv.Codec
   extends java.lang.Object
@@ -1274,6 +1277,7 @@ object scalacv.DrawOps
 object scalacv.Effects.package
   extends java.lang.Object
   implements java.io.Serializable
+  def colorTransform(org.opencv.core.Mat, java.lang.String, scala.collection.immutable.Seq<java.lang.Object>): scalacv.Managed<org.opencv.core.Mat>
   def detailEnhance$default$2(org.opencv.core.Mat): float
   def detailEnhance$default$3(org.opencv.core.Mat): float
   def detailEnhance(org.opencv.core.Mat, float, float): scalacv.Managed<org.opencv.core.Mat>
@@ -1472,6 +1476,7 @@ object scalacv.Managed
   extends java.lang.Object
   implements java.io.Serializable
   def apply<A>(A, scalacv.Releasable<A>): scalacv.Managed<A>
+  def scalacv$Managed$$$releasingRecordedOnFailure<B>(scala.Function1<scala.Function1<scalacv.Managed<B>, scalacv.Managed<B>>, scalacv.Managed<B>>): scalacv.Managed<B>
   def scope<B>(scala.Function1<scalacv.Managed$Scope, B>): B
   def scopeProducing<B>(scala.Function1<scalacv.Managed$Scope, scalacv.Managed<B>>): scalacv.Managed<B>
   def use<A, B>(scala.Function0<A>, scala.Function1<A, B>, scalacv.Releasable<A>): B
@@ -1491,6 +1496,7 @@ object scalacv.Mats
 object scalacv.ModelCache
   extends java.lang.Object
   implements java.io.Serializable
+  def StripeCount(): int
   def checkInterrupted(): void
   def publish(java.nio.file.Path, java.nio.file.Path): java.nio.file.Path
   def withLock<A>(java.nio.file.Path, java.lang.String, java.lang.String, scala.Function1<java.nio.file.Path, A>): A
@@ -1509,6 +1515,7 @@ object scalacv.Models
   def fetch(scalacv.ModelSpec, java.nio.file.Path, java.time.Duration): scala.util.Either<scalacv.CvError, java.nio.file.Path>
   def fetchCached(scalacv.ModelSpec, java.nio.file.Path): scala.util.Either<scalacv.CvError, java.nio.file.Path>
   def isSafeFileName(java.lang.String): boolean
+  def isValidSha256(java.lang.String): boolean
 object scalacv.MorphOp
   extends java.lang.Object
   implements java.io.Serializable, scala.deriving.Mirror$Sum
@@ -1707,8 +1714,10 @@ object scalacv.PolarLineWithVotes
 object scalacv.Preconditions
   extends java.lang.Object
   implements java.io.Serializable
+  def MaxKernelRadius(): int
   def requireGray8(java.lang.String, org.opencv.core.Mat): void
   def requireInside(java.lang.String, scalacv.Rect, org.opencv.core.Mat): void
+  def requireKernelRadius(java.lang.String, int): void
   def requireNonEmpty(java.lang.String, org.opencv.core.Mat): void
 object scalacv.Recorder
   extends java.lang.Object
@@ -1744,6 +1753,8 @@ object scalacv.RigidTransform
   extends java.lang.Object
   implements java.io.Serializable, scala.deriving.Mirror$Product
   def apply(scala.collection.immutable.Seq<scala.collection.immutable.Seq<java.lang.Object>>, scala.collection.immutable.Seq<java.lang.Object>): scalacv.RigidTransform
+  def cross(scala.collection.immutable.Seq<java.lang.Object>, scala.collection.immutable.Seq<java.lang.Object>): scala.collection.immutable.Vector<java.lang.Object>
+  def dot(scala.collection.immutable.Seq<java.lang.Object>, scala.collection.immutable.Seq<java.lang.Object>): double
   def fromProduct(scala.Product): scalacv.RigidTransform
   def fromRotationVector(scala.collection.immutable.Seq<java.lang.Object>, scala.collection.immutable.Seq<java.lang.Object>): scalacv.RigidTransform
   def identity(): scalacv.RigidTransform

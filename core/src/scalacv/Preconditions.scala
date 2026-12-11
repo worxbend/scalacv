@@ -18,6 +18,13 @@ import org.opencv.core.{CvType, Mat}
   */
 private[scalacv] object Preconditions:
 
+  /** The largest radius whose odd kernel side `radius * 2 + 1` still fits an `Int`. */
+  val MaxKernelRadius: Int = (Int.MaxValue - 1) / 2
+
+  /** `op` needs a `radius` whose kernel side `radius * 2 + 1` does not wrap negative. */
+  def requireKernelRadius(op: String, radius: Int): Unit =
+    require(radius <= MaxKernelRadius, s"$op radius $radius is too large")
+
   /** `op` needs a Mat with data behind it.
     *
     * Drawing into or searching a Mat with no allocated buffer throws from native code with a message that

@@ -161,6 +161,8 @@ final class scalacv.vision.DisparityMeasurement
   implements java.lang.AutoCloseable
   def <init>(scalacv.Managed<org.opencv.core.Mat>, scalacv.Managed<org.opencv.core.Mat>): void
   def at(int, int): scala.Option<java.lang.Object>
+  def borrowPixels(): org.opencv.core.Mat
+  def borrowValidity(): org.opencv.core.Mat
   def close(): void
   def height(): int
   def pixelsCopy(): scalacv.Managed<org.opencv.core.Mat>
@@ -704,6 +706,13 @@ final class scalacv.vision.Tracker
   def close(): void
   def init(scalacv.Image, scalacv.Rect): void
   def update(scalacv.Image): scala.Option<scalacv.Rect>
+final class scalacv.vision.VisualOdometry.Correspondences
+  extends java.lang.Object
+  def <init>(org.opencv.core.MatOfPoint2f, org.opencv.core.MatOfPoint2f, org.opencv.core.Point[], org.opencv.core.Point[]): void
+  def from(): org.opencv.core.Point[]
+  def fromMat(): org.opencv.core.MatOfPoint2f
+  def to(): org.opencv.core.Point[]
+  def toMat(): org.opencv.core.MatOfPoint2f
 object scalacv.vision.Ar
   extends java.lang.Object
   implements java.io.Serializable
@@ -1164,8 +1173,13 @@ object scalacv.vision.OpticalFlow
   def goodFeatures$default$3(): double
   def goodFeatures$default$4(): double
   def goodFeatures(scalacv.Image, int, double, double): scala.collection.immutable.Seq<scalacv.Point>
+  def goodFeaturesGray$default$2(): int
+  def goodFeaturesGray$default$3(): double
+  def goodFeaturesGray$default$4(): double
+  def goodFeaturesGray(org.opencv.core.Mat, int, double, double): scala.collection.immutable.Seq<scalacv.Point>
   def track(scalacv.Image, scalacv.Image): scala.collection.immutable.Seq<scalacv.vision.Track>
   def track(scalacv.Image, scalacv.Image, scala.collection.immutable.Seq<scalacv.Point>): scala.collection.immutable.Seq<scalacv.vision.Track>
+  def trackGray(org.opencv.core.Mat, org.opencv.core.Mat, scala.collection.immutable.Seq<scalacv.Point>): scala.collection.immutable.Seq<scalacv.vision.Track>
 object scalacv.vision.Pose
   extends java.lang.Object
   implements java.io.Serializable, scala.deriving.Mirror$Product
@@ -1211,6 +1225,10 @@ object scalacv.vision.PoseTopology
   def hand21Pip(int): int
   def hand21Tip(int): int
   def unapply(scalacv.vision.PoseTopology): scalacv.vision.PoseTopology
+object scalacv.vision.Producing
+  extends java.lang.Object
+  implements java.io.Serializable
+  def apply<A extends java.lang.AutoCloseable>(scala.Function1<scala.Function1<A, A>, A>): A
 object scalacv.vision.Qr
   extends java.lang.Object
   implements java.io.Serializable
@@ -1295,6 +1313,7 @@ object scalacv.vision.VisualOdometry
   implements java.io.Serializable
   def estimate(scala.collection.immutable.Seq<scalacv.Point>, scala.collection.immutable.Seq<scalacv.Point>, scalacv.Intrinsics): scala.Option<scalacv.vision.CameraMotion>
   def estimateCandidates(scala.collection.immutable.Seq<scalacv.Point>, scala.collection.immutable.Seq<scalacv.Point>, scalacv.Intrinsics): scala.collection.immutable.Seq<scalacv.vision.CameraMotion>
+  final def scalacv$vision$VisualOdometry$$$_$rotated$1(double[][], int, double, double): double
 object scalacv.vision.internal.Causes
   extends java.lang.Object
   implements java.io.Serializable

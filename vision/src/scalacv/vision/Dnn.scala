@@ -177,5 +177,7 @@ object Dnn:
     val borrowed = Cv.orThrow("Net.forward")(outputName match
       case Some(name) => net.forward(name)
       case None => net.forward())
-    try Mats.produce("Net.forward output copy")(dst => borrowed.copyTo(dst))
-    finally borrowed.release()
+    val out = Cleanup.releasingOnFailure(borrowed.release()):
+      Mats.produce("Net.forward output copy")(dst => borrowed.copyTo(dst))
+    Cleanup.releasingOnFailure(out.release())(borrowed.release())
+    out

@@ -6,6 +6,7 @@ import org.bytedeco.javacpp.Loader
 import org.opencv.core.{CvType, Mat, Point as CvPoint, Scalar as CvScalar, Size as CvSize}
 import org.opencv.imgproc.Imgproc
 
+import scalacv.TestEither.orFail
 import scalacv.vision.*
 
 /** The point of this suite is the *loud* failure.
@@ -23,15 +24,15 @@ class CascadesTest extends munit.FunSuite:
 
   test("resolve extracts a real, readable file"):
     assume(cascadesShipped, "this platform ships no Haar cascades")
-    val f = Cascades.resolve(CascadeName.FrontalFaceAlt).fold(e => fail(e.getMessage), identity)
+    val f = Cascades.resolve(CascadeName.FrontalFaceAlt).orFail
     assert(f.isFile, s"$f should be a file")
     assert(f.canRead, s"$f should be readable")
     assert(f.length > 100_000L, s"$f is suspiciously small: ${f.length} bytes")
 
   test("resolve is stable across calls — javacpp caches the extraction"):
     assume(cascadesShipped, "this platform ships no Haar cascades")
-    val a = Cascades.resolve(CascadeName.Eye).fold(e => fail(e.getMessage), identity)
-    val b = Cascades.resolve(CascadeName.Eye).fold(e => fail(e.getMessage), identity)
+    val a = Cascades.resolve(CascadeName.Eye).orFail
+    val b = Cascades.resolve(CascadeName.Eye).orFail
     assertEquals(a.getAbsolutePath, b.getAbsolutePath)
 
   test("every CascadeName names a file that is actually in the jar"):
@@ -48,13 +49,11 @@ class CascadesTest extends munit.FunSuite:
 
   test("load yields a non-empty classifier"):
     assume(cascadesShipped, "this platform ships no Haar cascades")
-    Cascades.load(CascadeName.FrontalFaceAlt) match
-      case Left(e) => fail(e.getMessage)
-      case Right(m) =>
-        m.use: c =>
-          assert(!c.empty(), "a loaded frontal-face cascade must not be empty")
-          assert(c.getOriginalWindowSize.width > 0)
-        assert(m.isReleased)
+    val m = Cascades.load(CascadeName.FrontalFaceAlt).orFail
+    m.use: c =>
+      assert(!c.empty(), "a loaded frontal-face cascade must not be empty")
+      assert(c.getOriginalWindowSize.width > 0)
+    assert(m.isReleased)
 
   test("loadFrom a path that does not exist is a Left, not a silent empty classifier"):
     val e = Cascades
@@ -85,37 +84,31 @@ class CascadesTest extends munit.FunSuite:
 
   test("detect on a blank image returns no rectangles and does not throw"):
     assume(cascadesShipped, "this platform ships no Haar cascades")
-    Cascades.load(CascadeName.FrontalFaceAlt) match
-      case Left(e) => fail(e.getMessage)
-      case Right(m) =>
-        m.use: c =>
-          Managed.use(blank(240, 320)): img =>
-            assertEquals(img.detect(c), Seq.empty[Rect])
-            assertEquals(img.detect(c, scaleFactor = 1.3, minNeighbors = 5), Seq.empty[Rect])
-            assertEquals(img.detect(c, minSize = Some(Size(40, 40))), Seq.empty[Rect])
+    val m = Cascades.load(CascadeName.FrontalFaceAlt).orFail
+    m.use: c =>
+      Managed.use(blank(240, 320)): img =>
+        assertEquals(img.detect(c), Seq.empty[Rect])
+        assertEquals(img.detect(c, scaleFactor = 1.3, minNeighbors = 5), Seq.empty[Rect])
+        assertEquals(img.detect(c, minSize = Some(Size(40, 40))), Seq.empty[Rect])
 
   test("detect rejects a scaleFactor that would never terminate"):
     assume(cascadesShipped, "this platform ships no Haar cascades")
-    Cascades.load(CascadeName.FrontalFaceAlt) match
-      case Left(e) => fail(e.getMessage)
-      case Right(m) =>
-        m.use: c =>
-          Managed.use(blank(64, 64)): img =>
-            intercept[IllegalArgumentException](img.detect(c, scaleFactor = 1.0))
-            intercept[IllegalArgumentException](img.detect(c, minNeighbors = -1))
+    val m = Cascades.load(CascadeName.FrontalFaceAlt).orFail
+    m.use: c =>
+      Managed.use(blank(64, 64)): img =>
+        intercept[IllegalArgumentException](img.detect(c, scaleFactor = 1.0))
+        intercept[IllegalArgumentException](img.detect(c, minNeighbors = -1))
 
   test("detect on an empty Mat returns no rectangles rather than throwing"):
     assume(cascadesShipped, "this platform ships no Haar cascades")
-    Cascades.load(CascadeName.FrontalFaceAlt) match
-      case Left(e) => fail(e.getMessage)
-      case Right(m) =>
-        m.use: c =>
-          Managed.use(Mat()): empty =>
-            assertEquals(empty.detect(c), Seq.empty[Rect])
+    val m = Cascades.load(CascadeName.FrontalFaceAlt).orFail
+    m.use: c =>
+      Managed.use(Mat()): empty =>
+        assertEquals(empty.detect(c), Seq.empty[Rect])
 
   test("a released classifier throws instead of crashing the JVM"):
     assume(cascadesShipped, "this platform ships no Haar cascades")
-    val m = Cascades.load(CascadeName.Eye).fold(e => fail(e.getMessage), identity)
+    val m = Cascades.load(CascadeName.Eye).orFail
     m.release()
     m.release() // idempotent: a second delete(long) would be undefined behaviour
     intercept[IllegalStateException](m.get)

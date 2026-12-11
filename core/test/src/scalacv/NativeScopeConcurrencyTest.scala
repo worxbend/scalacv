@@ -8,6 +8,8 @@ import scala.util.Using
 
 import org.opencv.core.Mat
 
+import scalacv.TestEither.orFail
+
 /** The one concurrency promise a scope makes: *registering* handles with it from several threads is safe,
   * even though native access to any one handle stays single-owner. Before the registry was synchronized,
   * workers copying inside one `Image.reading` block silently dropped most of their copies from the registry,
@@ -37,13 +39,13 @@ class NativeScopeConcurrencyTest extends munit.FunSuite:
     val png = Files.createTempFile("scalacv-scope-concurrency-", ".png")
     val kept = new ConcurrentLinkedQueue[Mat]
     try
-      Image.blank(8, 8).write(png.toString).fold(e => fail(e.getMessage), identity)
+      Image.blank(8, 8).write(png.toString).orFail
       Image
         .reading(png.toString): root =>
           val roots = Vector.fill(Threads)(root.copy)
           onThreads(Threads): i =>
             for _ <- 0 until CopiesPerThread do kept.add(roots(i).copy.mat): Unit
-        .fold(e => fail(e.getMessage), identity)
+        .orFail
       assertEquals(kept.size, Threads * CopiesPerThread)
       val leaked = kept.asScala.count(!_.empty())
       assertEquals(

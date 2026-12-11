@@ -3,10 +3,11 @@ package scalacv.bench
 import scalacv.*
 import scalacv.graphs.*
 
-/** Checks whether the report's "cold" verdict on `Picture.bounds` is right, and whether the O(n²) layout
-  * (repeated `beside` recomputes `bounds` each step) actually bites. Builds a row of N shapes by folding
-  * `beside`, timed for growing N — if it is quadratic and slow at realistic N, the `lazy val bounds` fix is
-  * worth it; if it stays sub-millisecond, "cold" is confirmed by measurement, not assertion.
+/** Measures the cost of building a row of N shapes by folding `beside` (each step recomputes `bounds`, so the
+  * fold is O(n²)), timed for growing N together with a final `bounds` call. These numbers settled the
+  * question in favour of batch `PictureLayout.row` / `column` over memoizing `bounds`; see "Batch layout
+  * instead of bounds memoization" (`#known-headroom-deliberately-left-in-place`) in
+  * `docs/mdoc/benchmark-results.md`.
   *
   * Run: `./mill benchmarks.runMain scalacv.bench.PictureBoundsBench`
   */

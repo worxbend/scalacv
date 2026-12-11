@@ -42,7 +42,12 @@ final case class ChessboardPattern(columns: Int, rows: Int, squareSize: Double =
         r <- 0 until rows
         c <- 0 until columns
       yield Point3(c * squareSize, r * squareSize, 0.0)
-    MatOfPoint3f(pts*)
+    // Allocated empty and filled under a rollback: the varargs constructor allocates before it copies, so
+    // a failed copy would strand the native Mat before the caller could own it.
+    val points = MatOfPoint3f()
+    Cleanup.releasingOnFailure(points.release()):
+      points.fromArray(pts*)
+      points
 
 /** The result of a camera calibration: the recovered [[Intrinsics]], the image size they were measured at,
   * and the RMS reprojection error (in pixels) the solver achieved.
@@ -248,25 +253,27 @@ object Calibration:
     */
   private def detect(gray: Mat, pattern: ChessboardPattern): Option[MatOfPoint2f] =
     val corners = MatOfPoint2f()
-    // A view that makes OpenCV throw (a degenerate or oversized frame) is a view that yielded no usable
-    // corners, not a reason to abort the whole multi-view calibration — fold the throw into `None`, the same
-    // outcome as "no board found", and let `fromChessboard` decide if too few views survived.
-    val found = Cv
-      .attempt("findChessboardCorners")(
-        Calib3d.findChessboardCorners(gray, pattern.patternSize, corners, DetectFlags)
-      )
-      .getOrElse(false)
-    if !found then
-      corners.release()
-      None
-    else
-      Cv.attempt("cornerSubPix")(
-        Imgproc.cornerSubPix(gray, corners, CvSize(11, 11), CvSize(-1, -1), RefineCriteria)
-      ) match
-        case Right(_) => Some(corners)
-        case Left(_) =>
-          corners.release()
-          None
+    // Cv.attempt folds only native failures; any other throw escaping it must not strand `corners`.
+    Cleanup.releasingOnFailure(corners.release()):
+      // A view that makes OpenCV throw (a degenerate or oversized frame) is a view that yielded no usable
+      // corners, not a reason to abort the whole multi-view calibration — fold the throw into `None`, the
+      // same outcome as "no board found", and let `fromChessboard` decide if too few views survived.
+      val found = Cv
+        .attempt("findChessboardCorners")(
+          Calib3d.findChessboardCorners(gray, pattern.patternSize, corners, DetectFlags)
+        )
+        .getOrElse(false)
+      if !found then
+        corners.release()
+        None
+      else
+        Cv.attempt("cornerSubPix")(
+          Imgproc.cornerSubPix(gray, corners, CvSize(11, 11), CvSize(-1, -1), RefineCriteria)
+        ) match
+          case Right(_) => Some(corners)
+          case Left(_) =>
+            corners.release()
+            None
 
 /** Undistort an [[Image]] straight from a [[Calibration]] — unwraps its [[Intrinsics]] and delegates to
   * `Image.undistort(intrinsics)`. An extension method (in the vision layer) rather than a member of the core

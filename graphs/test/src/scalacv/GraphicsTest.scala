@@ -97,13 +97,12 @@ class GraphicsTest extends munit.FunSuite:
     val c = Color(17, 128, 240)
     assertEquals(c.toBgrScalar.toColor, c)
 
-  /** The rendered pixels of a chart picture, so two series can be compared as drawn, not as trees. */
-  private def rendered(p: Picture, w: Int, h: Int): Array[Byte] =
+  /** The pixel-exact hash of a chart picture as rendered, so two series can be compared as drawn, not as
+    * trees.
+    */
+  private def rendered(p: Picture, w: Int, h: Int): Long =
     val img = p.render(w, h, Color.Black)
-    try
-      val data = new Array[Byte]((img.mat.total() * img.mat.channels()).toInt)
-      img.mat.get(0, 0, data)
-      data
+    try PixelHash.of(img)
     finally img.close()
 
   test("a series with negatives charts by magnitude — no throw, inside the box, identical to its abs"):
@@ -131,7 +130,7 @@ class GraphicsTest extends munit.FunSuite:
       "pie" -> (Chart.pie(_, w, h))
     ).foreach: (name, build) =>
       assert(
-        rendered(build(signed), w, h).sameElements(rendered(build(magnitude), w, h)),
+        rendered(build(signed), w, h) == rendered(build(magnitude), w, h),
         s"$name: a series with negatives must render exactly as its magnitudes do"
       )
 

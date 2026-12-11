@@ -45,6 +45,7 @@ private[graphs] object Graphics:
     prim match
       case Circle(c, radius) =>
         require(radius <= Int.MaxValue, s"circle radius exceeds raster range, got $radius")
+        require(inRasterRange(c), s"circle centre exceeds raster range, got $c")
         val r = radius.round.toInt
         val roi = roiOf(Seq(Point(c.x - r, c.y - r), Point(c.x + r, c.y + r)), style.strokeWidth, mat)
         style.fill.foreach(col =>
@@ -132,6 +133,10 @@ private[graphs] object Graphics:
     Rect(x0, y0, x1 - x0, y1 - y0)
 
   private def fillPoly(mat: Mat, points: Seq[Point], col: Color, style: PictureStyle): Unit =
+    require(
+      points.forall(inRasterRange),
+      s"polygon vertex exceeds raster range, ${Rejected.firstInvalid(points)(inRasterRange)}"
+    )
     if points.sizeIs >= 3 then
       alpha(mat, col.alpha, roiOf(points, style.strokeWidth, mat)): m =>
         Managed.use(MatOfPoint(points.map(_.toCv)*)): poly =>
@@ -150,11 +155,44 @@ private[graphs] object Graphics:
         style.dash match
           case None =>
             segments.foreach((s, e) =>
-              Imgproc.line(m, s.toCv, e.toCv, cvColor(col), style.strokeWidth, lineType(style))
+              solidSegment(m, s, e, style.strokeWidth).foreach((from, to) =>
+                Imgproc.line(m, from.toCv, to.toCv, cvColor(col), style.strokeWidth, lineType(style))
+              )
             )
           case Some(dash) =>
             val stroke = Stroke(cvColor(col), style.strokeWidth, lineType(style), dash)
             val _ = segments.foldLeft(0.0) { case (phase, (s, e)) => dashSegment(m, s, e, stroke, phase) }
+
+  /** Whether native code can take `p` without its `int` cast wrapping a coordinate. */
+  private def inRasterRange(p: Point): Boolean =
+    p.x >= Int.MinValue && p.x <= Int.MaxValue && p.y >= Int.MinValue && p.y <= Int.MaxValue
+
+  /** The part of a solid segment native code may draw: unchanged when both ends are in raster range, else
+    * clipped to the canvas plus ink margin, or `None` when nothing of it can be visible.
+    */
+  private def solidSegment(mat: Mat, from: Point, to: Point, strokeWidth: Int): Option[(Point, Point)] =
+    if inRasterRange(from) && inRasterRange(to) then Some((from, to))
+    else
+      val dx = to.x - from.x
+      val dy = to.y - from.y
+      val length = math.hypot(dx, dy)
+      require(length.isFinite, s"segment length exceeds raster range, got $length")
+      if length == 0 then None
+      else clippedSegment(from, Point(dx / length, dy / length), length, mat, inkMargin(strokeWidth))
+
+  /** The sub-segment of the ray `from + t * unit`, `t` in `[0, length]`, that lies within the canvas plus
+    * `margin`, or `None` when it is empty.
+    */
+  private def clippedSegment(
+      from: Point,
+      unit: Point,
+      length: Double,
+      mat: Mat,
+      margin: Double
+  ): Option[(Point, Point)] =
+    val (start, end) = clipDashInterval(from, unit, length, mat, margin)
+    def at(t: Double) = Point(from.x + unit.x * t, from.y + unit.y * t)
+    Option.when(end > start)((at(start), at(end)))
 
   /** The resolved, native-ready parameters of one dashed stroke. */
   private final case class Stroke(color: CvScalar, width: Int, lineType: Int, dash: Dash):

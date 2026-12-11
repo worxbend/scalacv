@@ -6,6 +6,7 @@ import org.opencv.core as cv
 import org.opencv.core.{CvType, Mat}
 import org.opencv.imgproc.Imgproc
 
+import scalacv.TestEither.orFail
 import scalacv.vision.*
 
 /** [[MotionDetector]] on synthetic frames: a static grey scene with a white square that we move. No camera
@@ -36,7 +37,7 @@ class MotionTest extends munit.FunSuite:
 
   private def jpegOf(squareX: Int): Array[Byte] =
     // bytes consumes and closes the frame, so there is nothing left to release here
-    frameWith(squareX).bytes(".jpg").fold(e => fail(e.getMessage), identity)
+    frameWith(squareX).bytes(".jpg").orFail
 
   /** Asserts that `build` throws IllegalArgumentException; a detector built by mistake is closed first. */
   private def assertRejected(label: String)(build: => AutoCloseable): Unit =
@@ -63,7 +64,7 @@ class MotionTest extends munit.FunSuite:
     val d = MotionDetector.frameDifference(minArea = 50)
     try
       assert(d.detect(jpegOf(20)).fold(e => fail(e.getMessage), !_.moving), "first JPEG is the baseline")
-      val moved = d.detect(jpegOf(90)).fold(e => fail(e.getMessage), identity)
+      val moved = d.detect(jpegOf(90)).orFail
       assert(moved.moving, s"a moved object in JPEG should register motion, ratio=${moved.ratio}")
     finally d.close()
 

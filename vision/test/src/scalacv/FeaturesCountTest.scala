@@ -28,13 +28,9 @@ class FeaturesCountTest extends munit.FunSuite:
     require(bytes.length % 32 == 0)
     val rows = bytes.length / 32
     val mat = Mat(rows, 32, CvType.CV_8UC1)
-    try
+    Cleanup.releasingOnFailure(mat.release()):
       if bytes.nonEmpty then mat.put(0, 0, bytes)
       new Descriptors(Vector.fill(rows)(Point(0, 0)), Managed(mat))
-    catch
-      case e: Throwable =>
-        mat.release()
-        throw e
 
   private def scene(seed: Int): Image =
     val random = new scala.util.Random(seed)

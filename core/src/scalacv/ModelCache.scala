@@ -9,7 +9,8 @@ import scala.util.Using
 
 /** Fixed-size coordination, independent of the number of roots, models or callers. */
 private[scalacv] object ModelCache:
-  private val StripeCount = 64
+  /** In-JVM lock stripes, and the most persistent lock files one cache root holds in `.locks`. */
+  private[scalacv] val StripeCount = 64
   private val locks = Array.fill(StripeCount)(new ReentrantLock())
 
   def checkInterrupted(): Unit =

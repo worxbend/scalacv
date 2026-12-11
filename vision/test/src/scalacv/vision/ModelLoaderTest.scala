@@ -1,6 +1,6 @@
 package scalacv.vision
 
-import java.nio.file.Files
+import java.nio.file.{Files, Path}
 
 import org.opencv.core.{CvException, CvType, Mat}
 
@@ -18,7 +18,7 @@ class ModelLoaderTest extends munit.FunSuite:
   override def beforeAll(): Unit = OpenCv.load()
 
   /** Runs `body` against a small temp model file, deleting the file when `body` ends. */
-  private def withTempModel[A](body: java.nio.file.Path => A): A =
+  private def withTempModel[A](body: Path => A): A =
     val f = Files.createTempFile("scalacv-model-loader", ".onnx")
     try body(Files.write(f, Array[Byte](1, 2, 3)))
     finally Files.deleteIfExists(f): Unit

@@ -1,5 +1,7 @@
 package scalacv.bench
 
+import scala.util.Using
+
 import scalacv.*
 import scalacv.graphs.*
 
@@ -46,9 +48,8 @@ object GraphicsCachingBench:
     val b = layout.bounds(picture).getOrElse(throw IllegalStateException("cannot hash an empty picture"))
     val canvasWidth = b.width.ceil.toInt + 2 * Pad + 1
     val canvasHeight = b.height.ceil.toInt + 2 * Pad + 1
-    val image = picture.translate(Pad - b.minX, Pad - b.minY).render(canvasWidth, canvasHeight)
-    try PixelHash.of(image.mat)
-    finally image.close()
+    Using.resource(picture.translate(Pad - b.minX, Pad - b.minY).render(canvasWidth, canvasHeight)): image =>
+      PixelHash.of(image.mat)
 
   private def reportDelta(baseline: Bench.Result, optimized: Bench.Result): Unit =
     val reduction = 100 * (1 - optimized.meanNs / baseline.meanNs)

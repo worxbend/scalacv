@@ -3,12 +3,13 @@ package scalacv
 import scalacv.graphs.*
 
 class GraphicsCachingTest extends munit.FunSuite:
+  /** [[LinearMeasurer]] metrics at a glyph width the test can change, counting every measurement. */
   private class CountingMeasurer extends TextMeasurer:
     var calls = 0
     var width = 10.0
     def measure(text: String, font: Font, scale: Double): TextMetrics =
       calls += 1
-      TextMetrics(Size(text.length * width * scale, 8 * scale), 2)
+      LinearMeasurer(width, lineHeight = 8).measure(text, font, scale)
 
   test("session metrics reuse exact keys and clear releases retained text and invalidates results"):
     val backend = new CountingMeasurer

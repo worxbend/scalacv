@@ -4,7 +4,6 @@ import scala.util.Using
 
 import org.opencv.core as cv
 import org.opencv.core.{Core, CvType, Mat}
-import org.opencv.imgproc.Imgproc
 
 /** B6's ops, and — more importantly — B6's ownership contract.
   *
@@ -26,11 +25,7 @@ class OpsTest extends munit.FunSuite:
     * real valley to find, hard-edged so Canny and Sobel have something to report.
     */
   private def fixture(): Mat =
-    val m = Mat(Height, Width, CvType.CV_8UC3, cv.Scalar(30, 30, 30))
-    Cleanup.releasingOnFailure(m.release()):
-      Imgproc.rectangle(m, cv.Point(20, 20), cv.Point(70, 90), cv.Scalar(200, 200, 200), -1)
-      Imgproc.circle(m, cv.Point(115, 60), 30, cv.Scalar(255, 255, 255), -1)
-      m
+    CoreScenes.bimodal(rectGrey = 200)
 
   /** `Using.Manager`, unwrapped. Every Mat registered inside is released on the way out, including on a
     * failed assertion — a leak here would be a leak in the test of the leak guard.

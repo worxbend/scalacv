@@ -16,7 +16,7 @@ import scalacv.vision.*
     .blur(1)
     .canny(60, 180)
     .bytes(".png")
-    .foreach(bytes => println(s"edges: ${bytes.length} bytes"))
+    .fold(e => throw e, bytes => println(s"edges: ${bytes.length} bytes"))
 
   // 2. Query (borrows) then annotate (consumes): find an ArUco marker and label it.
   val marker = Image.wrap(Fixtures.arucoMarker(id = 7))
@@ -26,4 +26,4 @@ import scalacv.vision.*
   marker
     .drawText(s"${found.size} marker(s)", Point(10, 20), Scalar.Red)
     .bytes(".png")
-    .foreach(bytes => println(s"annotated: ${bytes.length} bytes"))
+    .fold(e => throw e, bytes => println(s"annotated: ${bytes.length} bytes"))

@@ -132,6 +132,17 @@ class FiltersTest extends munit.FunSuite:
         val e = intercept[IllegalArgumentException](op().release())
         assert(e.getMessage.endsWith(value), e.getMessage)
 
+  test("gamma, saturate and sharpen reject +Infinity, naming the value"):
+    Managed.use(Mat(4, 4, CvType.CV_8UC3)): colour =>
+      val rejected: Seq[(String, () => Managed[Mat])] = Seq(
+        "gamma" -> (() => colour.gamma(Double.PositiveInfinity)),
+        "saturation" -> (() => colour.saturate(Double.PositiveInfinity)),
+        "sharpen" -> (() => colour.sharpen(Double.PositiveInfinity))
+      )
+      for (op, call) <- rejected do
+        val e = intercept[IllegalArgumentException](call().release())
+        assert(e.getMessage.contains(op) && e.getMessage.endsWith("Infinity"), e.getMessage)
+
   test("edgePreserving flattens noise inside a region while keeping the edge between regions"):
     val m = Mat(60, 60, CvType.CV_8UC3, cv.Scalar(60, 60, 60))
     val noisy = Cleanup.releasingOnFailure(m.release()):

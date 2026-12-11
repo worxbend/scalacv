@@ -16,7 +16,7 @@ import org.opencv.imgproc.Imgproc
       Imgproc.circle(m, cv.Point(85, 45), 22, cv.Scalar(220, 80, 60), -1))
 
   for f <- Filter.all do
-    scene().filter(f).bytes(".png").foreach(b => println(f"${f.name}%-10s ${b.length} bytes"))
+    scene().filter(f).bytes(".png").fold(e => throw e, b => println(f"${f.name}%-10s ${b.length} bytes"))
 
   // Heatmap: a horizontal depth ramp false-coloured with an honest, perceptually-uniform map.
   val ramp = Fixtures.drawn(60, 200, CvType.CV_8UC1, cv.Scalar(0)): m =>
@@ -25,5 +25,5 @@ import org.opencv.imgproc.Imgproc
     .wrap(ramp)
     .colorMap(Colormap.Viridis)
     .bytes(".png")
-    .foreach(b => println(s"heatmap    ${b.length} bytes"))
+    .fold(e => throw e, b => println(s"heatmap    ${b.length} bytes"))
   println("OK")

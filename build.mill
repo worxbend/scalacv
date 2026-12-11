@@ -253,14 +253,15 @@ trait SharedPixelHash extends JavaModule {
   def sources = Task(super.sources() :+ sharedPixelHash())
 }
 
-/** Compiles core.test's `TempDirs.scala` and `ChildJvm.scala` into a test module that does not depend on
-  * core.test, so every suite deletes temp trees and starts probe JVMs one way. Same source-only sharing as
+/** Compiles core.test's `TempDirs.scala`, `ChildJvm.scala` and `TestEither.scala` into a test module that does
+  * not depend on core.test, so every suite deletes temp trees, starts probe JVMs and unwraps results one way. Same source-only sharing as
   * [[SharedPixelHash]]; `TempDirs.scala` holds a munit trait, so the module must be a munit test module.
   */
 trait SharedTestSupport extends JavaModule {
   def sharedTestSupport = Task.Sources(
     core.test.moduleDir / "src" / "scalacv" / "TempDirs.scala",
-    core.test.moduleDir / "src" / "scalacv" / "ChildJvm.scala"
+    core.test.moduleDir / "src" / "scalacv" / "ChildJvm.scala",
+    core.test.moduleDir / "src" / "scalacv" / "TestEither.scala"
   )
   def sources = Task(super.sources() ++ sharedTestSupport())
 }
@@ -339,6 +340,7 @@ object core extends ScalacvPublishModule {
          |  val openCvVersion: String = "${Deps.opencvRelease}"
          |  val openCvArtifactVersion: String = "${Deps.opencv}"
          |  val openBlasArtifactVersion: String = "${Deps.openblas}"
+         |  val zioVersion: String = "${Deps.zio}"
          |""".stripMargin,
       createFolders = true
     )
@@ -418,13 +420,13 @@ object zio extends ScalacvPublishModule {
 
 /** Headless examples. Built in CI, so nothing here may touch a GUI toolkit. */
 object examples extends HeadlessApp {
-  def moduleDeps = Seq(core, vision, graphs, zio)
+  def moduleDeps = Seq(core, vision, graphs)
   def mvnDeps = Deps.opencvNatives
 
   /* The Track D gate is "CannyEdges + QrDecode produce asserted file output in CI". That means
    * the examples need real assertions, not just successful compilation, so each example is a
    * pure function returning its result and this suite drives them. */
-  object test extends ScalaTests with ScalacvTests
+  object test extends ScalaTests with ScalacvTests with SharedTestSupport
 }
 
 /** Native-leak regression tests, in their own module so they run in a **dedicated forked JVM** with a single
@@ -472,8 +474,7 @@ object `examples-gui` extends ScalacvModule {
   def moduleDeps = Seq(core, vision)
   def mvnDeps = Deps.opencvNatives ++ Seq(
     mvn"org.openjfx:javafx-base:27.0.1.1",
-    mvn"org.openjfx:javafx-graphics:27.0.1.1",
-    mvn"org.openjfx:javafx-controls:27.0.1.1"
+    mvn"org.openjfx:javafx-graphics:27.0.1.1"
   )
 }
 

@@ -28,7 +28,7 @@ private[scalacv] object Interop:
     // AWT takes grey or 3-byte BGR directly; a 4-channel BGRA image is flattened to BGR first.
     val kind = if mat.channels == 1 then BufferedImage.TYPE_BYTE_GRAY else BufferedImage.TYPE_3BYTE_BGR
     val image = BufferedImage(mat.cols, mat.rows, kind)
-    val target = image.getRaster.getDataBuffer.asInstanceOf[DataBufferByte].getData
+    val target = bytesOf(image)
     // Copy straight into AWT's own backing array: one bulk `get`, no intermediate byte[] and no
     // defensive clone. `get` reads a contiguous run, so it needs a continuous Mat — a 1/3-channel Mat
     // usually already is one (so the common path is a single copy), and only the rare non-continuous
@@ -52,21 +52,24 @@ private[scalacv] object Interop:
       // in, skipping a second BufferedImage and a full Graphics2D redraw. This is the round-trip out of
       // toBufferedImage, and the common ImageIO-JPEG case. The exact-length guard keeps it to the simple,
       // contiguous raster: a translated or padded sub-raster (getSubimage) fails it and takes the safe path.
-      val fastData = image.getType match
-        case BufferedImage.TYPE_3BYTE_BGR =>
-          val d = image.getRaster.getDataBuffer.asInstanceOf[DataBufferByte].getData
-          // Long math: w*h*3 overflows a signed Int past a ~26k-pixel square, and a wrapped negative
-          // could spuriously equal a (never-negative) array length, taking the fast path on the wrong
-          // raster. Comparing as Long keeps the guard honest for very large images.
-          if d.length.toLong == w.toLong * h * 3 then d else null
-        case _ => null
-      if fastData != null then mat.put(0, 0, fastData)
-      else
-        // Any other type (ARGB, indexed, custom, or an unusual raster) → normalise through a known BGR
-        // layout so every source is handled uniformly.
-        val bgr = BufferedImage(w, h, BufferedImage.TYPE_3BYTE_BGR)
-        val g = bgr.getGraphics
-        Cleanup.releasingOnFailure(g.dispose())(g.drawImage(image, 0, 0, null)): Unit
-        g.dispose()
-        mat.put(0, 0, bgr.getRaster.getDataBuffer.asInstanceOf[DataBufferByte].getData)
+      // Long math: w*h*3 overflows a signed Int past a ~26k-pixel square, and a wrapped negative could
+      // spuriously equal a (never-negative) array length, taking the fast path on the wrong raster.
+      val fastData = Option
+        .when(image.getType == BufferedImage.TYPE_3BYTE_BGR)(bytesOf(image))
+        .filter(_.length.toLong == w.toLong * h * 3)
+      fastData match
+        case Some(bytes) => mat.put(0, 0, bytes)
+        case None =>
+          // Any other type (ARGB, indexed, custom, or an unusual raster) → normalise through a known BGR
+          // layout so every source is handled uniformly.
+          val bgr = BufferedImage(w, h, BufferedImage.TYPE_3BYTE_BGR)
+          val g = bgr.getGraphics
+          Cleanup.releasingAfter(g.dispose())(g.drawImage(image, 0, 0, null)): Unit
+          mat.put(0, 0, bytesOf(bgr))
       mat
+
+  /** The backing byte array of a byte-backed raster, shared rather than copied. Only for images whose type
+    * guarantees a `DataBufferByte`.
+    */
+  private def bytesOf(image: BufferedImage): Array[Byte] =
+    image.getRaster.getDataBuffer.asInstanceOf[DataBufferByte].getData

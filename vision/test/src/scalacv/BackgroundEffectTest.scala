@@ -1,6 +1,7 @@
 package scalacv
 
 import java.nio.file.Files
+import java.security.MessageDigest
 
 import org.opencv.core as cv
 import org.opencv.core.{Core, CvType, Mat}
@@ -256,3 +257,52 @@ class BackgroundEffectTest extends munit.FunSuite:
     finally
       mask.close()
       img.close()
+
+  /** A deterministic textured BGR frame, so every blend weight meets a distinct pixel value. */
+  private def texturedScene(seed: Int): Image =
+    val bytes = Array.tabulate(W * H * 3)(i => ((i * 37 + seed) ^ (i / 3 * 11)).toByte)
+    val img = Image.blank(W, H)
+    img.mat.put(0, 0, bytes): Unit
+    img
+
+  /** A horizontal-ramp mask, so the hard (feather 0) blend also sees fractional alphas. */
+  private def rampMask(): Image =
+    val mask = Image.blank(W, H, Scalar.Black, channels = 1)
+    mask.mat.put(0, 0, Array.tabulate(W * H)(i => (i % W * 255 / (W - 1)).toByte)): Unit
+    mask
+
+  private def pixelSha256(img: Image): String =
+    val bytes = new Array[Byte](img.width * img.height * img.channels)
+    img.mat.get(0, 0, bytes): Unit
+    MessageDigest.getInstance("SHA-256").digest(bytes).map(b => f"$b%02x").mkString
+
+  test("blurBackground and replaceBackground output is pinned bit for bit, hard and feathered"):
+    // Characterization: pins alphaBlend's float arithmetic, so a reorganised blend cannot drift by a bit.
+    val mask = rampMask()
+    val bg = texturedScene(seed = 5)
+    try
+      val hashes =
+        for feather <- Seq(0, 3)
+        yield
+          val blurred = texturedScene(seed = 1).blurBackground(mask, strength = 4, feather = feather)
+          val replaced = texturedScene(seed = 2).replaceBackground(mask, bg, feather = feather)
+          try (pixelSha256(blurred), pixelSha256(replaced))
+          finally
+            blurred.close()
+            replaced.close()
+      assertEquals(
+        hashes,
+        Seq(
+          (
+            "d16e86c32ed2527e7278c46e94d35eaf6abe28cd7a7ca64a9905d59323c6b366",
+            "822daeca4e9c0612616c232a41f5131f8d47c6a48d12674066d2cb599cac7e55"
+          ),
+          (
+            "e5e79ff94c14d1a59f218e4cb5777957d7363169787970db7cd27219490f1130",
+            "3e8e0f0ebcfbcfcd374f4a70248a3c781f7ce91e8a56f0293c954a5b74c44fa7"
+          )
+        )
+      )
+    finally
+      mask.close()
+      bg.close()

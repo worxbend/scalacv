@@ -53,12 +53,10 @@ final case class Intrinsics(
     * can still throw while copying the coefficients in.
     */
   private[scalacv] def distCoeffs: MatOfDouble =
-    if distortion.isEmpty then Cv.orThrow("Intrinsics.distCoeffs")(MatOfDouble())
-    else
-      val m = Cv.orThrow("Intrinsics.distCoeffs")(MatOfDouble())
-      Cleanup.releasingOnFailure(m.release()):
-        m.fromArray(distortion*)
-        m
+    val m = Cv.orThrow("Intrinsics.distCoeffs")(MatOfDouble())
+    Cleanup.releasingOnFailure(m.release()):
+      if distortion.nonEmpty then m.fromArray(distortion*)
+      m
 
 object Intrinsics:
 

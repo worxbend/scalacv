@@ -1,5 +1,7 @@
 package scalacv
 
+import java.nio.file.{Files, Path}
+
 import org.bytedeco.javacpp.Pointer
 
 /** RSS-based leak assertions.
@@ -29,9 +31,9 @@ object LeakAssertions:
     * `Pointer.physicalBytes()`.
     */
   def rssBytes(): Long =
-    val statm = java.nio.file.Path.of("/proc/self/statm")
-    if java.nio.file.Files.isReadable(statm) then
-      val fields = String(java.nio.file.Files.readAllBytes(statm)).trim.split("\\s+")
+    val statm = Path.of("/proc/self/statm")
+    if Files.isReadable(statm) then
+      val fields = Files.readString(statm).trim.split("\\s+")
       fields(1).toLong * pageBytes
     else Pointer.physicalBytes()
 

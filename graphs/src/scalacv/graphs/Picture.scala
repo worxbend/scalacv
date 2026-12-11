@@ -413,6 +413,9 @@ object Picture:
 
   /** A text label on a filled background box — the readable way to tag a detection. `at` is the box's
     * top-left; the box is sized to the text plus `padding` on every side.
+    *
+    * @throws IllegalArgumentException
+    *   as [[PictureLayout.label]] does.
     */
   def label(
       text: String,

@@ -32,13 +32,11 @@ class DoubleFreeTest extends munit.FunSuite:
     * the test is still in scope rather than after the JVM has moved on.
     */
   private def churn[A <: AnyRef](make: () => A)(using Releasable[A]): Unit =
-    var i = 0
-    while i < 300 do
+    (0 until 300).foreach: i =>
       Managed(make()).release()
       if i % 50 == 49 then
         System.gc()
         Thread.sleep(20)
-      i += 1
     System.gc()
     Thread.sleep(120)
     // No assertion here on purpose: this is a crash canary. Reaching this point without the JVM having

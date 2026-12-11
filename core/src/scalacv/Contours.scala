@@ -186,28 +186,14 @@ private[scalacv] def decodeContours[A](
 )(decode: MatOfPoint => A): IndexedSeq[A] =
   Preconditions.requireNonEmpty("findContours", mat)
 
-  // The hierarchy Mat is scoped through Managed, which is exactly the allocate-run-release shape this
-  // used to hand-roll: `use` releases it even when the native call or the copy below throws. The
-  // found-list cleanup stays a `finally`, because its unit of work is not one allocation but every
-  // MatOfPoint OpenCV managed to fill in before a failure — there is no single value for a scope to own.
+  // The hierarchy Mat is scoped through Managed: `use` releases it even when the native call or the copy
+  // below throws. The found list is released on every path too, because its unit of work is not one
+  // allocation but every MatOfPoint OpenCV managed to fill in before a failure — precisely when a leak goes
+  // unnoticed. One release failure must not skip the contours still in the list.
   Managed.use(Mat()): hierarchy =>
     val found = java.util.ArrayList[MatOfPoint]()
-    var original: Option[Throwable] = None
-    try
+    Cleanup.releasingEachAfter(found.asScala)(_.release()):
       Cv.orThrow("findContours")(
         Imgproc.findContours(mat, found, hierarchy, retrieval.cvValue, approximation.cvValue)
       )
       found.asScala.iterator.map(decode).toIndexedSeq
-    catch
-      case thrown: Throwable =>
-        original = Some(thrown)
-        throw thrown
-    finally
-      // In the finally block, not after the map: if findContours or the copy throws, OpenCV has
-      // still allocated whatever it managed to fill in, and that is precisely when a leak goes
-      // unnoticed. One release failure must not skip the contours still in the list. Failures are ranked
-      // by `Cleanup.preferFailure`; a winner other than the in-flight exception replaces it.
-      Cleanup
-        .releaseEach(found.asScala, original)(_.release())
-        .filterNot(winner => original.exists(_ eq winner))
-        .foreach(winner => throw winner)

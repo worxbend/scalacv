@@ -106,7 +106,8 @@ object Ar:
     if points.isEmpty then Seq.empty
     else
       Managed.scope: own =>
-        val obj = own(MatOfPoint3f(points.map(_.toCv)*))
+        val obj = own(MatOfPoint3f())
+        obj.fromArray(points.map(_.toCv)*)
         val out = own(MatOfPoint2f())
         val camera = own(intrinsics.cameraMatrix)
         val dist = own(intrinsics.distCoeffs)

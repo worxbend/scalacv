@@ -1,9 +1,11 @@
 package scalacv
 
-import java.nio.file.{Files, Path}
+import java.nio.file.Path
 
 import org.opencv.core.{CvType, Mat}
 
+import scalacv.TestEither.orFail
+import scalacv.graphs.{Animation, Picture}
 import scalacv.vision.*
 
 /** Native-leak regression gate. Each test drives a workload a few hundred times and asserts process RSS stays
@@ -18,28 +20,32 @@ import scalacv.vision.*
   * refuses a configuration whose full leak would not clear three times that tolerance. Fixtures are generated
   * — a 30-frame 320×240 MJPEG `.avi` and a 640×480 PNG, written once per suite into a temp dir.
   */
-class LeakTest extends munit.FunSuite:
+class LeakTest extends SuiteTempDirectories:
 
   private val frameCount = 30
-  private var fixtures: Path = scala.compiletime.uninitialized
+  // Under the suite root, so SuiteTempDirectories.afterAll deletes it even when beforeAll failed part way.
+  private lazy val fixtures: Path = suiteTempDirectory("scalacv-leaks-")
   private def avi: String = fixtures.resolve("frames.avi").toString
   private def png: String = fixtures.resolve("white.png").toString
   private def reEncoded: String = fixtures.resolve("re-encoded.avi").toString
+  private def gifOut: String = fixtures.resolve("error-path.gif").toString
+  private def recorded: String = fixtures.resolve("animation.avi").toString
+
+  /** A frame source whose fourth frame fails, after three canvases have been rendered. */
+  private def throwingAtFrame3(i: Int): Picture =
+    if i == 3 then throw IllegalStateException("frame 3") else Picture.dot(Point(10, 10))
 
   override def beforeAll(): Unit =
     OpenCv.load()
-    fixtures = Files.createTempDirectory("scalacv-leaks-")
     Recorder
       .using(avi, Size(320, 240)): recorder =>
         // Varying colours so the MJPEG frames are real encodes, not thirty copies of one macroblock.
         for i <- 0 until frameCount do
           val frame = Image.blank(320, 240, Scalar(i * 8, 255 - i * 8, 128))
-          try recorder.write(frame).fold(throw _, identity)
+          try recorder.write(frame).orFail
           finally frame.close()
-      .fold(throw _, identity)
-    Image.blank(640, 480, Scalar.White).write(png).fold(throw _, identity)
-
-  override def afterAll(): Unit = TempDirs.deleteRecursively(fixtures)
+      .orFail
+    Image.blank(640, 480, Scalar.White).write(png).orFail
 
   test("the high-level Image pipeline holds one Mat and does not accumulate"):
     // The smallest Mat in the chain is a single-channel 640×480 intermediate (gray/blur/canny): 307,200 B.
@@ -105,7 +111,7 @@ class LeakTest extends munit.FunSuite:
     LeakAssertions.assertBounded("Video.frames", n = 100, leakBytesPerIteration = 30L * 230_400): () =>
       Video
         .open(avi)
-        .fold(throw _, identity)
+        .orFail
         .use: capture =>
           val decoded = Video.frames(capture)(_.count(frame => frame.rows == 240))
           assertEquals(decoded, frameCount)
@@ -119,16 +125,16 @@ class LeakTest extends munit.FunSuite:
         .reading(png) { src =>
           for _ <- 1 to 10 do src.copy.gray.close()
         }
-        .fold(throw _, identity)
+        .orFail
 
   test("Camera.foreach + recordTo round trip releases every decoded and transformed frame"):
     // recordTo clones each 320×240×3 frame (230,400 B) into an owned Image and closes it after the write.
     // A retained clone per frame leaks 30 × 230,400 = 6,912,000 B per round trip; 100 round trips leak
     // 691.2 MB = 659.2 MiB.
     LeakAssertions.assertBounded("Camera.recordTo", n = 100, leakBytesPerIteration = 30L * 230_400): () =>
-      val camera = Camera.openFile(avi).fold(throw _, identity)
+      val camera = Camera.openFile(avi).orFail
       try
-        val written = camera.recordTo(reEncoded, attemptsPerFrame = 1)(identity).fold(throw _, identity)
+        val written = camera.recordTo(reEncoded, attemptsPerFrame = 1)(identity).orFail
         assertEquals(written, frameCount.toLong)
       finally camera.close()
 
@@ -141,7 +147,7 @@ class LeakTest extends munit.FunSuite:
     LeakAssertions.assertBounded("zio processFrames", n = 100, leakBytesPerIteration = 30L * 230_400): () =>
       Video
         .open(avi)
-        .fold(throw _, identity)
+        .orFail
         .use: capture =>
           Unsafe.unsafe { implicit unsafe =>
             val processed = Runtime.default.unsafe
@@ -149,3 +155,23 @@ class LeakTest extends munit.FunSuite:
               .getOrThrowFiberFailure()
             assertEquals(processed, frameCount.toLong)
           }
+
+  test("Animation.frames closes the canvases it already rendered when a later frame throws"):
+    // Frames 0-2 are rendered before frame 3 throws. A regression that dropped them would leak at least one
+    // 640×480×3 canvas (921,600 B) per call: 921,600 × 200 = 184.3 MB = 175.8 MiB.
+    LeakAssertions.assertBounded("Animation.frames error path", n = 200, leakBytesPerIteration = 921_600):
+      () => intercept[IllegalStateException](Animation.frames(5, 640, 480)(throwingAtFrame3)): Unit
+
+  test("Animation.gif closes the canvases it already rendered when a later frame throws"):
+    // The gif twin of the frames workload: same three rendered canvases, same 175.8 MiB for one leaked canvas.
+    LeakAssertions.assertBounded("Animation.gif error path", n = 200, leakBytesPerIteration = 921_600): () =>
+      intercept[IllegalStateException](Animation.gif(gifOut, 5, 640, 480)(throwingAtFrame3)): Unit
+
+  test("Animation.record closes every canvas it streams through the recorder"):
+    // record renders one 640×480×3 canvas (921,600 B) per frame and closes it after the write. A retained
+    // canvas per frame leaks 3 × 921,600 = 2,764,800 B per recording; 100 recordings leak 276.5 MB = 263.7 MiB.
+    LeakAssertions.assertBounded("Animation.record", n = 100, leakBytesPerIteration = 3L * 921_600): () =>
+      assertEquals(
+        Animation.record(recorded, 3, 640, 480)(i => Picture.dot(Point(10 + i * 10, 10))),
+        Right(3L)
+      )

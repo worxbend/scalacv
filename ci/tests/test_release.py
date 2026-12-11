@@ -1,24 +1,13 @@
-import importlib.util
 import os
 from pathlib import Path
-import sys
 import unittest
 from unittest.mock import patch
 
-CI = Path(__file__).resolve().parents[1]
-# The scripts import their sibling release_modules, which python3 ci/<script>.py finds by itself.
-sys.path.insert(0, str(CI))
+from support import load_script
 
-
-def load(name):
-    spec = importlib.util.spec_from_file_location(name, CI / f"{name}.py")
-    module = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(module)
-    return module
-
-
-release = load("validate-release")
-published = load("verify-published")
+release = load_script("validate-release")
+published = load_script("verify-published")
+compatibility = load_script("binary-compatibility")
 
 
 class ReleaseValidationTest(unittest.TestCase):
@@ -69,6 +58,22 @@ class PublishedFilesTest(unittest.TestCase):
         data["payload"].pop()
         with self.assertRaises(ValueError):
             published.artifact_files(data, "scalacv_3", "0.4.3")
+
+
+
+class BinaryCompatibilityTest(unittest.TestCase):
+    def test_pathref_keeps_everything_after_the_third_colon(self):
+        self.assertEqual("/out/core.jar", compatibility.pathref("ref:v0:4f2a:/out/core.jar"))
+        self.assertEqual("C:/out/core.jar", compatibility.pathref("ref:v0:4f2a:C:/out/core.jar"))
+        self.assertEqual("/odd:dir/a:b.jar", compatibility.pathref("qref:v1:00ff:/odd:dir/a:b.jar"))
+
+    def test_selectors_join_targets_with_a_plus_between_each_and_none_leading(self):
+        self.assertEqual([], compatibility.selectors([]))
+        self.assertEqual(["core.jar"], compatibility.selectors(["core.jar"]))
+        self.assertEqual(
+            ["core.jar", "+", "core.runClasspath", "+", "zio.jar"],
+            compatibility.selectors(["core.jar", "core.runClasspath", "zio.jar"]),
+        )
 
 
 if __name__ == "__main__":

@@ -87,11 +87,22 @@ private[scalacv] object Pnp:
         val distortion = own(intrinsics.distCoeffs)
         val rvec = own(Mat())
         val tvec = own(Mat())
+
+        // Whether the solved pose puts every point in front of the camera and reprojects onto `imagePoints`.
+        def isAcceptable: Boolean =
+          val rotation = own(Mat())
+          Calib3d.Rodrigues(rvec, rotation)
+          val r = Mats.readMatrix(rotation, 3, 3)
+          val t = Mats.readColumn(tvec, 3)
+          val inFront = obj.toArray.forall(p => r(2)(0) * p.x + r(2)(1) * p.y + r(2)(2) * p.z + t(2) > 1e-9)
+          val projected = own(MatOfPoint2f())
+          Calib3d.projectPoints(obj, rvec, tvec, camera, distortion, projected)
+          inFront && withinReprojectionGate(projected, imagePoints)
+
         Cv.attempt(s"solvePnP($solver)"):
           val ok = Calib3d.solvePnP(obj, img, camera, distortion, rvec, tvec, false, solver.cvValue)
           val accepted = ok && Mats.readColumn(rvec, 3).forall(_.isFinite) &&
-            Mats.readColumn(tvec, 3).forall(_.isFinite) &&
-            acceptable(own, obj, imagePoints, camera, distortion, rvec, tvec)
+            Mats.readColumn(tvec, 3).forall(_.isFinite) && isAcceptable
           Option.when(accepted)(decode(own, rvec, tvec))
 
   // Require rank >= 2, not rank 3: planar markers are a supported and important case.
@@ -106,33 +117,15 @@ private[scalacv] object Pnp:
         val normalized = offsets.map(_.map(_ / scale))
         val axis = normalized.maxBy(v => v.map(x => x * x).sum)
         normalized.exists: v =>
-          val cross = Vector(
-            axis(1) * v(2) - axis(2) * v(1),
-            axis(2) * v(0) - axis(0) * v(2),
-            axis(0) * v(1) - axis(1) * v(0)
-          )
-          cross.map(x => x * x).sum > 1e-12
+          val normal = RigidTransform.cross(axis, v)
+          RigidTransform.dot(normal, normal) > 1e-12
 
-  private def acceptable(
-      own: Managed.Scope,
-      obj: MatOfPoint3f,
-      pixels: Seq[Point],
-      camera: Mat,
-      distortion: org.opencv.core.MatOfDouble,
-      rvec: Mat,
-      tvec: Mat
-  ): Boolean =
-    val rotation = own(Mat())
-    Calib3d.Rodrigues(rvec, rotation)
-    val r = Mats.readMatrix(rotation, 3, 3)
-    val t = Mats.readColumn(tvec, 3)
-    val inFront = obj.toArray.forall(p => r(2)(0) * p.x + r(2)(1) * p.y + r(2)(2) * p.z + t(2) > 1e-9)
-    val projected = own(MatOfPoint2f())
-    Calib3d.projectPoints(obj, rvec, tvec, camera, distortion, projected)
+  /** Whether the reprojection error of `projected` against `pixels` passes the sanity gate. */
+  private def withinReprojectionGate(projected: MatOfPoint2f, pixels: Seq[Point]): Boolean =
     val errors = projected.toArray.toSeq.zip(pixels).map((a, b) => math.hypot(a.x - b.x, a.y - b.y))
     // A generous generic sanity gate, not a metrology confidence interval. Callers needing tighter
     // accuracy must evaluate residuals under their own sensor/noise model.
     val span =
       math.hypot(pixels.map(_.x).max - pixels.map(_.x).min, pixels.map(_.y).max - pixels.map(_.y).min)
-    inFront && errors.forall(_.isFinite) && math
+    errors.forall(_.isFinite) && math
       .sqrt(errors.map(e => e * e).sum / errors.size) <= math.max(8.0, span * 0.05)

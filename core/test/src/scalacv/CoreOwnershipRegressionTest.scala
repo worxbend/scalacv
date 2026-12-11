@@ -8,6 +8,8 @@ import org.opencv.core.{CvException, CvType, Mat}
 import org.opencv.objdetect.CascadeClassifier
 import org.opencv.videoio.VideoCapture
 
+import scalacv.TestEither.orFail
+
 private final class FailingBatchCapture extends VideoCapture:
   private var reads = 0
   override def isOpened(): Boolean = true
@@ -45,7 +47,7 @@ class CoreOwnershipRegressionTest extends munit.FunSuite:
   test("snapshot reports decoder failures through its Either boundary"):
     val source = camera(new FailingBatchCapture)
     try
-      source.snapshot().toOption.get.close()
+      source.snapshot().orFail.close()
       assert(source.snapshot().left.toOption.exists(_.isInstanceOf[CvError.NativeCall]))
     finally source.close()
 

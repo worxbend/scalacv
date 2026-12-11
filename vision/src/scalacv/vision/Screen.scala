@@ -66,9 +66,12 @@ object Screen:
       val hits = List.newBuilder[TemplateMatch]
       var found = 0
       var searching = true
-      while searching && found < maxMatches && Core.countNonZero(eligible) > 0 do
+      while searching && found < maxMatches do
         val mm = Core.minMaxLoc(result, eligible)
-        if mm.maxVal.isFinite && mm.maxVal >= minScore then
+        // An all-zero mask makes minMaxLoc report location (-1, -1): the search is exhausted. Checked before
+        // the score, since with minScore == -1 the sentinel value would otherwise pass as a hit.
+        if mm.maxLoc.x < 0 then searching = false
+        else if mm.maxVal.isFinite && mm.maxVal >= minScore then
           val x = mm.maxLoc.x.toInt
           val y = mm.maxLoc.y.toInt
           hits += TemplateMatch(Rect(x, y, tw, th), mm.maxVal)

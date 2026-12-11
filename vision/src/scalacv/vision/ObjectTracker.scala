@@ -79,14 +79,16 @@ final class ObjectTracker private (
         )
       updatesInFilters.incrementAndGet(): Unit
     try
+      // Indexed once: a caller's `Seq` may be a `List`, and association reads detections by position.
+      val dets = detections.toIndexedSeq
       predictTracks()
 
-      val matched = greedyMatch(detections)
+      val matched = greedyMatch(dets)
       val matchedDets = matched.values.toSet
 
-      correctMatches(matched, detections)
+      correctMatches(matched, dets)
 
-      spawnUnmatched(detections, matchedDets)
+      spawnUnmatched(dets, matchedDets)
 
       retireStaleTracks()
 
@@ -102,7 +104,7 @@ final class ObjectTracker private (
       t.age += 1
       t.timeSinceUpdate += 1
 
-  private def correctMatches(matched: Map[Int, Int], detections: Seq[Rect]): Unit =
+  private def correctMatches(matched: Map[Int, Int], detections: IndexedSeq[Rect]): Unit =
     matched.foreach: (ti, di) =>
       val det = detections(di)
       val t = tracks(ti)
@@ -111,7 +113,7 @@ final class ObjectTracker private (
       t.hits += 1
       t.timeSinceUpdate = 0
 
-  private def spawnUnmatched(detections: Seq[Rect], matchedDets: Set[Int]): Unit =
+  private def spawnUnmatched(detections: IndexedSeq[Rect], matchedDets: Set[Int]): Unit =
     detections.indices
       .filterNot(matchedDets)
       .foreach: di =>
@@ -139,7 +141,7 @@ final class ObjectTracker private (
       .toSeq
 
   /** Greedy IoU association: track index → detection index, each used at most once. */
-  private def greedyMatch(detections: Seq[Rect]): Map[Int, Int] =
+  private def greedyMatch(detections: IndexedSeq[Rect]): Map[Int, Int] =
     val candidates =
       for
         ti <- tracks.indices

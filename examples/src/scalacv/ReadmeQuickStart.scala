@@ -1,33 +1,60 @@
 package scalacv
 
-/** The snippets in README.md's quick start, kept compiling.
+import org.opencv.objdetect.FaceDetectorYN
+
+import scalacv.vision.*
+
+/** Runs README.md's quick-start snippets against the image at `path`.
   *
   * A README that does not compile is a bug report waiting to happen. The docs microsite type-checks its own
-  * snippets through mdoc; this keeps the front page honest the same way.
+  * snippets through mdoc; [[ReadmeSnippets]] keeps the front page honest the same way.
   */
 @main def readmeQuickStart(path: String): Unit =
   OpenCv.load()
 
-  // High-level: read → transform → write, as one chain. Every intermediate frees itself.
-  val edges: Either[CvError, Unit] =
-    Image.read(path).flatMap(_.gray.blur(2).canny(80, 160).write("edges.png"))
-
-  edges match
+  ReadmeSnippets.scopedEdges(path) match
     case Right(()) => println("wrote edges.png")
     case Left(error) => println(s"failed: ${error.getMessage}")
 
-  // Low-level, never walled off: `mat` borrows the underlying handle for the mid-level extension ops
-  // and the full org.opencv.* surface.
-  val encoded: Either[CvError, Array[Byte]] =
-    Image
-      .read(path)
-      .flatMap: img =>
-        try
-          img.mat
-            .cvtColor(ColorConversion.BgrToGray)
-            .pipe(_.gaussianBlur(Size(5, 5)))
-            .pipe(_.canny(80, 160))
-            .use(Images.encode(_, ".png"))
-        finally img.close()
+  ReadmeSnippets
+    .lowLevelEdges(path)
+    .fold(e => throw e, bytes => println(s"encoded ${bytes.length} bytes of edges"))
 
-  encoded.foreach(bytes => println(s"encoded ${bytes.length} bytes of edges"))
+/** Every snippet in README.md's quick start, in README order. Keep the two in sync: each body is the README
+  * snippet, except that the file name is the `path` parameter, the result type is written out and a nested
+  * `Either` is flattened.
+  */
+private[scalacv] object ReadmeSnippets:
+
+  /** High-level: `reading` scopes the image, and every intermediate frees itself. */
+  def scopedEdges(path: String): Either[CvError, Unit] =
+    Image.reading(path)(img => img.gray.blur(2).canny(80, 160).write("edges.png")).flatten
+
+  /** The `read`/`flatMap` form, threading the `Either` yourself. */
+  def threadedEdges(path: String): Either[CvError, Unit] =
+    Image.read(path).flatMap(_.gray.blur(2).canny(80, 160).write("edges.png"))
+
+  /** Detect, annotate and drop to plain data, through the optional vision layer. */
+  def annotated(path: String, detector: FaceDetectorYN): Either[CvError, Unit] =
+    Image
+      .reading(path) { img =>
+        val codes = img.qrCodes
+        img
+          .markFaces(img.faces(detector))
+          .drawText(s"${codes.size} codes", Point(10, 30))
+          .write("annotated.png")
+      }
+      .flatten
+
+  /** Low-level: `mat` borrows the handle for the mid-level extension ops and the full `org.opencv.*` surface.
+    */
+  def lowLevelEdges(path: String): Either[CvError, Array[Byte]] =
+    Image
+      .reading(path) { img =>
+        img.mat
+          .cvtColor(ColorConversion.BgrToGray)
+          .pipe(_.gaussianBlur(Size(5, 5)))
+          .pipe(_.canny(80, 160))
+          .use(Images.encode(_, ".png"))
+      }
+      .flatten

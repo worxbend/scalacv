@@ -2,6 +2,8 @@ package scalacv
 
 import org.opencv.core.Core
 
+import scalacv.TestEither.orFail
+
 /** Tolerance-metric comparisons — PSNR and max-abs-diff — the cross-platform-robust alternative to the
   * bit-exact pixel hashes in [[PixelHashTest]]. Bit-exact equality is correct only same-platform; SIMD paths
   * and OpenCV-build differences break it, so a golden set that must survive a multi-OS/arch matrix has to
@@ -45,8 +47,8 @@ class ToleranceMetricTest extends munit.FunSuite:
   test("JPEG roundtrip is within a PSNR tolerance — lossy, so never bit-exact"):
     val src = scene()
     try
-      val bytes = src.copy.bytes(".jpg").fold(throw _, identity)
-      val decoded = Image.decode(bytes).fold(throw _, identity)
+      val bytes = src.copy.bytes(".jpg").orFail
+      val decoded = Image.decode(bytes).orFail
       try
         val db = psnr(src, decoded)
         // Lossy: not identical (a bit-exact hash would fail here), but well above a quality floor.

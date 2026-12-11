@@ -34,6 +34,14 @@ final class DisparityMeasurement private (
   /** Caller-owned CV_8UC1 validity mask: 255 valid, zero unknown. */
   def validityCopy: Managed[Mat] = Managed(mask.get.clone())
 
+  /** The CV_32FC1 pixel disparities, borrowed: read-only and valid only until [[close]], which it rejects
+    * afterwards like every other accessor.
+    */
+  private[vision] def borrowPixels: Mat = values.get
+
+  /** The CV_8UC1 validity mask, borrowed under the same rules as [[borrowPixels]]. */
+  private[vision] def borrowValidity: Mat = mask.get
+
   /** Display-only image using an explicit fixed pixel scale; invalid pixels are black. This is not metric
     * depth: depth additionally requires calibrated focal length and baseline.
     *
@@ -54,8 +62,7 @@ final class DisparityMeasurement private (
 
   /** Releases both native buffers. Idempotent. */
   def close(): Unit =
-    try values.release()
-    finally mask.release()
+    Cleanup.releasingAfter(mask.release())(values.release())
 
 object DisparityMeasurement:
   /** Copies a borrowed CV_32FC1 pixel-disparity matrix, deriving an independent validity mask. Positive

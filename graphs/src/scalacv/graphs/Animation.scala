@@ -214,7 +214,7 @@ object Animation:
       val list = java.util.ArrayList[Mat](images.size)
       images.foreach(img => list.add(img.mat))
       anim.set_frames(list)
-      val durationMs = math.max(1, math.round(1000.0 / fps).toInt)
+      val durationMs = math.max(1L, math.min(Int.MaxValue.toLong, math.round(1000.0 / fps))).toInt
       Managed.use(MatOfInt(Array.fill(images.size)(durationMs)*)): durations =>
         anim.set_durations(durations)
         Cv.attempt(s"imwriteanimation('$path')")(Imgcodecs.imwriteanimation(path, anim)).flatMap {

@@ -4,8 +4,7 @@ import java.nio.file.{Files, Path}
 
 import scala.concurrent.duration.DurationInt
 
-import org.opencv.core.{CvType, Mat, Point as CvPoint, Scalar as CvScalar, Size as CvSize}
-import org.opencv.imgproc.Imgproc
+import org.opencv.core.{CvType, Mat, Scalar as CvScalar, Size as CvSize}
 import org.opencv.videoio.{VideoCapture, VideoWriter}
 
 /** The video under test is written here, frame by frame, so that every assertion can name the exact content
@@ -30,11 +29,7 @@ class VideoTest extends SuiteTempDirectories:
     * `i`. Two independent ways to identify a frame, so an assertion cannot pass on a coincidence.
     */
   private def frameFixture(i: Int): Mat =
-    val grey = expectedGrey(i)
-    val m = Mat(Height, Width, CvType.CV_8UC3, CvScalar(grey, grey, grey))
-    Cleanup.releasingOnFailure(m.release()):
-      Imgproc.rectangle(m, CvPoint(squareX(i), 4), CvPoint(squareX(i) + 8, 12), CvScalar(255, 255, 255), -1)
-      m
+    CoreScenes.identifiableFrame(i, greyStep = 25)
 
   private def squareX(i: Int): Int = 4 + i * 8
   private def expectedGrey(i: Int): Double = (20 + i * 25).toDouble
@@ -46,7 +41,7 @@ class VideoTest extends SuiteTempDirectories:
   private def backgroundPixel(m: Mat): Double = m.get(40, 8)(0)
 
   /** [[backgroundPixel]] for a live borrowed frame. */
-  private def backgroundPixel(m: BorrowedMat): Double = m.get(40, 8)(0)
+  private def backgroundPixel(m: BorrowedMat): Double = backgroundPixel(m.mat)
 
   private def assertIsFrame(m: Mat, i: Int)(using munit.Location): Unit =
     assertEquals(m.rows, Height, s"frame $i has the wrong height")

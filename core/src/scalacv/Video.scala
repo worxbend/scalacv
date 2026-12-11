@@ -326,37 +326,34 @@ object Video:
       plain: VideoCapture => Boolean
   ): Either[CvError, Managed[VideoCapture]] =
     val capture = VideoCapture()
-    val outcome =
-      Cleanup.releasingOnFailure(capture.release()):
-        Cv.attempt(s"VideoCapture.open($source)"):
-          // On for the open: it is the difference between "could not open '/x/y.mp4'" and a bare false.
-          // Turned off before the capture escapes, so that frames() sees the mode it needs anyway.
-          capture.setExceptionMode(true)
-          val opened = timeoutParams(options) match
-            case None => plain(capture)
-            case Some(params) =>
-              val withTimeouts = params.use(p => swallowing(withParams(capture, p)))
-              if withTimeouts then true else plain(capture)
-          if !opened || !capture.isOpened then
-            throw CvError.LoadFailed(
-              source,
-              "VideoCapture.open reported failure without an OpenCV message — the source may not exist, " +
-                "may be in use, or no available backend can read it"
-            )
-          capture.setExceptionMode(false)
-          // Strictly AFTER exception mode goes off, and that ordering is load-bearing. With it still on, a
-          // camera that merely drops a frame during warm-up throws a CvException, the enclosing Cv.attempt
-          // turns it into a Left and the Left check below releases the capture — so a working device would be
-          // reported as "could not open" because of a single dropped frame. Off, a failed grab is a plain
-          // `false` and we simply stop discarding.
-          //
-          // grab() rather than read(): warm-up only needs the device to advance its pipeline, and grab
-          // skips the decode and the copy into a Mat that read() would pay for a frame nobody looks at.
-          var discarded = 0
-          while discarded < warmup && capture.grab() do discarded += 1
-          Managed(capture)
-    if outcome.isLeft then capture.release()
-    outcome
+    Cleanup.releasingUnlessRight(capture.release()):
+      Cv.attempt(s"VideoCapture.open($source)"):
+        // On for the open: it is the difference between "could not open '/x/y.mp4'" and a bare false.
+        // Turned off before the capture escapes, so that frames() sees the mode it needs anyway.
+        capture.setExceptionMode(true)
+        val opened = timeoutParams(options) match
+          case None => plain(capture)
+          case Some(params) =>
+            val withTimeouts = params.use(p => swallowing(withParams(capture, p)))
+            if withTimeouts then true else plain(capture)
+        if !opened || !capture.isOpened then
+          throw CvError.LoadFailed(
+            source,
+            "VideoCapture.open reported failure without an OpenCV message — the source may not exist, " +
+              "may be in use, or no available backend can read it"
+          )
+        capture.setExceptionMode(false)
+        // Strictly AFTER exception mode goes off, and that ordering is load-bearing. With it still on, a
+        // camera that merely drops a frame during warm-up throws a CvException, the enclosing Cv.attempt
+        // turns it into a Left and the Left check below releases the capture — so a working device would be
+        // reported as "could not open" because of a single dropped frame. Off, a failed grab is a plain
+        // `false` and we simply stop discarding.
+        //
+        // grab() rather than read(): warm-up only needs the device to advance its pipeline, and grab
+        // skips the decode and the copy into a Mat that read() would pay for a frame nobody looks at.
+        var discarded = 0
+        while discarded < warmup && capture.grab() do discarded += 1
+        Managed(capture)
 
   /** The timeout settings as the `MatOfInt` of key/value pairs that `open` takes, or `None` if neither is
     * set. Caller-owned: it is a `Mat`, and it has to outlive the `open` call and no longer.

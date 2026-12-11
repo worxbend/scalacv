@@ -28,6 +28,14 @@ private[scalacv] object Cleanup:
     release
     result
 
+  /** Runs `body` and calls `release` unless it returned a `Right`: on a throw (ranked as in
+    * [[releasingOnFailure]]) and on a `Left`. A `Right` hands the resource to its new owner.
+    */
+  def releasingUnlessRight[E, A](release: => Unit)(body: => Either[E, A]): Either[E, A] =
+    val outcome = releasingOnFailure(release)(body)
+    if outcome.isLeft then release
+    outcome
+
   /** Runs `release`, then throws `primary` — or, when the release throws as well, whichever of the two
     * [[preferFailure]] ranks higher, with the other suppressed on it.
     */
@@ -54,6 +62,18 @@ private[scalacv] object Cleanup:
       catch
         case failure: Throwable =>
           Some(ranked.fold(failure)(preferFailure(_, failure)))
+
+  /** Runs `body`, then releases every item in order whatever happened. On a throw the in-flight failure and
+    * every release failure are ranked by [[releaseEach]] and the winner propagates; after a successful body
+    * the highest-ranked release failure propagates, as in [[releaseAll]]. `items` is evaluated after `body`,
+    * once, so it sees whatever `body` filled in.
+    */
+  def releasingEachAfter[A, B](items: => IterableOnce[A])(release: A => Unit)(body: => B): B =
+    val result =
+      try body
+      catch case thrown: Throwable => throw releaseEach(items, Some(thrown))(release).getOrElse(thrown)
+    releaseAll(items)(release)
+    result
 
   /** Releases every item in order, then throws the highest-ranked release failure, if any. */
   def releaseAll[A](items: IterableOnce[A])(release: A => Unit): Unit =

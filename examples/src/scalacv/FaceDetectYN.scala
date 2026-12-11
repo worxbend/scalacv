@@ -18,8 +18,9 @@ import scalacv.vision.*
 object FaceDetectYN:
 
   /** Fetches the model into `cacheDir` (a no-op once cached), builds a detector sized for `image`, and
-    * detects every face in it. Any stage that fails — the download, the checksum, the model load — short
-    * circuits to a `Left`, so a machine with no network degrades to a clear message rather than a crash.
+    * detects every face in it. Any stage that fails — the download, the checksum, the model load, the native
+    * detection — short circuits to a `Left`, so a machine with no network degrades to a clear message rather
+    * than a crash.
     *
     * `image` must be 8-bit 3-channel BGR, which every [[Fixtures]] scene already is.
     */
@@ -27,14 +28,16 @@ object FaceDetectYN:
     for
       model <- FaceDetect.downloadModel(cacheDir)
       detector <- FaceDetect.create(model.toString, Size(image.cols, image.rows))
-    yield detector.use(d => FaceDetect.detect(d, image))
+      faces <- Cv.attempt("FaceDetect.detect")(detector.use(d => FaceDetect.detect(d, image)))
+    yield faces
 
 @main def yunet(): Unit =
   OpenCv.load()
   // A blank synthetic scene carries no face; like the Haar example, the point here is the wiring —
   // download, verify, build, detect, release — not a hit count. FaceDetectTest asserts real detections
   // against a drawn face.
-  val cacheDir = Files.createTempDirectory("scalacv-yunet-example")
+  // A stable cache, not a fresh temp dir per run, so the second run finds the model and skips the download.
+  val cacheDir = Files.createDirectories(Path.of(sys.props("java.io.tmpdir"), "scalacv-models"))
   Fixtures.shapes().use { m =>
     FaceDetectYN.run(m, cacheDir) match
       case Right(faces) =>

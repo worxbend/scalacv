@@ -1,7 +1,5 @@
 package scalacv.zio
 
-import java.nio.file.Files
-
 import _root_.zio.*
 import _root_.zio.test.*
 import org.opencv.core.Mat
@@ -10,14 +8,9 @@ import scalacv.*
 
 object ImageScopeSpec extends ZIOSpecDefault:
   private def fixture: ZIO[Scope, Throwable, String] =
-    ZIO
-      .acquireRelease(
-        ZIO.attemptBlocking(Files.createTempFile("scalacv-zio-image-scope", ".png"))
-      )(path => nativeFinalizer(Files.deleteIfExists(path): Unit))
-      .flatMap: path =>
-        ZIO.attemptBlocking(Image.blank(8, 8).write(path.toString)).flatMap(fromCv(_)).as(path.toString)
+    ZioFixtures.blankPng("scalacv-zio-image-scope").map(_.toString)
 
-  def spec = suite("scoped image descendants")(
+  override def spec: Spec[TestEnvironment & Scope, Any] = suite("scoped image descendants")(
     test("an already closed ZIO scope releases the acquired image") {
       ZIO.scoped {
         for

@@ -29,7 +29,7 @@ object OwnershipSpec extends ZIOSpecDefault:
     override def toString: String = s"Releases(threads=$threads)"
 
   // Real native decode buffer / clone path, deterministic source and injected decoder fault.
-  private final class Capture(failAt: Int = -1) extends VideoCapture:
+  private final class Capture(failAt: Option[Int]) extends VideoCapture:
     private var reads = 0
     private var mode = true
     val restoredOn = new AtomicReference[String]("")
@@ -40,17 +40,17 @@ object OwnershipSpec extends ZIOSpecDefault:
       if value then restoredOn.set(Thread.currentThread().getName)
     override def read(target: Mat): Boolean =
       reads += 1
-      if reads == failAt then throw IllegalStateException("decode")
+      if failAt.contains(reads) then throw IllegalStateException("decode")
       if reads > 4 then false
       else
         target.create(8, 8, CvType.CV_8UC1)
         target.setTo(Scalar(reads.toDouble))
         true
 
-  private def capture(failAt: Int = -1): ZIO[Scope, Throwable, Capture] =
+  private def capture(failAt: Option[Int]): ZIO[Scope, Throwable, Capture] =
     acquireRelease(new Capture(failAt))
 
-  def spec = suite("zio native ownership")(
+  override def spec: Spec[TestEnvironment & Scope, Any] = suite("zio native ownership")(
     test("useZIO waits through suspension and releases exactly once on the blocking executor") {
       val releases = new Releases
       for
@@ -113,12 +113,12 @@ object OwnershipSpec extends ZIOSpecDefault:
       ZIO.scoped {
         for
           _ <- loadNatives
-          cap <- capture()
+          cap <- capture(failAt = None)
           rows <- processFrames(cap)(m => ZIO.yieldNow *> ZIO.attemptBlocking(m.rows()))(using releases)
             .tap(_ => ZIO.succeed(Predef.assert(releases.allFreed)))
             .buffer(2)
             .runCollect
-          cap2 <- capture()
+          cap2 <- capture(failAt = None)
           _ <- processFrames(cap2)(m => ZIO.attemptBlocking(m.rows()))(using releases)
             .filter(_ => false)
             .runDrain
@@ -139,11 +139,11 @@ object OwnershipSpec extends ZIOSpecDefault:
       ZIO.scoped {
         for
           _ <- loadNatives
-          cap <- capture()
+          cap <- capture(failAt = None)
           failed <- processFrames(cap)(_ => ZIO.yieldNow *> ZIO.fail(RuntimeException("body")))(using
             releases
           ).runDrain.exit
-          cap2 <- capture()
+          cap2 <- capture(failAt = None)
           died <- processFrames(cap2)(_ => throw IllegalStateException("construction"))(using
             releases
           ).runDrain.exit
@@ -162,7 +162,7 @@ object OwnershipSpec extends ZIOSpecDefault:
       ZIO.scoped {
         for
           _ <- loadNatives
-          cap <- capture(failAt = 2)
+          cap <- capture(failAt = Some(2))
           exit <- processFrames(cap)(m => ZIO.attemptBlocking(m.rows()))(using releases).runCollect.exit
         yield assertTrue(exit.isFailure, releases.count.get == 1, releases.allFreed, cap.getExceptionMode)
       }
@@ -172,12 +172,12 @@ object OwnershipSpec extends ZIOSpecDefault:
       ZIO.scoped {
         for
           _ <- loadNatives
-          cap <- capture()
+          cap <- capture(failAt = None)
           entered <- Promise.make[Nothing, Unit]
           fiber <- processFrames(cap)(_ => entered.succeed(()) *> ZIO.never)(using releases).runDrain.fork
           _ <- entered.await
           exit <- fiber.interrupt
-          cap2 <- capture()
+          cap2 <- capture(failAt = None)
           values <- processFrames(cap2)(m => ZIO.attemptBlocking(m.rows()))(using releases).take(1).runCollect
         yield assertTrue(
           exit.isInterrupted,
@@ -202,7 +202,7 @@ object OwnershipSpec extends ZIOSpecDefault:
         .scoped {
           for
             _ <- loadNatives
-            cap <- capture()
+            cap <- capture(failAt = None)
             fiber <- processFramesWith(cap, 1) { view =>
               // ZStream runs this acquisition in an internal channel fiber. Interrupting only the
               // runDrain wrapper races propagation to that fiber against opening the handoff gate.
@@ -245,7 +245,7 @@ object OwnershipSpec extends ZIOSpecDefault:
       ZIO.scoped {
         for
           _ <- loadNatives
-          cap <- capture()
+          cap <- capture(failAt = None)
           result <- processFramesWith(cap, 1) { view =>
             val raw = view.clone()
             acquired.add(raw)

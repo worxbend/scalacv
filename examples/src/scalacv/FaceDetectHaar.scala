@@ -12,11 +12,15 @@ import scalacv.vision.*
   */
 object FaceDetectHaar:
 
-  /** Returns the detected face rectangles, or a Left if the cascade is unavailable (Windows). */
+  /** Returns the detected face rectangles, or a Left if the cascade is unavailable (Windows) or the native
+    * detection fails (an image the cascade cannot convert to grey).
+    */
   def run(image: Mat): Either[CvError, Seq[Rect]] =
-    Cascades.load(CascadeName.FrontalFaceAlt).map { managed =>
-      managed.use(c => image.detect(c, scaleFactor = 1.05, minNeighbors = 1))
-    }
+    Cascades
+      .load(CascadeName.FrontalFaceAlt)
+      .flatMap: managed =>
+        Cv.attempt("CascadeClassifier.detectMultiScale"):
+          managed.use(c => image.detect(c, scaleFactor = 1.05, minNeighbors = 1))
 
 @main def haar(): Unit =
   OpenCv.load()

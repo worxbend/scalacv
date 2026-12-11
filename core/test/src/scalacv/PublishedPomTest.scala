@@ -37,9 +37,9 @@ class PublishedPomTest extends munit.FunSuite:
     val id = pom.artifactId
 
     test(s"$id: exact dependencies, versions and scopes"):
-      val scala = ("org.scala-lang", "scala3-library_3", Build.scalaVersion, "compile", "false", "jar")
-      val opencv = ("org.bytedeco", "opencv", Build.openCvArtifactVersion, "compile", "false", "jar")
-      val core = ("com.worxbend", "scalacv_3", pom.version, "compile", "false", "jar")
+      val scala = Dependency.compile("org.scala-lang", "scala3-library_3", Build.scalaVersion)
+      val opencv = Dependency.compile("org.bytedeco", "opencv", Build.openCvArtifactVersion)
+      val core = Dependency.compile("com.worxbend", "scalacv_3", pom.version)
       val expected = id match
         case "scalacv_3" => Set(scala, opencv)
         case "scalacv-vision_3" | "scalacv-graphs_3" => Set(scala, opencv, core)
@@ -47,28 +47,28 @@ class PublishedPomTest extends munit.FunSuite:
           Set(
             scala,
             core,
-            ("dev.zio", "zio_3", "2.1.26", "compile", "false", "jar"),
-            ("dev.zio", "zio-streams_3", "2.1.26", "compile", "false", "jar")
+            Dependency.compile("dev.zio", "zio_3", BuildValues.zioVersion),
+            Dependency.compile("dev.zio", "zio-streams_3", BuildValues.zioVersion)
           )
         case other => fail(s"unexpected published artifact: $other")
-      assertEquals(pom.contracts.toSet, expected)
+      assertEquals(pom.deps.toSet, expected)
 
     test(s"$id: POM declares no duplicate groupId:artifactId"):
-      val keys = pom.deps.map((g, a, _) => s"$g:$a")
+      val keys = pom.deps.map(d => s"${d.groupId}:${d.artifactId}")
       assertEquals(keys.distinct.size, keys.size, s"duplicate dependencies in $id POM: $keys")
 
     test(s"$id: POM carries no dependency classifier"):
       // Mill 1.1.7's POM model has no classifier field, so a `;classifier=` dep is silently stripped.
       // Asserting none survives guards every module against a host-specific classifier (e.g. linux-x86_64)
       // leaking in and resolving to an artifact with no natives.
-      val classified = pom.deps.filter((_, _, c) => c.isDefined)
+      val classified = pom.deps.filter(_.classifier.isDefined)
       assert(classified.isEmpty, s"$id POM must declare no classifier; found: $classified")
 
     test(s"$id: POM ships no per-platform natives"):
       // Consumers pick their own platform (README quick start). openblas is the more likely accident,
       // so name it; a stray classified opencv lands classifier-stripped and is caught by the duplicate
       // check above.
-      val blas = pom.deps.filter((g, a, _) => g == "org.bytedeco" && a == "openblas")
+      val blas = pom.deps.filter(d => d.groupId == "org.bytedeco" && d.artifactId == "openblas")
       assert(blas.isEmpty, s"openblas must not reach $id POM: $blas")
 
     test(s"$id: POM records a version scheme"):
@@ -78,13 +78,16 @@ class PublishedPomTest extends munit.FunSuite:
 
     if requiresOpencv(id) then
       test(s"$id: POM depends on the classifier-less OpenCV Java API"):
-        val opencv = pom.deps.filter((g, a, _) => g == "org.bytedeco" && a == "opencv")
+        val opencv = pom.deps.filter(d => d.groupId == "org.bytedeco" && d.artifactId == "opencv")
         assertEquals(
           opencv.size,
           1,
           s"expected exactly one org.bytedeco:opencv dependency in $id POM, got $opencv"
         )
-        assert(opencv.head._3.isEmpty, s"the opencv dependency in $id POM must carry no classifier: $opencv")
+        assert(
+          opencv.head.classifier.isEmpty,
+          s"the opencv dependency in $id POM must carry no classifier: $opencv"
+        )
 
 object PublishedPomTest:
 
@@ -116,6 +119,23 @@ object PublishedPomTest:
     require(parsed.map(_.version).distinct.size == 1, "library POM versions differ")
     parsed
 
+  /** One `<dependency>` as the POM declares it, with Maven's defaults filled in for absent elements. */
+  private final case class Dependency(
+      groupId: String,
+      artifactId: String,
+      version: String,
+      scope: String,
+      optional: String,
+      packaging: String,
+      classifier: Option[String]
+  )
+
+  private object Dependency:
+    /** A plain, non-optional, classifier-less compile-scope jar: the only shape a published POM may declare.
+      */
+    def compile(groupId: String, artifactId: String, version: String): Dependency =
+      Dependency(groupId, artifactId, version, scope = "compile", optional = "false", packaging = "jar", None)
+
   /** One parsed POM: its project artifactId and its declared dependencies. */
   private final class Pom(file: java.io.File):
     val doc =
@@ -138,25 +158,19 @@ object PublishedPomTest:
 
     val version: String = directChildText(doc.getDocumentElement, "version").getOrElse("")
 
-    val contracts: Seq[(String, String, String, String, String, String)] =
+    /** Every `<dependency>` element, in document order. */
+    val deps: Seq[Dependency] =
       val ns = doc.getElementsByTagName("dependency")
-      (0 until ns.getLength).map: i =>
-        val e = ns.item(i).asInstanceOf[Element]
-        (
-          childText(e, "groupId").getOrElse(""),
-          childText(e, "artifactId").getOrElse(""),
-          childText(e, "version").getOrElse(""),
-          childText(e, "scope").getOrElse("compile"),
-          childText(e, "optional").getOrElse("false"),
-          childText(e, "type").getOrElse("jar")
-        )
-
-    val deps: Seq[(String, String, Option[String])] =
-      val ns = doc.getElementsByTagName("dependency")
-      (0 until ns.getLength).map: i =>
-        val e = ns.item(i).asInstanceOf[Element]
-        (
-          childText(e, "groupId").getOrElse(""),
-          childText(e, "artifactId").getOrElse(""),
-          childText(e, "classifier")
-        )
+      (0 until ns.getLength)
+        .map(ns.item)
+        .collect { case e: Element => e }
+        .map: e =>
+          Dependency(
+            groupId = childText(e, "groupId").getOrElse(""),
+            artifactId = childText(e, "artifactId").getOrElse(""),
+            version = childText(e, "version").getOrElse(""),
+            scope = childText(e, "scope").getOrElse("compile"),
+            optional = childText(e, "optional").getOrElse("false"),
+            packaging = childText(e, "type").getOrElse("jar"),
+            classifier = childText(e, "classifier")
+          )

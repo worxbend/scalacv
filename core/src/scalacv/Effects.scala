@@ -85,16 +85,17 @@ extension (self: Mat)
   /** Sepia tone, via a colour matrix. Needs 8-bit 3-channel input. */
   def sepia: Managed[Mat] =
     Mats.require8Bit3Channel("sepia", self)
-    Managed(Cv.orThrow("sepia")(Mat(3, 3, CvType.CV_32F))).replacing: m =>
-      m.put(0, 0, 0.131, 0.534, 0.272, 0.168, 0.686, 0.349, 0.189, 0.769, 0.393)
-      Mats.produce("sepia")(Core.transform(self, _, m))
+    colorTransform("sepia", 0.131, 0.534, 0.272, 0.168, 0.686, 0.349, 0.189, 0.769, 0.393)
 
   /** Gamma correction: `g` < 1 darkens the mid-tones, `g` > 1 lifts them. Needs 8-bit 3-channel input — the
     * same contract as its stylisation neighbours, enforced up front rather than as a `CvError.NativeCall`
     * from `Core.LUT` on a float image.
+    *
+    * @throws IllegalArgumentException
+    *   if `g` is not a finite positive number
     */
   def gamma(g: Double): Managed[Mat] =
-    require(g > 0, s"gamma must be positive, got $g")
+    require(g.isFinite && g > 0, s"gamma must be positive, got $g")
     Mats.require8Bit3Channel("gamma", self)
     lut(Array.tabulate(256)(i => math.round(math.pow(i / 255.0, 1.0 / g) * 255).toInt.min(255).max(0)))
 
@@ -112,9 +113,12 @@ extension (self: Mat)
 
   /** Adjusts saturation: `factor` > 1 is more vivid, `< 1` toward grey, `0` fully grey (still 3-channel).
     * Needs 8-bit 3-channel input.
+    *
+    * @throws IllegalArgumentException
+    *   if `factor` is negative or not finite
     */
   def saturate(factor: Double): Managed[Mat] =
-    require(factor >= 0, s"saturation factor cannot be negative, got $factor")
+    require(factor.isFinite && factor >= 0, s"saturation factor cannot be negative, got $factor")
     Mats.require8Bit3Channel("saturate", self)
     self
       .cvtColor(ColorConversion.BgrToGray)
@@ -127,9 +131,13 @@ extension (self: Mat)
   def temperature(shift: Double): Managed[Mat] =
     require(shift >= -1 && shift <= 1, s"temperature shift must be in [-1, 1], got $shift")
     Mats.require8Bit3Channel("temperature", self)
-    Managed(Cv.orThrow("temperature")(Mat(3, 3, CvType.CV_32F))).replacing: m =>
-      m.put(0, 0, 1 - 0.3 * shift, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1 + 0.3 * shift)
-      Mats.produce("temperature")(Core.transform(self, _, m))
+    colorTransform("temperature", 1 - 0.3 * shift, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1 + 0.3 * shift)
+
+  /** Applies a 3x3 colour matrix, given row-major as `coefficients`, through `Core.transform`. */
+  private def colorTransform(op: String, coefficients: Double*): Managed[Mat] =
+    Managed(Cv.orThrow(op)(Mat(3, 3, CvType.CV_32F))).replacing: m =>
+      m.put(0, 0, coefficients*)
+      Mats.produce(op)(Core.transform(self, _, m))
 
   /** A 256-entry lookup table applied to every channel — the engine behind [[gamma]] and [[posterize]]. */
   private def lut(table: Array[Int]): Managed[Mat] =

@@ -2,8 +2,10 @@ package scalacv
 
 import java.io.ByteArrayInputStream
 
+import scala.util.control.NonFatal
+
 import javafx.animation.AnimationTimer
-import javafx.application.Application
+import javafx.application.{Application, Platform}
 import javafx.scene.image.{Image, ImageView}
 import javafx.scene.{Group, Scene}
 import javafx.stage.Stage
@@ -42,7 +44,7 @@ class CamFaceDetect extends Application:
     val capture = VideoCapture(0)
     if !capture.isOpened then
       capture.release()
-      sys.error("no camera available on device 0")
+      throw IllegalStateException("no camera available on device 0")
     val cascade = Cascades.load(CascadeName.FrontalFaceAlt) match
       case Right(c) => c
       case Left(e) =>
@@ -50,15 +52,15 @@ class CamFaceDetect extends Application:
         throw IllegalStateException(s"cannot load the face cascade: ${e.getMessage}", e)
 
     val timer = new AnimationTimer:
+      // A frame that throws would throw again on every pulse, so the first failure ends the session and the
+      // application instead of spinning; the error is rethrown to the JavaFX thread's handler.
       override def handle(now: Long): Unit =
-        Video.frames(capture) { frames =>
-          if frames.hasNext then
-            Managed.use(frames.next().clone()) { frame =>
-              val faces = frame.detect(cascade.get)
-              for f <- faces do frame.drawRect(f, Scalar.Green, Thickness.Stroke(2))
-              view.setImage(toFxImage(frame))
-            }
-        }
+        try showNextFrame(capture, cascade, view)
+        catch
+          case NonFatal(e) =>
+            shutdown()
+            Platform.exit()
+            throw e
     session = Some(Session(capture, cascade, timer))
     stage.setOnCloseRequest(_ => shutdown())
     timer.start()
@@ -72,6 +74,21 @@ class CamFaceDetect extends Application:
       running.timer.stop()
       try running.cascade.release()
       finally running.capture.release()
+
+  /** Detects and boxes faces on the next camera frame, if one is ready, and shows it in `view`. */
+  private def showNextFrame(
+      capture: VideoCapture,
+      cascade: Managed[CascadeClassifier],
+      view: ImageView
+  ): Unit =
+    Video.frames(capture) { frames =>
+      if frames.hasNext then
+        Managed.use(frames.next().clone()) { frame =>
+          val faces = frame.detect(cascade.get)
+          for f <- faces do frame.drawRect(f, Scalar.Green, Thickness.Stroke(2))
+          view.setImage(toFxImage(frame))
+        }
+    }
 
   /** Encodes an OpenCV Mat to a JavaFX Image through PNG bytes — no SwingFXUtils, no AWT. */
   private def toFxImage(mat: Mat): Image =

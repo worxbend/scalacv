@@ -10,15 +10,12 @@ class VizTest extends munit.FunSuite:
   override def beforeAll(): Unit = OpenCv.load()
 
   private def paintedPixels(img: Image, channel: Int, min: Double): Int =
-    var count = 0
-    var y = 0
-    while y < img.height do
-      var x = 0
-      while x < img.width do
-        if img.mat.get(y, x)(channel) > min then count += 1
-        x += 1
-      y += 1
-    count
+    val painted = for
+      y <- 0 until img.height
+      x <- 0 until img.width
+      if img.mat.get(y, x)(channel) > min
+    yield ()
+    painted.size
 
   test("a bar chart paints bars"):
     val img = Chart.bars(Seq(1.0, 3.0, 2.0, 5.0), 120, 80, Color.Blue).render(120, 80, Color.Black)

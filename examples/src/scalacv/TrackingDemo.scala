@@ -22,8 +22,7 @@ import scalacv.vision.*
       Imgproc.rectangle(m, cv.Point(ax - 12, 60), cv.Point(ax + 12, 90), cv.Scalar(255, 255, 255), -1)
       Imgproc.rectangle(m, cv.Point(bx - 12, 120), cv.Point(bx + 12, 150), cv.Scalar(255, 255, 255), -1))
 
-  val tracker = ObjectTracker.create(iouThreshold = 0.2, maxAge = 3)
-  try
+  Using.resource(ObjectTracker.create(iouThreshold = 0.2, maxAge = 3)): tracker =>
     for step <- 0 until 8 do
       // Detect: threshold to a mask, take each contour's bounding box as a detection. `contours` only
       // borrows the mask, so the mask is closed here rather than leaking one Mat per frame.
@@ -32,5 +31,4 @@ import scalacv.vision.*
       val ids = tracks.sortBy(_.id).map(t => s"#${t.id}@${t.box.x}").mkString(" ")
       println(f"frame $step%d: ${detections.size} detections -> tracks $ids")
     println(s"distinct objects seen: ${tracker.count}")
-  finally tracker.close()
   println("OK")

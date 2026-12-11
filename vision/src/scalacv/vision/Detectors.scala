@@ -154,7 +154,7 @@ object Aruco:
     require(sizePixels > 0, s"an ArUco marker must have a positive size: $sizePixels")
     // Mats.produce is the one place a destination Mat is allocated and released-on-throw; the dictionary's
     // scope can close before the Mat escapes because the result does not alias it.
-    Managed(Objdetect.getPredefinedDictionary(dictionary.cvValue)).use: dict =>
+    Managed(Objdetect.getPredefinedDictionary(dictionary.cvValue)).replacing: dict =>
       Mats.produce("Objdetect.generateImageMarker"): out =>
         Objdetect.generateImageMarker(dict, id, sizePixels, out)
 

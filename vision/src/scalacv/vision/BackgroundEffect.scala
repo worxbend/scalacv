@@ -21,7 +21,7 @@ import scalacv.*
 object BackgroundEffect:
 
   /** The largest radius whose kernel side `radius * 2 + 1` still fits in an `Int`. */
-  private val MaxRadius = (Int.MaxValue - 1) / 2
+  private val MaxRadius = Preconditions.MaxKernelRadius
 
   /** fg where `mask` is white, `bg` where black, feathered across the edge. `fg`, `bg` and `mask` are all
     * borrowed and must share the image size; `mask` is `CV_8UC1`. Returns a new owned `CV_8UC3` Mat.
@@ -48,46 +48,46 @@ object BackgroundEffect:
     // failing C++ expression; what it cannot say is which scalacv call it came from. A `CvError` raised
     // further in (by `Mats.produce` at the end) is a `CvError` already and passes through unchanged.
     Cv.orThrow("alphaBlend"):
-      Managed.scope: own =>
-        // A feathered soft mask, then a 3-channel float alpha in [0, 1] and its complement.
-        val side = (feather * 2 + 1).toDouble
-        val soft =
-          own.adopt(if feather > 0 then mask.gaussianBlur(Size(side, side)) else Managed(mask.clone()))
+      Managed.scopeProducing: own =>
+        // A 1-channel float alpha in [0, 1] (feathered, or straight from the borrowed mask) and its
+        // complement, each widened to 3 channels only once computed.
         val alpha1 = own(Mat())
-        soft.convertTo(alpha1, CvType.CV_32F, 1.0 / 255.0)
+        if feather > 0 then
+          val side = (feather * 2 + 1).toDouble
+          own.adopt(mask.gaussianBlur(Size(side, side))).convertTo(alpha1, CvType.CV_32F, 1.0 / 255.0)
+        else mask.convertTo(alpha1, CvType.CV_32F, 1.0 / 255.0)
         val alpha3 = own(Mat())
         Imgproc.cvtColor(alpha1, alpha3, Imgproc.COLOR_GRAY2BGR)
-        val ones = own(Mat(alpha3.size(), CvType.CV_32FC3, CvScalar.all(1.0)))
+        val ones = own(Mat(alpha1.size(), CvType.CV_32FC1, CvScalar.all(1.0)))
+        val inv1 = own(Mat())
+        Core.subtract(ones, alpha1, inv1)
         val inv3 = own(Mat())
-        Core.subtract(ones, alpha3, inv3)
-        // fg*alpha + bg*(1-alpha), in float, back to 8-bit.
+        Imgproc.cvtColor(inv1, inv3, Imgproc.COLOR_GRAY2BGR)
+        // fg*alpha + bg*(1-alpha), in float and in place, back to 8-bit.
         val fgF = own(Mat())
         fg.convertTo(fgF, CvType.CV_32F)
         val bgF = own(Mat())
         bg.convertTo(bgF, CvType.CV_32F)
-        val fgP = own(Mat())
-        Core.multiply(fgF, alpha3, fgP)
-        val bgP = own(Mat())
-        Core.multiply(bgF, inv3, bgP)
-        val sumF = own(Mat())
-        Core.add(fgP, bgP, sumF)
+        Core.multiply(fgF, alpha3, fgF)
+        Core.multiply(bgF, inv3, bgF)
+        Core.add(fgF, bgF, fgF)
         // The result escapes the scope alive, so it is the one Mat here that must NOT be owned by it:
         // `Mats.produce` allocates it, releases it if `convertTo` throws, and hands the caller the only
         // reference. Registering it with `own` as well would free the Mat this method returns.
-        Mats.produce("alphaBlend")(sumF.convertTo(_, CvType.CV_8U))
+        Mats.produce("alphaBlend")(fgF.convertTo(_, CvType.CV_8U))
 
   /** Blurs the background behind `mask`, keeping the person sharp. Borrows `image` and `mask`. */
   private[vision] def blur(image: Mat, mask: Mat, strength: Int, feather: Int): Managed[Mat] =
     require(strength >= 1, s"blur strength must be ≥ 1, got $strength")
     require(strength <= MaxRadius, s"blurBackground strength $strength is too large")
     val side = (strength * 2 + 1).toDouble
-    image.gaussianBlur(Size(side, side)).use(bg => alphaBlend(image, bg, mask, feather))
+    image.gaussianBlur(Size(side, side)).replacing(bg => alphaBlend(image, bg, mask, feather))
 
   /** Replaces the background behind `mask` with `background` (resized to fit). Borrows all three. */
   private[vision] def replace(image: Mat, mask: Mat, background: Mat, feather: Int): Managed[Mat] =
     background
       .resize(Size(image.cols.toDouble, image.rows.toDouble))
-      .use(bg => alphaBlend(image, bg, mask, feather))
+      .replacing(bg => alphaBlend(image, bg, mask, feather))
 
 /** Turns a selfie-segmentation network's output into a person mask.
   *
@@ -121,13 +121,14 @@ object Segmenter:
       if dims == 4 then (output.size(1), output.size(2), output.size(3))
       else (output.size(0), output.size(1), output.size(2))
     val channel = if c >= 2 then c - 1 else 0 // last channel = foreground for a 2-class output
-    Managed.use(output.reshape(1, c)): flat => // c rows x (h*w)
-      val plane = Array.ofDim[Float](h * w)
-      flat.get(channel, 0, plane)
-      Managed.use(Mat(h, w, CvType.CV_8UC1)): small =>
-        val bytes = plane.map(p => (if p >= threshold then 255 else 0).toByte)
-        small.put(0, 0, bytes)
-        Image.wrap(small.resize(imageSize, Interpolation.Nearest))
+    Producing[Image]: keep =>
+      Managed.use(output.reshape(1, c)): flat => // c rows x (h*w)
+        val plane = Array.ofDim[Float](h * w)
+        flat.get(channel, 0, plane)
+        Managed.use(Mat(h, w, CvType.CV_8UC1)): small =>
+          val bytes = plane.map(p => (if p >= threshold then 255 else 0).toByte)
+          small.put(0, 0, bytes)
+          keep(Image.wrap(small.resize(imageSize, Interpolation.Nearest)))
 
 /** The high-level virtual-background verbs on [[Image]] — extension methods so they sit beside the
   * compositing in [[BackgroundEffect]]. `import scalacv.vision.*` gives `image.blurBackground(mask)` and
@@ -159,13 +160,14 @@ extension (img: Image)
       mean: Scalar = Scalar(0, 0, 0),
       swapRB: Boolean = true
   ): Image =
-    Dnn
-      .blobFromImage(img.mat, scaleFactor, Some(inputSize), mean, swapRB)
-      .use: blob =>
-        Dnn
-          .forward(net, blob)
-          .use: out =>
-            Segmenter.decodeMask(out, img.size, threshold)
+    Producing[Image]: keep =>
+      Dnn
+        .blobFromImage(img.mat, scaleFactor, Some(inputSize), mean, swapRB)
+        .use: blob =>
+          Dnn
+            .forward(net, blob)
+            .use: out =>
+              keep(Segmenter.decodeMask(out, img.size, threshold))
 
   /** Video-conferencing blur: keeps the person (where `mask` is white) sharp and blurs the background,
     * feathering the edge. `mask` is a borrowed `CV_8UC1` foreground mask (from [[Segmenter]] or any keying).

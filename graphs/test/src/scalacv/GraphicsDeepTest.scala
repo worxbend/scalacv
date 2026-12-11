@@ -135,7 +135,7 @@ class GraphicsDeepTest extends munit.FunSuite:
       assert(Files.size(out) > 0, "the GIF file should have content")
     finally Files.deleteIfExists(out)
 
-  test("Animation.gif closes already-rendered frames when a later frame throws"):
+  test("Animation.gif propagates a later frame's exception and a following gif still succeeds"):
     // The frame lambda throws at index 3, after frames 0-2 have been rendered (each owns a Mat). The
     // fix renders inside gif's try, so its finally closes those three; the eager tabulate it replaced
     // ran before the try and leaked them. The throw must propagate (proving the finally path ran), and
@@ -155,7 +155,7 @@ class GraphicsDeepTest extends munit.FunSuite:
       assertEquals(written, Right(4L))
     finally Files.deleteIfExists(out): Unit
 
-  test("Animation.frames propagates the frame's own exception after closing the rendered canvases"):
+  test("Animation.frames propagates the frame's own exception unchanged, with nothing suppressed"):
     val boom = new RuntimeException("boom")
     val thrown = intercept[RuntimeException] {
       Animation.frames(4, 20, 20)(i => if i == 2 then throw boom else Picture.dot(Point(10, 10)))
@@ -415,17 +415,37 @@ class GraphicsDeepTest extends munit.FunSuite:
       assert(!Files.exists(missing))
       val empty = dir.resolve("empty.avi")
       assertEquals(Animation.record(empty.toString, frames = 0, 64, 48)(_ => Picture.empty), Right(0L))
+      // Like `gif` and `Camera.recordTo`: nothing to write means no header-only file left behind.
+      assert(!Files.exists(empty), "zero frames must not touch the filesystem")
       intercept[IllegalArgumentException] {
         Animation.record(dir.resolve("negative.avi").toString, -1, 8, 8)(_ => Picture.empty)
       }
 
-  test("Animation.record with zero frames returns Right(0) and creates no file"):
-    TempDirs.withTempDirectory("scalacv-record-zero"): dir =>
-      val out = dir.resolve("zero.avi")
-      val written = Animation.record(out.toString, frames = 0, width = 64, height = 48)(_ => Picture.empty)
-      assertEquals(written, Right(0L))
-      // Like `gif` and `Camera.recordTo`: nothing to write means no header-only file left behind.
-      assert(!Files.exists(out), "zero frames must not touch the filesystem")
+  test("record rejects a non-positive or non-finite fps and an empty canvas, and writes no file"):
+    TempDirs.withTempDirectory("scalacv-record-preconditions"): dir =>
+      val out = dir.resolve("rejected.avi")
+      for fps <- Seq(0.0, -1.0, Double.NaN, Double.PositiveInfinity) do
+        intercept[IllegalArgumentException](
+          Animation.record(out.toString, 3, 8, 8, fps = fps)(_ => Picture.empty)
+        )
+        assert(!Files.exists(out), s"fps $fps must be rejected before the file is opened")
+      intercept[IllegalArgumentException](Animation.record(out.toString, 3, 0, 8)(_ => Picture.empty))
+      assert(!Files.exists(out), "a 0-wide canvas must be rejected before the file is opened")
+
+  test("gif rejects a non-positive or NaN fps and an empty canvas, and writes no file"):
+    // `gif` documents only a positive fps; an infinite one is accepted and clamped to 1 ms per frame.
+    TempDirs.withTempDirectory("scalacv-gif-preconditions"): dir =>
+      val out = dir.resolve("rejected.gif")
+      for fps <- Seq(0.0, -1.0, Double.NaN) do
+        intercept[IllegalArgumentException](
+          Animation.gif(out.toString, 3, 8, 8, fps = fps)(_ => Picture.empty)
+        )
+        assert(!Files.exists(out), s"fps $fps must be rejected before anything is encoded")
+      intercept[IllegalArgumentException](Animation.gif(out.toString, 3, 0, 8)(_ => Picture.empty))
+      assert(!Files.exists(out), "a 0-wide canvas must be rejected before anything is encoded")
+
+  test("frames rejects an empty canvas"):
+    intercept[IllegalArgumentException](Animation.frames(3, 0, 8)(_ => Picture.empty))
 
   test("a recorded video decodes back to exactly the frames written"):
     TempDirs.withTempDirectory("scalacv-record-roundtrip"): dir =>
