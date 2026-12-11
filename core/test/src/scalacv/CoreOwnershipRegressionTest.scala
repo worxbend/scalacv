@@ -88,20 +88,20 @@ class CoreOwnershipRegressionTest extends munit.FunSuite:
         finally Thread.interrupted(): Unit
 
   test("scope follows copies, in-place moves, identities and managed pipelines"):
-    val scope = new Image.Scope
-    val root = scope.own(Image.blank(8, 8))
-    val branch = root.copy.gray
-    val painted = root.blur(0).drawRect(Rect(0, 0, 2, 2))
-    val pipeline = painted.managed.pipe(_.cvtColor(ColorConversion.BgrToGray))
-    val rawBranch = branch.mat
-    val rawPipeline = pipeline.get
-    assertEquals(scope.activeCount, 2)
-    scope.close()
-    assertEquals(rawBranch.dataAddr(), 0L)
-    assertEquals(rawPipeline.dataAddr(), 0L)
-    assert(pipeline.isReleased)
-    assertEquals(scope.activeCount, 0)
-    scope.close()
+    scala.util.Using.resource(new Image.Scope): scope =>
+      val root = scope.own(Image.blank(8, 8))
+      val branch = root.copy.gray
+      val painted = root.blur(0).drawRect(Rect(0, 0, 2, 2))
+      val pipeline = painted.managed.pipe(_.cvtColor(ColorConversion.BgrToGray))
+      val rawBranch = branch.mat
+      val rawPipeline = pipeline.get
+      assertEquals(scope.activeCount, 2)
+      scope.close()
+      assertEquals(rawBranch.dataAddr(), 0L)
+      assertEquals(rawPipeline.dataAddr(), 0L)
+      assert(pipeline.isReleased)
+      assertEquals(scope.activeCount, 0)
+      scope.close()
 
   test("scope stores only active owners during a long consuming chain"):
     val scope = new Image.Scope
@@ -131,15 +131,15 @@ class CoreOwnershipRegressionTest extends munit.FunSuite:
       mat =>
         releases += 1; mat.release()
     )
-    val scope = new Image.Scope
-    val image = scope.own(Image.wrap(managed))
-    val moved = image.blur(0).drawRect(Rect(0, 0, 1, 1)).managed
-    assertEquals(releases, 0)
-    scope.close()
-    assertEquals(releases, 1)
-    assertEquals(raw.dataAddr(), 0L)
-    moved.release()
-    assertEquals(releases, 1)
+    scala.util.Using.resource(new Image.Scope): scope =>
+      val image = scope.own(Image.wrap(managed))
+      val moved = image.blur(0).drawRect(Rect(0, 0, 1, 1)).managed
+      assertEquals(releases, 0)
+      scope.close()
+      assertEquals(releases, 1)
+      assertEquals(raw.dataAddr(), 0L)
+      moved.release()
+      assertEquals(releases, 1)
 
   test("a failing paint preserves its primary failure and the custom releaser"):
     val primary = IllegalArgumentException("drawing")
@@ -412,6 +412,63 @@ class CoreOwnershipRegressionTest extends munit.FunSuite:
     val observed = intercept[IllegalStateException]:
       Cleanup.releasingAfter(throw cleanup)(42)
     assert(observed eq cleanup)
+
+  test("releasingUnlessRight leaves a Right to its new owner without releasing"):
+    var releases = 0
+    assertEquals(Cleanup.releasingUnlessRight(releases += 1)(Right(7)), Right(7))
+    assertEquals(releases, 0)
+
+  test("releasingUnlessRight releases once on a Left and returns that same Left"):
+    var releases = 0
+    val left = Left("refused")
+    val outcome = Cleanup.releasingUnlessRight(releases += 1)(left)
+    assert(outcome eq left)
+    assertEquals(releases, 1)
+
+  test("releasingUnlessRight releases once on a throw and rethrows the same failure"):
+    val body = IllegalStateException("body")
+    var releases = 0
+    val observed = intercept[IllegalStateException]:
+      Cleanup.releasingUnlessRight[String, Int](releases += 1)(throw body)
+    assert(observed eq body)
+    assertEquals(releases, 1)
+
+  test("releasingUnlessRight keeps the body failure when the release throws too"):
+    val body = IllegalArgumentException("body")
+    val cleanup = IllegalStateException("release")
+    val observed = intercept[IllegalArgumentException]:
+      Cleanup.releasingUnlessRight[String, Int](throw cleanup)(throw body)
+    assert(observed eq body)
+    assertEquals(body.getSuppressed.toSeq, Seq(cleanup))
+
+  test("releasingEachAfter releases every item after a successful body"):
+    val released = scala.collection.mutable.ArrayBuffer.empty[Int]
+    assertEquals(Cleanup.releasingEachAfter(Seq(1, 2, 3))(released += _)("done"), "done")
+    assertEquals(released.toSeq, Seq(1, 2, 3))
+
+  test("releasingEachAfter releases every item on a body failure, suppressing a release failure on it"):
+    val body = IllegalArgumentException("body")
+    val cleanup = IllegalStateException("release 2")
+    val released = scala.collection.mutable.ArrayBuffer.empty[Int]
+    val observed = intercept[IllegalArgumentException]:
+      Cleanup.releasingEachAfter(Seq(1, 2, 3)) { i =>
+        released += i
+        if i == 2 then throw cleanup
+      }(throw body)
+    assert(observed eq body)
+    assertEquals(released.toSeq, Seq(1, 2, 3))
+    assertEquals(body.getSuppressed.toSeq, Seq(cleanup))
+
+  test("releasingEachAfter propagates a release failure after a successful body"):
+    val cleanup = IllegalStateException("release")
+    val released = scala.collection.mutable.ArrayBuffer.empty[Int]
+    val observed = intercept[IllegalStateException]:
+      Cleanup.releasingEachAfter(Seq(1, 2)) { i =>
+        released += i
+        if i == 1 then throw cleanup
+      }("done")
+    assert(observed eq cleanup)
+    assertEquals(released.toSeq, Seq(1, 2))
 
   test("rethrowAfterRelease keeps the fill failure when release throws"):
     val primary = IllegalArgumentException("fill")

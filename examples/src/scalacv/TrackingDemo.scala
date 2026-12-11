@@ -18,7 +18,7 @@ import scalacv.vision.*
   def frame(step: Int): Image =
     val ax = 30 + step * 12
     val bx = 280 - step * 10
-    Image.wrap(Fixtures.drawn(200, 320, CvType.CV_8UC3, cv.Scalar(0, 0, 0)): m =>
+    Image.wrap(Fixtures.drawn(rows = 200, cols = 320, CvType.CV_8UC3, cv.Scalar(0, 0, 0)): m =>
       Imgproc.rectangle(m, cv.Point(ax - 12, 60), cv.Point(ax + 12, 90), cv.Scalar(255, 255, 255), -1)
       Imgproc.rectangle(m, cv.Point(bx - 12, 120), cv.Point(bx + 12, 150), cv.Scalar(255, 255, 255), -1))
 

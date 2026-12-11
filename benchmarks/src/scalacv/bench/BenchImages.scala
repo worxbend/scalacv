@@ -11,8 +11,20 @@ import scalacv.{Cleanup, Managed}
   */
 object BenchImages:
 
+  /** VGA, as (width, height). */
+  val Vga: (Int, Int) = 640 -> 480
+
+  /** Full HD, as (width, height). */
+  val FullHd: (Int, Int) = 1920 -> 1080
+
+  /** 4K UHD, as (width, height). */
+  val Uhd: (Int, Int) = 3840 -> 2160
+
   /** The VGA, Full HD and 4K UHD frame sizes, as (width, height), most benchmarks sweep. */
-  val StandardSizes: Seq[(Int, Int)] = Seq(640 -> 480, 1920 -> 1080, 3840 -> 2160)
+  val StandardSizes: Seq[(Int, Int)] = Seq(Vga, FullHd, Uhd)
+
+  /** [[StandardSizes]] without 4K UHD, for benchmarks too slow to sweep it. */
+  val BelowUhd: Seq[(Int, Int)] = Seq(Vga, FullHd)
 
   /** Number of filled rectangles [[scene]] draws. */
   private val ShapeCount = 12

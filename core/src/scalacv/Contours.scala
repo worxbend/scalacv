@@ -2,6 +2,7 @@ package scalacv
 
 import java.util.ArrayList
 
+import scala.annotation.tailrec
 import scala.jdk.CollectionConverters.ListHasAsScala
 
 import org.opencv.core.{Mat, MatOfInt, MatOfPoint, MatOfPoint2f, Point as CvPoint}
@@ -18,7 +19,7 @@ import org.opencv.imgproc.Imgproc
   *
   * The points ([[Point]] carries `Double`) come back whole: `findContours` produces `CV_32SC2`, so every
   * coordinate is an integer that happens to be widened. A hand-built contour may carry fractional points, and
-  * every measurement except [[convexHull]] honours them.
+  * every measurement honours them.
   *
   * Construction copies the points into an immutable `Vector` (see the companion's `apply`): the metrics are
   * lazy, so a `Contour` that merely retained the caller's `Seq` would see a mutable buffer's later edits
@@ -76,19 +77,45 @@ final case class Contour(points: Seq[Point]):
         if mo.m00 == 0.0 then None
         else Some(Point(mo.m10 / mo.m00, mo.m01 / mo.m00))
 
-  /** The convex hull as a new [[Contour]] — the tightest convex outline enclosing these points. `convexHull`
-    * returns indices into this contour, which are mapped back to the original points (so the hull's vertices
-    * are exactly points of this contour, not re-derived). The Java binding takes only an integer
-    * `MatOfPoint`, so the vertex selection runs on coordinates truncated toward zero; a hand-built contour
-    * with fractional points can therefore keep or drop a vertex that the exact geometry would not.
+  /** The convex hull as a new [[Contour]] — the tightest convex outline enclosing these points. The hull is
+    * selected as indices into this contour, which are mapped back to the original points (so the hull's
+    * vertices are exactly points of this contour, not re-derived), with OpenCV's default orientation.
+    *
+    * Integral points go to `Imgproc.convexHull`. Its Java binding takes only an integer `MatOfPoint`, which
+    * would truncate fractional coordinates and keep or drop the wrong vertices, so a contour with any
+    * fractional point is hulled in Scala instead (Andrew's monotone chain, interior collinear points
+    * excluded).
     */
   lazy val convexHull: Contour =
     if isEmpty then this
-    else
+    else Contour(hullIndices.iterator.map(i => points(i)).toIndexedSeq)
+
+  private def hullIndices: IndexedSeq[Int] =
+    if points.forall(p => p.x.isWhole && p.y.isWhole) then
       withPointMat: m =>
         Managed(MatOfInt()).use: idx =>
           Cv.orThrow("convexHull")(Imgproc.convexHull(m, idx))
-          Contour(idx.toArray.iterator.map(i => points(i)).toIndexedSeq)
+          idx.toArray.toIndexedSeq
+    else monotoneChainHull
+
+  /** Andrew's monotone chain over the point indices: the lower then the upper chain, each dropping any point
+    * that does not make a strict left turn. That order is counter-clockwise with the y axis up, which is the
+    * orientation `Imgproc.convexHull` documents for its default `clockwise = false`.
+    */
+  private def monotoneChainHull: IndexedSeq[Int] =
+    given Ordering[Double] = Ordering.Double.TotalOrdering
+    val byPosition = points.indices.sortBy(i => (points(i).x, points(i).y)).distinctBy(points)
+    def cross(origin: Int, a: Int, b: Int): Double =
+      val (o, pa, pb) = (points(origin), points(a), points(b))
+      (pa.x - o.x) * (pb.y - o.y) - (pa.y - o.y) * (pb.x - o.x)
+    @tailrec def dropNonLeftTurns(chain: Vector[Int], next: Int): Vector[Int] =
+      if chain.size >= 2 && cross(chain(chain.size - 2), chain.last, next) <= 0 then
+        dropNonLeftTurns(chain.init, next)
+      else chain
+    def halfHull(ordered: IndexedSeq[Int]): Vector[Int] =
+      ordered.foldLeft(Vector.empty[Int])((chain, next) => dropNonLeftTurns(chain, next) :+ next)
+    if byPosition.size < 3 then byPosition
+    else halfHull(byPosition).init ++ halfHull(byPosition.reverse).init
 
   /** Ramer–Douglas–Peucker simplification: fewer vertices, none more than `epsilon` pixels off the original
     * outline. `epsilon` is usually a small fraction of the [[perimeter]] — `contour.approx(0.02 * perimeter)`

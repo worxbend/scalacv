@@ -5,7 +5,7 @@ import java.nio.file.{Files, Path}
 
 import scala.util.Using
 
-import org.opencv.core.{CvType, Mat, Point as CvPoint, Scalar as CvScalar}
+import org.opencv.core.{Core, CvType, Mat, Point as CvPoint, Scalar as CvScalar}
 import org.opencv.imgproc.Imgproc
 
 import scalacv.TestEither.{leftOrFail, orFail}
@@ -32,8 +32,8 @@ class ImagesTest extends SuiteTempDirectories:
     assertEquals(a.rows, b.rows)
     assertEquals(a.cols, b.cols)
     assertEquals(a.channels, b.channels)
-    for (y, x) <- Seq((0, 0), (10, 10), (Height - 1, Width - 1)) do
-      assertEquals(b.get(y, x).toSeq, a.get(y, x).toSeq, s"pixel ($y, $x) differs")
+    assertEquals(CvType.typeToString(a.`type`()), CvType.typeToString(b.`type`()))
+    assertEquals(Core.norm(a, b, Core.NORM_INF), 0.0, "the images differ in at least one pixel")
 
   test("encode/decode round-trips a drawn Mat through PNG without losing a pixel"):
     Managed.use(fixture()): src =>

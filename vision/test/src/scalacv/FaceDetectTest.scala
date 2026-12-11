@@ -132,6 +132,23 @@ class FaceDetectTest extends munit.FunSuite:
         d.release()
         fail("create accepted a model path that does not exist")
 
+  test("create from a Path reports a missing model exactly as the String form does"):
+    val missing = modelDir.resolve("definitely-not-here.onnx")
+    val fromString = FaceDetect.create(missing.toString, Size(320, 320))
+    assertEquals(FaceDetect.create(missing, Size(320, 320)), fromString)
+    assertEquals(FaceDetect.create(missing, Size(320, 320), 0.9f, 0.3f), fromString)
+
+  test("create from a Path applies the same preconditions as the String form"):
+    val ignored = Path.of("ignored.onnx")
+    intercept[IllegalArgumentException](FaceDetect.create(ignored, Size(0, 320)))
+    intercept[IllegalArgumentException](FaceDetect.create(ignored, Size(320, 320), 1.5f, 0.3f))
+    intercept[IllegalArgumentException](FaceDetect.create(ignored, Size(320, 320), 0.9f, -0.1f))
+
+  test("create from a Path builds a working detector from the downloaded model"):
+    FaceDetect.create(Path.of(modelPath), Size(320, 320)) match
+      case Left(e) => fail(s"could not build a detector from a Path: $e", e)
+      case Right(d) => d.use(detector => assert(detector != null))
+
   test("create on a file that is not an ONNX network is a Left"):
     val junk = Files.createTempFile("scalacv-not-a-model-", ".onnx")
     try

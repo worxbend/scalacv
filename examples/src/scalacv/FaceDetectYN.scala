@@ -27,7 +27,7 @@ object FaceDetectYN:
   def run(image: Mat, cacheDir: Path): Either[CvError, Seq[Face]] =
     for
       model <- FaceDetect.downloadModel(cacheDir)
-      detector <- FaceDetect.create(model.toString, Size(image.cols, image.rows))
+      detector <- FaceDetect.create(model, Size(image.cols, image.rows))
       faces <- Cv.attempt("FaceDetect.detect")(detector.use(d => FaceDetect.detect(d, image)))
     yield faces
 

@@ -21,7 +21,7 @@ object CannyEdges:
 
   def writeTo(out: Path): Path =
     OpenCv.load()
-    val png = Fixtures.shapes().use(run).fold(throw _, identity)
+    val png = Fixtures.shapes().use(run).getOrThrow
     Files.write(out, png)
 
 @main def cannyDemo(out: String): Unit =

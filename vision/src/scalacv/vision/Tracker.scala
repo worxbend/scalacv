@@ -31,10 +31,16 @@ enum TrackerKind:
   * and single-object; for many objects that come and go, use [[ObjectTracker]] instead.
   *
   * {{{
-  * Tracker.create(TrackerKind.Csrt).foreach: tracker =>
-  *   Using.resource(tracker): t =>
-  *     t.init(firstFrame, box)
-  *     for frame <- frames do t.update(frame).foreach(b => frame.drawRect(b).write(...))
+  * Tracker.create(TrackerKind.Csrt) match
+  *   case Left(error) => println(s"no CSRT tracker in this build: ${error.getMessage}")
+  *   case Right(tracker) =>
+  *     Using.resource(tracker): t =>
+  *       t.init(firstFrame, box)
+  *       for frame <- frames do
+  *         t.update(frame).foreach: found =>
+  *           // drawRect consumes its image, so draw on a copy and close it once written.
+  *           Using.resource(frame.copy.drawRect(found)): drawn =>
+  *             drawn.write("tracked.png").left.foreach(e => println(s"write failed: ${e.getMessage}"))
   * }}}
   */
 final class Tracker private (private val handle: Managed[CvTracker]) extends AutoCloseable:
@@ -57,6 +63,10 @@ final class Tracker private (private val handle: Managed[CvTracker]) extends Aut
     *
     * @throws IllegalArgumentException
     *   if the far edge of `box` overflows `Int`.
+    * @throws java.lang.IllegalStateException
+    *   after [[close]].
+    * @throws CvError.NativeCall
+    *   if the native tracker rejects the frame or the box.
     */
   def init(image: Image, box: Rect): Unit =
     require(farEdgeFits(box), s"Tracker.init $box has a far edge beyond Int.MaxValue")

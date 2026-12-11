@@ -76,6 +76,16 @@ class PoseTest extends munit.FunSuite:
       assert(e.getMessage.contains(s"${k + 1} keypoints"), e.getMessage)
     finally tensor.release()
 
+  test("decode rejects an empty tensor as a caller error under either layout"):
+    Managed.use(Mat()): empty =>
+      for layout <- KeypointLayout.values do
+        intercept[IllegalArgumentException](PoseEstimator.decode(empty, Size(100, 80), layout)): Unit
+
+  test("heatmap decode still reports a non-4-D tensor as a NativeCall"):
+    Managed.use(Mat(4, 5, CvType.CV_32F, cv.Scalar.all(0))): flat =>
+      val e = intercept[CvError.NativeCall](PoseEstimator.decode(flat, Size(100, 80), KeypointLayout.Heatmap))
+      assert(e.getMessage.contains("2-D output"), e.getMessage)
+
   test("Pose helpers: lookup, confidence filter, and bone filtering"):
     val topo = PoseTopology(Seq("a", "b", "c"), Seq((0, 1), (1, 2)))
     val pose = Pose(

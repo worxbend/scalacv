@@ -57,8 +57,6 @@ object ToMatBench:
         val src = mk(w, h)
         val iters = Bench.iterationsFor(w, uhd = 500, fhd = 2000, vga = 8000)
         Bench.measure(f"fromBufferedImage ${w}x$h $name", warmup = iters / 3, iterations = iters):
-          val img = Image.fromBufferedImage(src)
-          try Bench.blackhole(img.width)
-          finally img.close()
+          Using.resource(Image.fromBufferedImage(src))(img => Bench.blackhole(img.width))
 
     Bench.report("fromBufferedImage", results)

@@ -18,7 +18,8 @@ import scalacv.vision.*
 
   ReadmeSnippets
     .lowLevelEdges(path)
-    .fold(e => throw e, bytes => println(s"encoded ${bytes.length} bytes of edges"))
+    .map(bytes => println(s"encoded ${bytes.length} bytes of edges"))
+    .getOrThrow
 
 /** Every snippet in README.md's quick start, in README order. Keep the two in sync: each body is the README
   * snippet, except that the file name is the `path` parameter and the result type is written out.

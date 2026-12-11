@@ -72,3 +72,13 @@ object CvError:
           (if cause.getMessage == null || cause.getMessage.isEmpty then cause.toString else cause.getMessage),
         cause
       )
+
+  extension [A](result: Either[CvError, A])
+    /** The `Right` value, or the `Left` error rethrown as-is — for call sites where a failure really is a
+      * bug, or where an enclosing [[Cv.attempt]] turns the throw back into a `Left`. Found without an import:
+      * it lives in the implicit scope of `Either[CvError, A]` through this companion.
+      *
+      * @throws CvError
+      *   the `Left` value itself, the same instance.
+      */
+    def getOrThrow: A = result.fold(e => throw e, identity)

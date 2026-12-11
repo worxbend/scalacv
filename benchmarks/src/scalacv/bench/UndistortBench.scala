@@ -22,8 +22,6 @@ object UndistortBench:
   /** Bytes per pixel of the prepared maps: a 4-byte map1 (CV_16SC2) plus a 2-byte map2 (CV_16UC1). */
   private val MapBytesPerPixel = 4 + 2
 
-  private val Sizes = Seq(640 -> 480, 1920 -> 1080)
-
   def main(args: Array[String]): Unit =
     OpenCv.load()
     // Avoid measuring native worker scheduling instead of the removed calibration/map construction.
@@ -31,7 +29,7 @@ object UndistortBench:
     Bench.withNativeThreads(1):
       val threads = Core.getNumThreads()
       println(s"OpenCV ${Core.VERSION}; native threads=$threads; warmup=$Warmup; samples=$Samples")
-      for (width, height) <- Sizes do benchmarkSize(width, height)
+      for (width, height) <- BenchImages.BelowUhd do benchmarkSize(width, height)
 
   /** Verifies prepared output matches the one-shot path at one frame size, then times both. */
   private def benchmarkSize(width: Int, height: Int): Unit =

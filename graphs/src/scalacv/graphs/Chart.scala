@@ -11,6 +11,15 @@ import scalacv.*
   */
 object Chart:
 
+  /** Pixels kept between the plot and the box edge so a stroke on the outermost value stays inside. */
+  private val StrokeInset = 2
+
+  /** Pie slices start at the top; OpenCV angles grow clockwise from 3 o'clock. */
+  private val TwelveOClockDegrees = -90.0
+
+  /** Pixels between histogram bars, so adjacent bins stay distinguishable. */
+  private val HistogramBarGap = 1
+
   // Scale before subtraction when the finite endpoints span more than Double.MaxValue.
   private def fraction(v: Double, lo: Double, hi: Double): Double =
     val span = hi - lo
@@ -35,7 +44,7 @@ object Chart:
   /** Pixels a series may span: a 2px top inset keeps the tallest stroke inside the box, shrinking to leave at
     * least one pixel in tiny boxes.
     */
-  private def plotHeight(height: Int): Int = height - math.min(2, height - 1)
+  private def plotHeight(height: Int): Int = height - math.min(StrokeInset, height - 1)
 
   /** A bottom-aligned bar chart of `values` (scaled to the tallest). Requested gaps shrink to fit; more bars
     * than horizontal pixels are rejected. Insets shrink to zero in one-pixel boxes, retaining at least one
@@ -136,10 +145,10 @@ object Chart:
       val ys = points.map(_._2)
       val (minX, maxX) = (xs.min, xs.max)
       val (minY, maxY) = (ys.min, ys.max)
-      def sx(x: Double): Double =
-        if maxX == minX then width / 2.0 else fraction(x, minX, maxX) * (width - 2 * r) + r
-      def sy(y: Double): Double = if maxY == minY then height / 2.0
-      else height - (fraction(y, minY, maxY) * (height - 2 * r) + r)
+      def axis(v: Double, lo: Double, hi: Double, extent: Int): Double =
+        if hi == lo then extent / 2.0 else fraction(v, lo, hi) * (extent - 2 * r) + r
+      def sx(x: Double): Double = axis(x, minX, maxX, width)
+      def sy(y: Double): Double = height - axis(y, minY, maxY, height)
       Picture.all(points.map((x, y) => Picture.marker(Point(sx(x), sy(y)), color, r)))
 
   /** A filled area chart of `values` across the width — a [[line]] closed down to the baseline. Shares
@@ -189,10 +198,10 @@ object Chart:
     if total <= 0 || palette.isEmpty then Picture.empty
     else
       val center = Point(width / 2.0, height / 2.0)
-      val radius = math.max(0.0, math.min(width, height) / 2.0 - 2)
+      val radius = math.max(0.0, math.min(width, height) / 2.0 - StrokeInset)
       // Each slice's start angle is the running total of the ones before it, so `scanLeft` states it
       // directly, with no side effect: it stays correct for any `Seq`, including a lazy or re-traversed one.
-      val starts = positive.scanLeft(-90.0)((angle, v) => angle + v / total * 360) // -90 = 12 o'clock
+      val starts = positive.scanLeft(TwelveOClockDegrees)((angle, v) => angle + v / total * 360)
       Picture.all(positive.zip(starts).zipWithIndex.map { case ((v, start), i) =>
         Picture
           .sector(center, radius, radius, start, start + v / total * 360)
@@ -227,4 +236,4 @@ object Chart:
         val idx = if hi == lo then 0 else math.min(bins - 1, (fraction(v, lo, hi) * bins).toInt)
         counts(idx) += 1
       }
-      bars(counts.toSeq, width, height, color, gap = 1)
+      bars(counts.toSeq, width, height, color, gap = HistogramBarGap)

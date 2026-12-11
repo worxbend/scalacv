@@ -171,8 +171,10 @@ class TrackingTest extends munit.ScalaCheckSuite:
   ):
     forAll(genRect, genRect): (a, b) =>
       val i = ObjectTracker.iou(a, b)
-      val inter = (Rects.pixels(a) intersect Rects.pixels(b)).size.toDouble
-      val union = (Rects.pixels(a) union Rects.pixels(b)).size.toDouble
+      val pixelsA = Rects.pixels(a)
+      val pixelsB = Rects.pixels(b)
+      val inter = (pixelsA intersect pixelsB).size.toDouble
+      val union = (pixelsA union pixelsB).size.toDouble
       val expected = if union == 0 then 0.0 else inter / union
       i == ObjectTracker.iou(b, a)
       && i >= 0 && i <= 1

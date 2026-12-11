@@ -29,8 +29,10 @@ object OpticalFlow:
   /** Good corners to track (Shi–Tomasi) — the usual seeds for [[track]].
     *
     * @throws IllegalArgumentException
-    *   if `maxPoints` is not positive, `quality` is not finite and positive, or `minDistance` is not finite
-    *   and non-negative.
+    *   if `maxPoints` is not positive, `quality` is not finite and positive, `minDistance` is not finite and
+    *   non-negative, or `image` has 2 channels (neither grey nor convertible to grey).
+    * @throws CvError.NativeCall
+    *   if corner detection fails natively.
     */
   def goodFeatures(
       image: Image,
@@ -61,6 +63,11 @@ object OpticalFlow:
 
   /** Follows `points` from `previous` to `current` with pyramidal Lucas–Kanade. The returned [[Track]]s are
     * in the same order as `points`; a point the tracker lost has `found == false` (ignore its `to`).
+    *
+    * @throws IllegalArgumentException
+    *   if `points` is non-empty and either frame has 2 channels (neither grey nor convertible to grey).
+    * @throws CvError.NativeCall
+    *   if the optical-flow step fails natively (for example, frames of different sizes).
     */
   def track(previous: Image, current: Image, points: Seq[Point]): Seq[Track] =
     if points.isEmpty then Seq.empty
@@ -91,6 +98,12 @@ object OpticalFlow:
         val kept = status.toArray
         seeds.indices.map(i => Track(seeds(i), Point.from(next(i)), kept(i) != 0))
 
-  /** Seeds good features on `previous` and tracks them into `current` — the one-call form. */
+  /** Seeds good features on `previous` and tracks them into `current` — the one-call form.
+    *
+    * @throws IllegalArgumentException
+    *   if either frame has 2 channels (neither grey nor convertible to grey).
+    * @throws CvError.NativeCall
+    *   if corner detection or the optical-flow step fails natively.
+    */
   def track(previous: Image, current: Image): Seq[Track] =
     track(previous, current, goodFeatures(previous))

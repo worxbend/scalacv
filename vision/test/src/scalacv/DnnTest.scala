@@ -93,6 +93,15 @@ class DnnTest extends munit.FunSuite:
             // The importer renames nodes but keeps the graph's declared output blob name.
             assertEquals(n.getUnconnectedOutLayersNames.toArray.toSeq, Seq("out"))
 
+  test("fromOnnx from a Path loads the same graph and reports a missing file as the String form does"):
+    val missing = "/nonexistent/scalacv/definitely-not-here.onnx"
+    assertEquals(Dnn.fromOnnx(Path.of(missing)).leftOrFail, Dnn.fromOnnx(missing).leftOrFail)
+    withTempFile("relu.onnx", TinyOnnx.relu(Seq(1, 3, Height, Width))): f =>
+      Dnn.fromOnnx(f) match
+        case Left(e) => fail(s"the generated model should load from a Path: $e", e)
+        case Right(net) =>
+          net.use(n => assertEquals(n.getUnconnectedOutLayersNames.toArray.toSeq, Seq("out")))
+
   // ----------------------------------------------------------- blobFromImage
 
   test("blobFromImage produces a 4-dimensional NCHW blob of the requested spatial size"):

@@ -118,6 +118,7 @@ final class scalacv.vision.CameraPose
   def copy(scala.collection.immutable.Seq<scala.collection.immutable.Seq<java.lang.Object>>, scala.collection.immutable.Seq<java.lang.Object>): scalacv.vision.CameraPose
   def equals(java.lang.Object): boolean
   def hashCode(): int
+  def location(): scalacv.Point3
   def position(): scala.collection.immutable.Seq<java.lang.Object>
   def productArity(): int
   def productElement(int): java.lang.Object
@@ -981,6 +982,7 @@ object scalacv.vision.Dnn
   def forward$default$3(): scala.Option<java.lang.String>
   def forward(org.opencv.dnn.Net, org.opencv.core.Mat, scala.Option<java.lang.String>): scalacv.Managed<org.opencv.core.Mat>
   def fromOnnx(java.lang.String): scala.util.Either<scalacv.CvError, scalacv.Managed<org.opencv.dnn.Net>>
+  def fromOnnx(java.nio.file.Path): scala.util.Either<scalacv.CvError, scalacv.Managed<org.opencv.dnn.Net>>
   def infer<A>(org.opencv.dnn.Net, org.opencv.core.Mat, scalacv.Size, double, scalacv.Scalar, boolean, scala.Function1<org.opencv.core.Mat, A>): A
   final def given_Releasable_Net(): scalacv.Releasable<org.opencv.dnn.Net>
 object scalacv.vision.Face
@@ -1002,6 +1004,8 @@ object scalacv.vision.FaceDetect
   def create$default$3(): float
   def create$default$4(): float
   def create(java.lang.String, scalacv.Size, float, float): scala.util.Either<scalacv.CvError, scalacv.Managed<org.opencv.objdetect.FaceDetectorYN>>
+  def create(java.nio.file.Path, scalacv.Size): scala.util.Either<scalacv.CvError, scalacv.Managed<org.opencv.objdetect.FaceDetectorYN>>
+  def create(java.nio.file.Path, scalacv.Size, float, float): scala.util.Either<scalacv.CvError, scalacv.Managed<org.opencv.objdetect.FaceDetectorYN>>
   def detect(org.opencv.objdetect.FaceDetectorYN, org.opencv.core.Mat): scala.collection.immutable.Seq<scalacv.vision.Face>
   def downloadModel(java.nio.file.Path): scala.util.Either<scalacv.CvError, java.nio.file.Path>
   def modelSpec(): scalacv.ModelSpec
@@ -1037,6 +1041,7 @@ object scalacv.vision.FaceRecognizer
   def ModelUrls(): scala.collection.immutable.Seq<java.lang.String>
   def faceRow(scalacv.vision.Face): org.opencv.core.Mat
   def load(java.lang.String): scala.util.Either<scalacv.CvError, scalacv.vision.FaceRecognizer>
+  def load(java.nio.file.Path): scala.util.Either<scalacv.CvError, scalacv.vision.FaceRecognizer>
   def modelSpec(): scalacv.ModelSpec
 object scalacv.vision.FeatureMatch
   extends java.lang.Object
@@ -1130,6 +1135,7 @@ object scalacv.vision.Localizer
   extends java.lang.Object
   implements java.io.Serializable
   def locate(scala.collection.immutable.Seq<scala.Tuple3<java.lang.Object, java.lang.Object, java.lang.Object>>, scala.collection.immutable.Seq<scalacv.Point>, scalacv.Intrinsics): scala.Option<scalacv.vision.CameraPose>
+  def locatePoints(scala.collection.immutable.Seq<scalacv.Point3>, scala.collection.immutable.Seq<scalacv.Point>, scalacv.Intrinsics): scala.Option<scalacv.vision.CameraPose>
 object scalacv.vision.LoopClosure
   extends java.lang.Object
   implements java.io.Serializable, scala.deriving.Mirror$Product

@@ -320,7 +320,9 @@ object Models:
       requestTimeout: Duration
   ): Either[CvError, Path] =
     try
-      val tmp = Files.createTempFile(target.getParent, ".model-", ".part")
+      // The absolute parent: a target resolved against `Path.of("")` is a bare file name whose own
+      // `getParent` is null, and `createTempFile` rejects a null directory.
+      val tmp = Files.createTempFile(target.toAbsolutePath.getParent, ".model-", ".part")
       val cleanup = new AutoCloseable:
         def close(): Unit =
           Files.deleteIfExists(tmp): Unit

@@ -570,6 +570,7 @@ object scalacv.graphs.Color
   def apply(int, int, int, int): scalacv.graphs.Color
   def categorical(): scala.collection.immutable.Seq<scalacv.graphs.Color>
   def clampChannel(int): int
+  def clampChannel(long): int
   def clampUnitChecked(java.lang.String, double): double
   def fromProduct(scala.Product): scalacv.graphs.Color
   def gray(int): scalacv.graphs.Color
@@ -785,12 +786,11 @@ object scalacv.graphs.PictureStyle
 object scalacv.graphs.PictureTraversal
   extends java.lang.Object
   implements java.io.Serializable
+  def foldLeft<B>(scalacv.graphs.Picture, B, scala.Function3<B, scalacv.graphs.RenderPrimitive, scalacv.graphs.PictureStyle, B>): B
   def foreach(scalacv.graphs.Picture, scala.Function2<scalacv.graphs.RenderPrimitive, scalacv.graphs.PictureStyle, scala.runtime.BoxedUnit>): void
 object scalacv.graphs.Rejected
   extends java.lang.Object
   implements java.io.Serializable
-  def finite(scalacv.Point): boolean
-  def firstInvalid<A>(scala.collection.immutable.Seq<A>, scala.Function1<A, java.lang.Object>): java.lang.String
   def requireAll<A>(scala.collection.immutable.Seq<A>, java.lang.String, scala.Function1<A, java.lang.Object>): void
   def requireRadius(double): void
 object scalacv.graphs.RenderPrimitive

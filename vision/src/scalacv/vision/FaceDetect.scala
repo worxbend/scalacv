@@ -183,6 +183,12 @@ object FaceDetect:
   val modelSpec: ModelSpec =
     ModelSpec(ModelFileName, ModelUrls, ModelSha256, sizeBytes = Some(ModelSizeBytes))
 
+  /** The `scoreThreshold` [[create]] uses when none is given — OpenCV's own default. */
+  private val DefaultScoreThreshold = 0.9f
+
+  /** The `nmsThreshold` [[create]] uses when none is given. */
+  private val DefaultNmsThreshold = 0.3f
+
   /** Builds a detector from an ONNX model on disk.
     *
     * `inputSize` is required by the constructor but does not constrain what you may later detect on:
@@ -209,8 +215,8 @@ object FaceDetect:
   def create(
       modelPath: String,
       inputSize: Size,
-      scoreThreshold: Float = 0.9f,
-      nmsThreshold: Float = 0.3f
+      scoreThreshold: Float = DefaultScoreThreshold,
+      nmsThreshold: Float = DefaultNmsThreshold
   ): Either[CvError, Managed[FaceDetectorYN]] =
     // OpenCV takes the input size in whole pixels, so the check is on the truncated extents: Size(0.5, 0.5)
     // is positive as Doubles and 0x0 to the detector.
@@ -242,6 +248,27 @@ object FaceDetect:
         FaceDetectorYN.create(modelPath, "", inputSize.toCv, scoreThreshold, nmsThreshold)
       )
       .map(Managed(_))
+
+  /** [[create]] from a `java.nio.file.Path` — the same detector, failures and ownership as the `String` form.
+    *
+    * @throws IllegalArgumentException
+    *   if `inputSize` has a side that truncates to zero pixels or a threshold is outside `[0, 1]`.
+    */
+  def create(
+      modelPath: Path,
+      inputSize: Size,
+      scoreThreshold: Float,
+      nmsThreshold: Float
+  ): Either[CvError, Managed[FaceDetectorYN]] =
+    create(modelPath.toString, inputSize, scoreThreshold, nmsThreshold)
+
+  /** [[create]] from a `java.nio.file.Path` with the default thresholds (score 0.9, NMS 0.3).
+    *
+    * @throws IllegalArgumentException
+    *   if `inputSize` has a side that truncates to zero pixels.
+    */
+  def create(modelPath: Path, inputSize: Size): Either[CvError, Managed[FaceDetectorYN]] =
+    create(modelPath, inputSize, DefaultScoreThreshold, DefaultNmsThreshold)
 
   /** Detects every face in `image`.
     *

@@ -79,7 +79,7 @@ object VisualOdometry:
     */
   def estimateCandidates(from: Seq[Point], to: Seq[Point], intrinsics: Intrinsics): Seq[CameraMotion] =
     require(from.size == to.size, s"from and to must be the same length, got ${from.size} and ${to.size}")
-    if from.size < MinCorrespondences || !(from ++ to).forall(p => p.x.isFinite && p.y.isFinite) ||
+    if from.size < MinCorrespondences || !(from ++ to).forall(_.isFinite) ||
       from.distinct.size < MinCorrespondences || to.distinct.size < MinCorrespondences ||
       from.zip(to).forall((a, b) => math.hypot(a.x - b.x, a.y - b.y) < StaticTolerance)
     then Seq.empty

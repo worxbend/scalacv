@@ -33,7 +33,7 @@ final case class Color(red: Int, green: Int, blue: Int, alpha: Int = 255):
     */
   def fadeOut(amount: Double): Color =
     require(!amount.isNaN, s"fade amount must not be NaN, got $amount")
-    withAlpha((alpha * (1 - amount)).round.toInt)
+    copy(alpha = Color.clampChannel((alpha * (1 - amount)).round))
 
   /** Mixes `amount` (`[0, 1]`) of `other` into this colour; an out-of-range or infinite `amount` clamps.
     *
@@ -138,6 +138,9 @@ object Color:
   /** Clamps a channel value into `[0, 255]`. */
   private[graphs] def clampChannel(v: Int): Int = math.max(0, math.min(255, v))
 
+  // Clamps before narrowing: a rounded Double can exceed Int range and wrap on `.toInt`.
+  private[graphs] def clampChannel(v: Long): Int = math.max(0L, math.min(255L, v)).toInt
+
   def rgb(red: Int, green: Int, blue: Int): Color = Color(red, green, blue)
   def rgba(red: Int, green: Int, blue: Int, alpha: Int): Color = Color(red, green, blue, alpha)
 
@@ -219,5 +222,5 @@ object Color:
   */
 extension (self: Scalar)
   def toColor: Color =
-    def channel(v: Double): Int = Color.clampChannel(v.round.toInt)
+    def channel(v: Double): Int = Color.clampChannel(v.round)
     Color(red = channel(self.v2), green = channel(self.v1), blue = channel(self.v0))

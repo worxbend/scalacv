@@ -17,7 +17,7 @@ object PictureBoundsBench:
     OpenCv.load()
 
     val counts = Seq(50, 100, 200, 400)
-    val shapes = (0 until 400).map(i => Picture.circle(Point(0, 0), 5 + (i % 7))).toVector
+    val shapes = (0 until counts.max).map(i => Picture.circle(Point(0, 0), 5 + (i % 7))).toVector
 
     val results =
       for n <- counts yield

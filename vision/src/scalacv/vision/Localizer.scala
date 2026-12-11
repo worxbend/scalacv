@@ -1,5 +1,7 @@
 package scalacv.vision
 
+import scala.annotation.targetName
+
 import scalacv.*
 
 /** A camera's absolute pose: the 3×3 rotation and 3-vector translation that map world points into the camera
@@ -12,6 +14,11 @@ final case class CameraPose(rotation: Seq[Seq[Double]], translation: Seq[Double]
 
   /** The camera's position in world coordinates, `-Rᵀ·t`. */
   def position: Seq[Double] = transform.inverse.translation
+
+  /** [[position]] as a [[Point3]], in the map's units. */
+  def location: Point3 =
+    val world = position
+    Point3(world(0), world(1), world(2))
 
 object CameraPose:
 
@@ -49,8 +56,9 @@ object Localizer:
     * @throws IllegalArgumentException
     *   if `worldPoints` and `imagePoints` differ in length.
     */
+  @targetName("locatePoints")
   def locate(
-      worldPoints: Seq[(Double, Double, Double)],
+      worldPoints: Seq[Point3],
       imagePoints: Seq[Point],
       intrinsics: Intrinsics
   ): Option[CameraPose] =
@@ -70,7 +78,7 @@ object Localizer:
       // inputs and let the same assertion through.
       Pnp
         .solve(
-          worldPoints.map((x, y, z) => Point3(x, y, z)),
+          worldPoints,
           imagePoints,
           intrinsics,
           PnpSolver.Iterative
@@ -82,3 +90,19 @@ object Localizer:
         }
         .toOption
         .flatten
+
+  /** The camera pose from `worldPoints` (3D map points as `(x, y, z)` tuples) and their `imagePoints` — the
+    * tuple form of the `Seq[Point3]` overload, which documents the solver, the acceptance gate and every case
+    * that answers `None`.
+    *
+    * @param intrinsics
+    *   the pinhole camera model, including any lens distortion — use [[Intrinsics.approx]] when uncalibrated.
+    * @throws IllegalArgumentException
+    *   if `worldPoints` and `imagePoints` differ in length.
+    */
+  def locate(
+      worldPoints: Seq[(Double, Double, Double)],
+      imagePoints: Seq[Point],
+      intrinsics: Intrinsics
+  ): Option[CameraPose] =
+    locate(worldPoints.map((x, y, z) => Point3(x, y, z)), imagePoints, intrinsics)

@@ -1,5 +1,7 @@
 package scalacv.graphs
 
+import scala.annotation.tailrec
+
 import scalacv.*
 
 /** Backend-neutral drawing commands in image coordinates. Transforms have already been applied; text stays
@@ -50,27 +52,33 @@ trait Renderer:
 
 private[graphs] object PictureTraversal:
   def foreach(picture: Picture)(draw: (RenderPrimitive, PictureStyle) => Unit): Unit =
-    var pending = List((picture, Affine.identity, PictureStyle()))
-    while pending.nonEmpty do
-      val (current, tf, style) = pending.head
-      pending = pending.tail
-      current match
-        case Picture.Empty => ()
-        case Picture.Over(top, bottom) =>
-          pending = (bottom, tf, style) :: (top, tf, style) :: pending
-        case Picture.Styled(child, patch) => pending = (child, tf, patch(style)) :: pending
-        case Picture.Transformed(child, affine) => pending = (child, tf.compose(affine), style) :: pending
-        case Picture.Leaf(prim) => resolve(prim, tf, style)(draw)
+    foldLeft(picture)(())((_, primitive, style) => draw(primitive, style))
 
-  private def resolve(prim: Picture.Prim, tf: Affine, style: PictureStyle)(
-      draw: (RenderPrimitive, PictureStyle) => Unit
-  ): Unit =
+  /** Folds `f` over the resolved primitives in painter's order, bottom first. Iterative over an explicit
+    * stack, so deeply nested pictures cannot overflow the call stack.
+    */
+  def foldLeft[B](picture: Picture)(z: B)(f: (B, RenderPrimitive, PictureStyle) => B): B =
+    @tailrec def loop(pending: List[(Picture, Affine, PictureStyle)], acc: B): B =
+      pending match
+        case Nil => acc
+        case (current, tf, style) :: rest =>
+          current match
+            case Picture.Empty => loop(rest, acc)
+            case Picture.Over(top, bottom) => loop((bottom, tf, style) :: (top, tf, style) :: rest, acc)
+            case Picture.Styled(child, patch) => loop((child, tf, patch(style)) :: rest, acc)
+            case Picture.Transformed(child, affine) => loop((child, tf.compose(affine), style) :: rest, acc)
+            case Picture.Leaf(prim) =>
+              val (primitive, resolved) = resolve(prim, tf, style)
+              loop(rest, f(acc, primitive, resolved))
+    loop(List((picture, Affine.identity, PictureStyle())), z)
+
+  private def resolve(prim: Picture.Prim, tf: Affine, style: PictureStyle): (RenderPrimitive, PictureStyle) =
     import Picture.Prim.*
     prim match
       case Circle(center, radius) =>
         val r = radius * tf.scaleFactor
         require(r.isFinite, s"transformed radius must be finite, got $r")
-        draw(RenderPrimitive.Circle(tf(center), r), style)
+        (RenderPrimitive.Circle(tf(center), r), style)
       case Quad(rect) =>
         val corners = Seq(
           Point(rect.x.toDouble, rect.y.toDouble),
@@ -78,9 +86,9 @@ private[graphs] object PictureTraversal:
           Point(rect.x.toDouble + rect.width, rect.y.toDouble + rect.height),
           Point(rect.x.toDouble, rect.y.toDouble + rect.height)
         ).map(tf.apply)
-        draw(RenderPrimitive.Path(corners, closed = true), style)
-      case Path(points, closed) => draw(RenderPrimitive.Path(points.map(tf.apply), closed), style)
+        (RenderPrimitive.Path(corners, closed = true), style)
+      case Path(points, closed) => (RenderPrimitive.Path(points.map(tf.apply), closed), style)
       case Text(text, at) =>
         val scale = style.fontScale * tf.scaleFactor
         require(scale.isFinite && scale >= 0, s"text scale must be finite and non-negative, got $scale")
-        draw(RenderPrimitive.Text(text, tf(at)), style.copy(fontScale = scale))
+        (RenderPrimitive.Text(text, tf(at)), style.copy(fontScale = scale))

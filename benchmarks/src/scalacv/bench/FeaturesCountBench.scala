@@ -33,14 +33,13 @@ object FeaturesCountBench:
   private def hash(counts: Seq[Int]): Long =
     counts.foldLeft(0xcbf29ce484222325L)((h, count) => (h ^ count.toLong) * 0x100000001b3L)
 
-  /** The default ORB feature budget, timed with more iterations because each call is cheaper. */
-  private val DefaultBudget = 500
+  /** An ORB feature budget and the timed iterations it gets. */
+  private final case class Budget(features: Int, iterations: Int)
 
-  /** A larger feature budget, to show how the saving scales with descriptor count. */
-  private val LargeBudget = 2000
-
-  private val DefaultBudgetIterations = 2000
-  private val LargeBudgetIterations = 500
+  /** The default 500-feature ORB budget, timed with more iterations because each call is cheaper; then a
+    * larger 2000-feature budget, to show how the saving scales with descriptor count.
+    */
+  private val Budgets = Seq(Budget(500, 2000), Budget(2000, 500))
 
   /** Untimed calls of each path before timing either. */
   private val WarmupCalls = 500
@@ -69,13 +68,13 @@ object FeaturesCountBench:
     System.nanoTime() - start
 
   /** Times both paths in alternating pairs and reports them with the paired saving. */
-  private def time(a: Descriptors, b: Descriptors, budget: Int): Unit =
+  private def time(a: Descriptors, b: Descriptors, budget: Budget): Unit =
     // Warm both paths together before timing either.
     for _ <- 0 until WarmupCalls do
       Bench.blackhole(Features.matches(a, b).size)
       Bench.blackhole(Features.countMatches(a, b))
 
-    val iterations = if budget == DefaultBudget then DefaultBudgetIterations else LargeBudgetIterations
+    val iterations = budget.iterations
     val sortedSamples = new Array[Long](iterations)
     val countSamples = new Array[Long](iterations)
 
@@ -88,13 +87,16 @@ object FeaturesCountBench:
         countSamples(i) = elapsed(Features.countMatches(a, b))
         sortedSamples(i) = elapsed(Features.matches(a, b).size)
 
-    val sorted = Bench.Result.fromSamples(s"matches.size n=$budget", sortedSamples)
-    val count = Bench.Result.fromSamples(s"countMatches n=$budget", countSamples)
+    val sorted = Bench.Result.fromSamples(s"matches.size n=${budget.features}", sortedSamples)
+    val count = Bench.Result.fromSamples(s"countMatches n=${budget.features}", countSamples)
     val difference = Bench.Result.fromSamples(
       "paired sorted - count (positive wins)",
       sortedSamples.zip(countSamples).map(_ - _)
     )
-    Bench.report(s"ORB count-only matching, budget=$budget (alternating pairs)", Seq(sorted, count))
+    Bench.report(
+      s"ORB count-only matching, budget=${budget.features} (alternating pairs)",
+      Seq(sorted, count)
+    )
     println(f"paired saving=${difference.meanMicros}%.2f µs ± ${difference.ci95Micros}%.2f (95%%)")
     println(f"count reduction=${100.0 * difference.meanNs / sorted.meanNs}%.2f%%")
 
@@ -117,8 +119,8 @@ object FeaturesCountBench:
         println(s"JVM allocated bytes/call: matches.size=$sortedPerCall countMatches=$countPerCall")
       case _ => println("JVM allocation counter unavailable")
 
-  private def compare(a: Descriptors, b: Descriptors, budget: Int): Unit =
-    verify(a, b, budget)
+  private def compare(a: Descriptors, b: Descriptors, budget: Budget): Unit =
+    verify(a, b, budget.features)
     time(a, b, budget)
     reportAllocation(a, b)
 
@@ -132,11 +134,11 @@ object FeaturesCountBench:
         .Manager: use =>
           val aImage = use(scene(0, 0))
           val bImage = use(scene(5, 3))
-          for budget <- Seq(DefaultBudget, LargeBudget) do
+          for budget <- Budgets do
             Using
               .Manager: descriptors =>
-                val a = descriptors(Features.detect(aImage, budget))
-                val b = descriptors(Features.detect(bImage, budget))
+                val a = descriptors(Features.detect(aImage, budget.features))
+                val b = descriptors(Features.detect(bImage, budget.features))
                 compare(a, b, budget)
               .get
         .get

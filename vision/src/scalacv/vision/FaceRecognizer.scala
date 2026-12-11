@@ -1,5 +1,7 @@
 package scalacv.vision
 
+import java.nio.file.Path
+
 import org.opencv.core.{CvType, Mat}
 import org.opencv.objdetect.FaceRecognizerSF
 
@@ -210,6 +212,9 @@ object FaceRecognizer:
         missingDetails = "no such file — supply the SFace ONNX model path"
       )(FaceRecognizerSF.create(modelPath, ""))
       .map(sf => new FaceRecognizer(Managed(sf)))
+
+  /** [[load]] from a `java.nio.file.Path` — the same recognizer and failures as the `String` form. */
+  def load(modelPath: Path): Either[CvError, FaceRecognizer] = load(modelPath.toString)
 
   /** The 1×15 detection row SFace's `alignCrop` expects: box, five landmarks, score — the YuNet output format
     * reconstructed from a decoded [[Face]]. The layout constants come from [[FaceDetect]] — the one place the

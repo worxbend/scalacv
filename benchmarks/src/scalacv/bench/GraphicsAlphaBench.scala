@@ -1,5 +1,7 @@
 package scalacv.bench
 
+import scala.util.Using
+
 import scalacv.*
 import scalacv.graphs.*
 
@@ -28,8 +30,8 @@ object GraphicsAlphaBench:
         val iters = Bench.iterationsFor(w, uhd = 800, fhd = 2500, vga = 8000)
         val pic = shape(a)
         Bench.measure(f"draw $name%-11s ${w}x$h", warmup = iters / 3, iterations = iters):
-          val img = Image.blank(w, h, Color.DarkGray.toBgrScalar).draw(pic)
-          try Bench.blackhole(img.width)
-          finally img.close()
+          Using.resource(Image.blank(w, h, Color.DarkGray.toBgrScalar).draw(pic))(img =>
+            Bench.blackhole(img.width)
+          )
 
     Bench.report("Graphics.alpha overhead (small shape, growing canvas)", results)

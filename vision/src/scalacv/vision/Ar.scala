@@ -10,6 +10,9 @@ import scalacv.*
   * `rvec` is a Rodrigues axis-angle vector in radians; `tvec` uses the object's units (metres for a
   * metre-sized marker). The constructor/accessors stay in OpenCV's familiar vector representation;
   * [[transform]] supplies shared immutable geometry math without allocating native resources.
+  *
+  * @throws IllegalArgumentException
+  *   if `rvec` or `tvec` is not exactly three finite components.
   */
 final case class Pose3D(rvec: Seq[Double], tvec: Seq[Double]):
 
@@ -83,12 +86,15 @@ object Ar:
         // readColumn copies the rotation and translation out into Seq[Double] before rvec/tvec are released.
         Pose3D(Mats.readColumn(rvec, 3), Mats.readColumn(tvec, 3))
       }
-      .fold(throw _, identity)
+      .getOrThrow
 
   /** Projects model `points` (in the marker's frame) to pixel coordinates through `pose` and the camera.
     *
     * As with [[estimatePose]], every Mat is owned for the duration of the call and freed before it returns,
     * including when a native call or an allocation throws; the returned [[Point]]s are copies.
+    *
+    * @throws CvError.NativeCall
+    *   if `projectPoints` fails natively.
     */
   def project(points: Seq[Point3], pose: Pose3D, intrinsics: Intrinsics): Seq[Point] =
     projectVectors(points, pose.rvec, pose.tvec, intrinsics)
@@ -96,6 +102,9 @@ object Ar:
   /** Projects source-frame points through an object-to-camera transform. Translation and points must use the
     * same units; a monocular motion direction needs scale recovery before metric projection. Native
     * conversion and ownership are scoped exactly as in the [[Pose3D]] overload.
+    *
+    * @throws CvError.NativeCall
+    *   if `projectPoints` fails natively.
     */
   def project(points: Seq[Point3], transform: RigidTransform, intrinsics: Intrinsics): Seq[Point] =
     projectVectors(points, transform.rotationVector, transform.translation, intrinsics)
@@ -180,7 +189,8 @@ extension (img: Image)
   /** Draws a 3D coordinate frame at every marker's pose — the classic "is my pose right?" overlay. X is red,
     * Y green, Z blue (pointing out of the tag toward the camera). `markerLength` is the tag's real side; the
     * axes are drawn at `axisLength`, or at half the side when it is `None`. Markers the solver declines are
-    * dropped.
+    * dropped. Consumes this image and returns the annotated one. A precondition or marker-detection failure
+    * leaves the image with the caller; a failure while drawing releases it.
     *
     * @throws IllegalArgumentException
     *   if `axisLength` is not finite, or a marker is found and `markerLength` is not finite and positive.
@@ -203,7 +213,8 @@ extension (img: Image)
 
   /** Draws a wireframe cube standing on every marker, sized to the marker's side when `size` is `None` — the
     * "hello world" of marker AR. Consumes this image and returns the annotated one. Markers the solver
-    * declines are dropped.
+    * declines are dropped. A precondition or marker-detection failure leaves the image with the caller; a
+    * failure while drawing releases it.
     *
     * @throws IllegalArgumentException
     *   if `size` is not finite, or a marker is found and `markerLength` is not finite and positive.

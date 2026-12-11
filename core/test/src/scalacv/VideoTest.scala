@@ -325,6 +325,19 @@ class VideoTest extends SuiteTempDirectories:
         // the same use-after-release Managed guards against — proof the batch was released.
         imgs.foreach(img => intercept[IllegalStateException](img.mat))
 
+  test("Camera.taking closes every frame when the block throws"):
+    val file = writeFixtureVideo()
+    val failure = IllegalStateException("block")
+    var seen: Seq[Image] = Seq.empty
+    val observed = intercept[IllegalStateException]:
+      Camera.usingFile(file.toString): cam =>
+        cam.taking(3): imgs =>
+          seen = imgs
+          throw failure
+    assert(observed eq failure)
+    assertEquals(seen.size, 3)
+    seen.foreach(img => intercept[IllegalStateException](img.mat))
+
   test("frames refuses a capture that is not open"):
     val capture = VideoCapture()
     try intercept[IllegalArgumentException](Video.frames(capture)(_.size))

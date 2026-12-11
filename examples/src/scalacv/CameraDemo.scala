@@ -30,7 +30,7 @@ import scala.util.Using
           val frame = Image
             .blank(width, height, Scalar(30, 30, 30))
             .drawCircle(Point(20 + i * 8, height / 2), 18, Scalar.White, Thickness.Filled)
-          Using.resource(frame)(f => rec.write(f).fold(throw _, identity))
+          Using.resource(frame)(f => rec.write(f).getOrThrow)
 
     // 2. Read it back and pipe each frame through an edge transform into a second clip.
     val written = recorded.flatMap: _ =>

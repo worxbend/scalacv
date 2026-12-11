@@ -71,7 +71,7 @@ object Dash:
 private[graphs] final case class Affine(a: Double, b: Double, c: Double, d: Double, e: Double, f: Double):
   def apply(p: Point): Point =
     val result = Point(a * p.x + b * p.y + c, d * p.x + e * p.y + f)
-    require(result.x.isFinite && result.y.isFinite, s"transformed coordinates must be finite, got $result")
+    require(result.isFinite, s"transformed coordinates must be finite, got $result")
     result
 
   /** This transform applied after `inner`: `p ↦ this(inner(p))`. */
@@ -276,7 +276,7 @@ object Picture:
     */
   def circle(center: Point, radius: Double): Picture =
     Rejected.requireRadius(radius)
-    require(Rejected.finite(center), s"circle center must be finite, got $center")
+    require(center.isFinite, s"circle center must be finite, got $center")
     Leaf(Prim.Circle(center, radius))
 
   /** The outline of `rect`, a closed shape that fills. */
@@ -295,7 +295,7 @@ object Picture:
     *   if any point is not finite.
     */
   def polyline(points: Seq[Point], closed: Boolean = false): Picture =
-    Rejected.requireAll(points, "path coordinates must be finite")(Rejected.finite)
+    Rejected.requireAll(points, "path coordinates must be finite")(_.isFinite)
     Leaf(Prim.Path(points, closed))
 
   /** A closed path through `points`, which fills.
@@ -311,7 +311,7 @@ object Picture:
     *   if `at` is not finite.
     */
   def text(text: String, at: Point): Picture =
-    require(Rejected.finite(at), s"text anchor must be finite, got $at")
+    require(at.isFinite, s"text anchor must be finite, got $at")
     Leaf(Prim.Text(text, at))
 
   /** An ellipse with semi-axes `rx`/`ry`, `rotation` degrees turned. A closed shape, so it fills and dashes
@@ -373,7 +373,7 @@ object Picture:
       (Point(l + r, b - r), 90.0, 180.0), // bottom-left
       (Point(l + r, t + r), 180.0, 270.0) // top-left
     )
-    polygon(corners.flatMap((c, s, e) => ellipsePoints(c, r, r, 0, s, e, 12)))
+    polygon(corners.flatMap((c, s, e) => ellipsePoints(c, r, r, 0, s, e, RoundedCornerSegments)))
 
   /** A cubic Bézier curve through the two endpoints, pulled toward the two control points.
     *
@@ -423,6 +423,9 @@ object Picture:
       fontScale: Double = 0.5,
       font: Font = Font.Simplex
   ): Picture = PictureLayout.openCv.label(text, at, textColor, background, padding, fontScale, font)
+
+  /** Vertices per quarter-circle corner of a [[roundedRectangle]]: smooth at typical radii, cheap to draw. */
+  private val RoundedCornerSegments = 12
 
   /** Points along an elliptical arc from `startDegrees` to `endDegrees`, rotated `rotation` degrees. */
   private def ellipsePoints(

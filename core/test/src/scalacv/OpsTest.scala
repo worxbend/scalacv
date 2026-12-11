@@ -312,6 +312,20 @@ class OpsTest extends munit.FunSuite:
       val e = intercept[IllegalArgumentException](grey.erode(radius))
       assert(e.getMessage.contains(radius.toString), e.getMessage)
 
+  test("erode, dilate and morphology reject a zero radius or zero iterations, naming the value"):
+    withImages: (_, grey) =>
+      val rejected: Seq[(String, () => Managed[Mat])] = Seq(
+        "erode radius" -> (() => grey.erode(radius = 0)),
+        "erode iterations" -> (() => grey.erode(iterations = 0)),
+        "dilate radius" -> (() => grey.dilate(radius = 0)),
+        "dilate iterations" -> (() => grey.dilate(iterations = 0)),
+        "morphologyEx radius" -> (() => grey.morphology(MorphOp.Open, radius = 0)),
+        "morphologyEx iterations" -> (() => grey.morphology(MorphOp.Open, iterations = 0))
+      )
+      for (parameter, call) <- rejected do
+        val e = intercept[IllegalArgumentException](call().release())
+        assert(e.getMessage.contains(parameter) && e.getMessage.endsWith("got 0"), e.getMessage)
+
   test("convertScaleAbs turns a signed derivative back into 8-bit unsigned"):
     withImages: (_, grey) =>
       scoped: use =>

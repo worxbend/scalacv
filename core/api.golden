@@ -643,6 +643,7 @@ final class scalacv.Point
   def distanceTo(scalacv.Point): double
   def equals(java.lang.Object): boolean
   def hashCode(): int
+  def isFinite(): boolean
   def productArity(): int
   def productElement(int): java.lang.Object
   def productElementName(int): java.lang.String
@@ -720,7 +721,7 @@ final class scalacv.PolarLineWithVotes
 final class scalacv.Recorder
   extends java.lang.Object
   implements java.lang.AutoCloseable
-  def <init>(scalacv.Managed<org.opencv.videoio.VideoWriter>, scalacv.Size): void
+  def <init>(scalacv.Managed<org.opencv.videoio.VideoWriter>, scalacv.Size, java.lang.String, boolean): void
   def close(): void
   def size(): scalacv.Size
   def write(org.opencv.core.Mat): scala.util.Either<scalacv.CvError, scala.runtime.BoxedUnit>
@@ -1169,6 +1170,7 @@ object scalacv.Cv
 object scalacv.CvError
   extends java.lang.Object
   implements java.io.Serializable, scala.deriving.Mirror$Sum
+  def getOrThrow<A>(scala.util.Either<scalacv.CvError, A>): A
   def ordinal(scalacv.CvError): int
   static final val CalibrationFailed: scalacv.CvError$CalibrationFailed$
   static final val DecodeFailed: scalacv.CvError$DecodeFailed$

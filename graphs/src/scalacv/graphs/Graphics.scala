@@ -1,6 +1,8 @@
 package scalacv.graphs
 
-import org.opencv.core.{Core, Mat, MatOfPoint, Scalar as CvScalar}
+import scala.annotation.tailrec
+
+import org.opencv.core.{Core, Mat, Scalar as CvScalar}
 import org.opencv.imgproc.Imgproc
 
 import scalacv.*
@@ -49,12 +51,12 @@ private[graphs] object Graphics:
         val r = radius.round.toInt
         lazy val roi = roiOf(PictureLayout.circleCorners(c, r.toDouble), style.strokeWidth, mat)
         style.fill.foreach(col =>
-          alpha(mat, col.alpha, roi)(m => Imgproc.circle(m, c.toCv, r, cvColor(col), -1, lineType(style)))
+          alpha(mat, col, roi)(m => Imgproc.circle(m, c.toCv, r, cvColor(col), -1, lineType(style)))
         )
         style.strokeColor.foreach: col =>
           style.dash match
             case None =>
-              alpha(mat, col.alpha, roi)(m =>
+              alpha(mat, col, roi)(m =>
                 Imgproc.circle(m, c.toCv, r, cvColor(col), style.strokeWidth, lineType(style))
               )
             case Some(_) => strokePath(mat, circlePolygon(c, r), closed = true, col, style)
@@ -65,7 +67,7 @@ private[graphs] object Graphics:
         style.strokeColor.foreach: col =>
           val scale = style.fontScale
           val m = OpenCvRenderer.textMeasurer.measure(txt, style.font, scale)
-          alpha(mat, col.alpha, roiOf(PictureLayout.textCorners(p, m), style.strokeWidth, mat)): dst =>
+          alpha(mat, col, roiOf(PictureLayout.textCorners(p, m), style.strokeWidth, mat)): dst =>
             Imgproc.putText(
               dst,
               txt,
@@ -77,19 +79,16 @@ private[graphs] object Graphics:
               lineType(style)
             )
 
-  /** Runs `paint` with real per-shape transparency: opaque draws straight to `mat`; a translucent one paints
-    * the shape opaquely onto `mat` and blends only `roi` — the region the paint can touch — back toward the
-    * pixels it covered, so a small shape on a large canvas no longer clones and blends the whole image.
+  /** Runs `paint` with `color`'s transparency. An opaque colour draws straight to `mat` and never evaluates
+    * `roi`. A translucent one paints the shape opaquely onto `mat`, then blends `roi` back toward the pixels
+    * it covered: `covered·t + original·(1-t)` per pixel, with `t = color.alpha / 255`.
     *
-    * This is bit-identical to blending the whole image: the arithmetic per pixel is unchanged (`covered·t +
-    * original·(1-t)` where painted, `original` elsewhere), and `roi` is a conservative superset of the
-    * painted pixels (see [[roiOf]]). Outside `roi` nothing is painted and nothing is blended, exactly as
-    * before. When `roi` is the whole image (a shape that fills the canvas) this degenerates to the old
-    * clone-and-blend with one extra submat header.
+    * `roi` must contain every pixel `paint` can touch (see [[roiOf]]); pixels outside it are neither painted
+    * nor blended, so the result equals blending the whole image.
     */
-  private def alpha(mat: Mat, a: Int, roi: => Rect)(paint: Mat => Unit): Unit =
-    if a >= 255 then paint(mat)
-    else blendWithin(mat, a / 255.0, roi)(paint)
+  private def alpha(mat: Mat, color: Color, roi: => Rect)(paint: Mat => Unit): Unit =
+    if color.opaque then paint(mat)
+    else blendWithin(mat, color.alpha / 255.0, roi)(paint)
 
   /** The translucent half of [[alpha]]: `region` is evaluated once, by the caller, only when blending. */
   private def blendWithin(mat: Mat, t: Double, region: Rect)(paint: Mat => Unit): Unit =
@@ -115,11 +114,7 @@ private[graphs] object Graphics:
     * off-canvas) tells [[alpha]] there is nothing to blend.
     */
   private def roiOf(points: Seq[Point], strokeWidth: Int, mat: Mat): Rect =
-    // No points means nothing to blend. Without this the sentinels below survive untouched and the clamped
-    // corners come out crossed (x0 = cols, x1 = 0), i.e. a negative-extent Rect, whose `require` would throw
-    // an IllegalArgumentException from inside a draw. Today every caller filters short paths out first, so
-    // this is a guard on the type rather than on a live bug — but it is one line, and the alternative
-    // failure mode is an exception nobody would connect to an empty input.
+    // No points have no enclosing box; an empty Rect tells [[alpha]] there is nothing to blend.
     if points.isEmpty then Rect(0, 0, 0, 0)
     else roiAround(points, strokeWidth, mat)
 
@@ -135,10 +130,8 @@ private[graphs] object Graphics:
   private def fillPoly(mat: Mat, points: Seq[Point], col: Color, style: PictureStyle): Unit =
     Rejected.requireAll(points, "polygon vertex exceeds raster range")(inRasterRange)
     if points.sizeIs >= 3 then
-      alpha(mat, col.alpha, roiOf(points, style.strokeWidth, mat)): m =>
-        Managed.use(MatOfPoint()): poly =>
-          poly.fromArray(points.map(_.toCv)*)
-          Imgproc.fillPoly(m, java.util.List.of(poly), cvColor(col), lineType(style))
+      alpha(mat, col, roiOf(points, style.strokeWidth, mat)): m =>
+        DrawOps.withPolygons(Seq(points))(polys => Imgproc.fillPoly(m, polys, cvColor(col), lineType(style)))
 
   private def strokePath(
       mat: Mat,
@@ -151,7 +144,7 @@ private[graphs] object Graphics:
       val segments = if closed then points.zip(points.drop(1) :+ points.head) else points.zip(points.drop(1))
       val color = cvColor(col)
       val lt = lineType(style)
-      alpha(mat, col.alpha, roiOf(points, style.strokeWidth, mat)): m =>
+      alpha(mat, col, roiOf(points, style.strokeWidth, mat)): m =>
         style.dash match
           case None =>
             segments.foreach((s, e) =>
@@ -222,7 +215,7 @@ private[graphs] object Graphics:
       // skip raster work and advance phase. Checking length also protects phase on following edges.
       if end >= start then
         require(
-          math.ulp(length) <= 0.25,
+          math.ulp(length) <= MinDashResolution,
           s"dash clipping exceeds floating-point resolution, got length $length"
         )
       if end > start then
@@ -231,12 +224,19 @@ private[graphs] object Graphics:
         // A widened interval must not schedule unbounded work either.
         val maxVisible = math.hypot(mat.cols.toDouble + 2 * margin, mat.rows.toDouble + 2 * margin)
         require(
-          visible <= maxVisible * 1.01,
+          visible <= maxVisible * VisibleLengthSlack,
           s"dash clipping exceeds floating-point resolution, got visible length $visible"
         )
-        require(Rejected.finite(anchor), s"dash clipping must produce finite coordinates, got $anchor")
+        require(anchor.isFinite, s"dash clipping must produce finite coordinates, got $anchor")
         emitDashes(mat, anchor, unit, visible, (phase + start % period) % period, stroke)
     (phase + length % period) % period
+
+  /** Coarsest distance step, in pixels, at which a potentially visible dash edge is still clipped reliably.
+    */
+  private val MinDashResolution = 0.25
+
+  /** Tolerance on the canvas diagonal for floating-point growth of a clipped dash interval. */
+  private val VisibleLengthSlack = 1.01
 
   /** Draws the "on" runs of `stroke`'s dash along `visible` pixels from `anchor` in unit `direction`,
     * starting `startPhase` into the dash period.
@@ -252,16 +252,15 @@ private[graphs] object Graphics:
     val dash = stroke.dash
     val period = stroke.period
     def at(distance: Double): Point = along(anchor, direction, distance)
-    var pos = 0.0
-    var localPhase = startPhase
-    while pos < visible do
-      val on = localPhase < dash.on
-      val remaining = if on then dash.on - localPhase else period - localPhase
-      val next = math.min(visible, pos + remaining)
-      require(next > pos, s"dash geometry exceeds floating-point resolution, got position $pos")
-      if on then Imgproc.line(mat, at(pos).toCv, at(next).toCv, stroke.color, stroke.width, stroke.lineType)
-      pos = next
-      localPhase = if on then dash.on.toDouble else 0.0
+    @tailrec def loop(pos: Double, phase: Double): Unit =
+      if pos < visible then
+        val on = phase < dash.on
+        val remaining = if on then dash.on - phase else period - phase
+        val next = math.min(visible, pos + remaining)
+        require(next > pos, s"dash geometry exceeds floating-point resolution, got position $pos")
+        if on then Imgproc.line(mat, at(pos).toCv, at(next).toCv, stroke.color, stroke.width, stroke.lineType)
+        loop(next, if on then dash.on.toDouble else 0.0)
+    loop(0.0, startPhase)
 
   private def clipDashInterval(
       from: Point,
@@ -270,19 +269,25 @@ private[graphs] object Graphics:
       mat: Mat,
       margin: Double
   ): (Double, Double) =
-    var start = 0.0
-    var end = length
-    def clip(origin: Double, direction: Double, low: Double, high: Double): Unit =
-      if direction == 0 then
-        if origin < low || origin > high then end = -1
-      else
-        val a = (low - origin) / direction
-        val b = (high - origin) / direction
-        start = math.max(start, math.min(a, b))
-        end = math.min(end, math.max(a, b))
-    clip(from.x, direction.x, -margin, mat.cols.toDouble + margin)
-    clip(from.y, direction.y, -margin, mat.rows.toDouble + margin)
-    (start, end)
+    val xClipped = clipAxis((0.0, length), from.x, direction.x, -margin, mat.cols.toDouble + margin)
+    clipAxis(xClipped, from.y, direction.y, -margin, mat.rows.toDouble + margin)
+
+  /** Narrows the ray-parameter `interval` to where `origin + t * direction` lies in `[low, high]` on one
+    * axis; a parallel ray outside the slab yields an empty interval (end `-1`).
+    */
+  private def clipAxis(
+      interval: (Double, Double),
+      origin: Double,
+      direction: Double,
+      low: Double,
+      high: Double
+  ): (Double, Double) =
+    val (start, end) = interval
+    if direction == 0 then if origin < low || origin > high then (start, -1.0) else interval
+    else
+      val a = (low - origin) / direction
+      val b = (high - origin) / direction
+      (math.max(start, math.min(a, b)), math.min(end, math.max(a, b)))
 
   /** Vertices of the polygon a dashed circle is stroked along. */
   private val DashedCircleSegments = 48

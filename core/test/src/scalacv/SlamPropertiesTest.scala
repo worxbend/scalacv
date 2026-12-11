@@ -1,5 +1,7 @@
 package scalacv
 
+import scala.util.Using
+
 import org.scalacheck.Gen
 import org.scalacheck.Prop.{forAll, propBoolean}
 
@@ -384,9 +386,7 @@ class SlamPropertiesTest extends munit.ScalaCheckSuite:
 
   test("close is idempotent and clears the store"):
     val d = LoopDetector()
-    val img = place(1)
-    try d.addKeyframe(img)
-    finally img.close()
+    Using.resource(place(1))(d.addKeyframe)
     d.close()
     assertEquals(d.keyframeCount, 0)
     d.close() // no crash on a second close

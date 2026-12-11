@@ -43,14 +43,19 @@ object Features:
     * — close it.
     *
     * @throws IllegalArgumentException
-    *   if `maxFeatures` is not positive.
+    *   if `maxFeatures` is not positive, or `image` has 2 channels (neither grey nor convertible to grey).
+    * @throws CvError.NativeCall
+    *   if OpenCV cannot create the ORB detector or detection fails.
     */
   def detect(image: Image, maxFeatures: Int = 500): Descriptors =
     require(maxFeatures > 0, s"maxFeatures must be positive, got $maxFeatures")
     Mats
       .grayscale(image.mat)
       .use: gray =>
-        Managed(ORB.create(maxFeatures)).use: orb =>
+        val created = internal.NativeFactory
+          .create("ORB.create", "OpenCV returned no ORB detector")(ORB.create(maxFeatures))
+          .getOrThrow
+        Managed(created).use: orb =>
           Managed.use(MatOfKeyPoint()): keypoints =>
             val descriptors = Mat() // transferred to the returned Descriptors, so not released here
             // Until that transfer nobody else owns it, so a failure frees it here.
@@ -62,6 +67,9 @@ object Features:
 
   /** Matches two descriptor sets with a brute-force Hamming matcher and cross-check (each match is mutually
     * best), keeps those within `maxDistance`, and returns them best (smallest distance) first.
+    *
+    * @throws CvError.NativeCall
+    *   if OpenCV cannot create the matcher or matching fails.
     */
   def matches(a: Descriptors, b: Descriptors, maxDistance: Float = 64f): Seq[FeatureMatch] =
     withMatches(a, b): matches =>
@@ -72,6 +80,9 @@ object Features:
 
   /** Counts the same cross-checked correspondences as `matches(a, b, maxDistance).size`, without sorting or
     * constructing the immutable [[FeatureMatch]] results. Both descriptor sets are borrowed, not consumed.
+    *
+    * @throws CvError.NativeCall
+    *   if OpenCV cannot create the matcher or matching fails.
     */
   def countMatches(a: Descriptors, b: Descriptors, maxDistance: Float = 64f): Int =
     withMatches(a, b)(_.count(_.distance <= maxDistance))
@@ -79,7 +90,12 @@ object Features:
   private def withMatches[A](a: Descriptors, b: Descriptors)(f: Array[DMatch] => A): A =
     if a.isEmpty || b.isEmpty then f(Array.empty[DMatch])
     else
-      Managed(BFMatcher.create(Core.NORM_HAMMING, true)).use: matcher =>
+      val created = internal.NativeFactory
+        .create("BFMatcher.create", "OpenCV returned no brute-force matcher")(
+          BFMatcher.create(Core.NORM_HAMMING, true)
+        )
+        .getOrThrow
+      Managed(created).use: matcher =>
         Managed.use(MatOfDMatch()): dm =>
           Cv.orThrow("BFMatcher.match")(matcher.`match`(a.descriptors.get, b.descriptors.get, dm))
           f(dm.toArray)

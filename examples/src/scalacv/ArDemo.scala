@@ -28,5 +28,6 @@ import scalacv.vision.*
     scene
       .drawMarkerCube(intrinsics, markerLength, color = Scalar.Green)
       .bytes(".png")
-      .fold(e => throw e, b => println(s"rendered AR overlay: ${b.length} bytes"))
+      .map(b => println(s"rendered AR overlay: ${b.length} bytes"))
+      .getOrThrow
   println("OK")

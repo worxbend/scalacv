@@ -93,8 +93,9 @@ object PoseTopology:
   /** The 21-landmark hand layout used by MediaPipe Hands: wrist, then thumb→pinky, four points each. */
   val Hand21: PoseTopology =
     val fingers = Hand21Finger.values.toSeq
-    val joints = Seq("cmc", "mcp", "ip", "tip") // thumb naming; the others read mcp/pip/dip/tip but the
-    // count is what matters for the skeleton, so a uniform four-per-finger naming keeps it simple.
+    // Thumb naming; the other fingers read mcp/pip/dip/tip, but the count is what matters for the skeleton,
+    // so a uniform four-per-finger naming keeps it simple.
+    val joints = Seq("cmc", "mcp", "ip", "tip")
     val names = "wrist" +: fingers.flatMap(f => joints.map(j => s"${f.landmarkName}_$j"))
     val edges = fingers.flatMap: finger =>
       val base = hand21FingerBase(finger)
@@ -151,7 +152,9 @@ private[vision] val DefaultPoseMinScore: Float = 0.3f
   */
 extension (img: Image)
 
-  /** Draws a [[Pose]] skeleton: a line per bone and a dot per confident keypoint. */
+  /** Draws a [[Pose]] skeleton: a line per bone and a dot per confident keypoint. Consumes this image and
+    * returns the annotated one; a failure while drawing releases it.
+    */
   def drawSkeleton(
       pose: Pose,
       minScore: Float = DefaultPoseMinScore,

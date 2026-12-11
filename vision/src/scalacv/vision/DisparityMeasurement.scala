@@ -32,10 +32,10 @@ final class DisparityMeasurement private (
     Option.when(mask.get.get(y, x)(0) != 0)(values.get.get(y, x)(0))
 
   /** Caller-owned copy of the CV_32FC1 pixel disparities (invalid samples are zero). */
-  def pixelsCopy: Managed[Mat] = Managed(values.get.clone())
+  def pixelsCopy: Managed[Mat] = Managed(Cv.orThrow("DisparityMeasurement.pixelsCopy")(values.get.clone()))
 
   /** Caller-owned CV_8UC1 validity mask: 255 valid, zero unknown. */
-  def validityCopy: Managed[Mat] = Managed(mask.get.clone())
+  def validityCopy: Managed[Mat] = Managed(Cv.orThrow("DisparityMeasurement.validityCopy")(mask.get.clone()))
 
   /** The CV_32FC1 pixel disparities, borrowed: read-only and valid only until [[close]], which it rejects
     * afterwards like every other accessor.
@@ -60,7 +60,8 @@ final class DisparityMeasurement private (
     )
     val out = Managed(Mat())
     Cleanup.releasingOnFailure(out.release()):
-      values.get.convertTo(out.get, CvType.CV_8U, 255.0 / maxDisparityPixels)
+      Cv.orThrow("DisparityMeasurement.visualize"):
+        values.get.convertTo(out.get, CvType.CV_8U, 255.0 / maxDisparityPixels)
       Image.wrap(out)
 
   /** Releases both native buffers. Idempotent. */
@@ -80,9 +81,12 @@ object DisparityMeasurement:
       s"disparity must be nonempty 2-D CV_32FC1 in pixels, got ${pixels.dims()}-D " +
         s"${CvType.typeToString(pixels.`type`())}${if pixels.empty() then " (empty)" else ""}"
     )
-    val values = Managed(pixels.clone())
+    val values = Managed(Cv.orThrow("DisparityMeasurement.fromPixels")(pixels.clone()))
     Cleanup.releasingOnFailure(values.release()):
-      val mask = Managed(Mat.zeros(pixels.rows, pixels.cols, CvType.CV_8UC1))
+      val mask =
+        Managed(
+          Cv.orThrow("DisparityMeasurement.fromPixels")(Mat.zeros(pixels.rows, pixels.cols, CvType.CV_8UC1))
+        )
       Cleanup.releasingOnFailure(mask.release()):
         val row = new Array[Float](pixels.cols)
         val valid = new Array[Byte](pixels.cols)

@@ -48,7 +48,7 @@ object StereoDepth:
     Producing[DisparityMeasurement]: keep =>
       withRaw(left, right, numDisparities, blockSize): raw =>
         Managed.use(Mat()): pixels =>
-          raw.convertTo(pixels, CvType.CV_32F, 1.0 / 16)
+          Cv.orThrow("StereoDepth.measure")(raw.convertTo(pixels, CvType.CV_32F, 1.0 / 16))
           keep(DisparityMeasurement.fromPixels(pixels))
 
   private def withRaw[A](left: Image, right: Image, numDisparities: Int, blockSize: Int)(
@@ -75,7 +75,7 @@ object StereoDepth:
                 "StereoSGBM.create",
                 "OpenCV returned no stereo matcher — this build may not include the stereo module"
               )(StereoSGBM.create(0, numDisparities, blockSize))
-              .fold(throw _, identity)
+              .getOrThrow
             Managed(created).use: sgbm =>
               Managed.use(Mat()): raw => // CV_16S disparity, fixed-point
                 Cv.orThrow("StereoSGBM.compute")(sgbm.compute(l, r, raw))

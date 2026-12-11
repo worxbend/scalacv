@@ -175,7 +175,7 @@ final class Camera private (private val handle: Managed[VideoCapture], sourceLab
       val rec = recorder.getOrElse:
         val opened = Recorder
           .open(path, processed.size, outFps, codec, color = processed.channels != 1)
-          .fold(throw _, identity)
+          .getOrThrow
         recorder = Some(opened)
         opened
       // A source that renegotiates its resolution mid-stream (adaptive RTSP, an MSMF format change) is
@@ -187,7 +187,7 @@ final class Camera private (private val handle: Managed[VideoCapture], sourceLab
           s"the frame size changed mid-stream: the recorder was opened at ${rec.size}, then a frame " +
             s"arrived at ${processed.size}"
         )
-      rec.write(processed).fold(throw _, identity)
+      rec.write(processed).getOrThrow
       written += 1
     // One attempt around the whole block, recorder close included: a CvError passes through as the Left, and
     // a raw native failure from `transform` or from closing the recorder becomes a NativeCall rather than

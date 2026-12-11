@@ -206,14 +206,9 @@ class GraphicsDeepTest extends munit.FunSuite:
     val b = pic.bounds.get
     val img = pic.render(100, 100, Color.Black)
     try
-      val outside =
-        for
-          y <- 0 until 100
-          x <- 0 until 100
-          if px(img, x, y).sum > 128
-          if x < b.minX - 2 || x > b.maxX + 2 || y < b.minY - 2 || y > b.maxY + 2
-        yield (x, y)
-      assert(outside.isEmpty, s"painted pixels escaped the bounds (±2px ink): ${outside.take(5)}")
+      val escaped = Pixels.count(img): (x, y) =>
+        px(img, x, y).sum > 128 && (x < b.minX - 2 || x > b.maxX + 2 || y < b.minY - 2 || y > b.maxY + 2)
+      assertEquals(escaped, 0, "painted pixels escaped the bounds (±2px ink)")
     finally img.close()
 
   test("rotated text's bounds are the axis-aligned glyph box at the rotated anchor"):

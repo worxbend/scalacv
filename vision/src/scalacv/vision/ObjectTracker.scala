@@ -12,6 +12,15 @@ import scalacv.vision.internal.InFlightGate
 
 /** One tracked object as reported by [[ObjectTracker.update]]: a stable [[id]] that persists across frames,
   * the current [[box]], and how long the track has lived.
+  *
+  * @param id
+  *   the track's identity, unique within its tracker and stable across frames.
+  * @param box
+  *   the box of the detection matched to this track this frame.
+  * @param hits
+  *   how many detections have been matched to this track, counting the one that spawned it.
+  * @param age
+  *   how many updates the track has been through since it spawned; `0` on the frame it spawned.
   */
 final case class ObjectTrack(id: Int, box: Rect, hits: Int, age: Int)
 
@@ -67,6 +76,8 @@ final class ObjectTracker private (
     *
     * @throws java.lang.IllegalStateException
     *   after [[close]].
+    * @throws CvError.NativeCall
+    *   if a per-track Kalman filter fails to be created, predict or correct.
     */
   def update(detections: Seq[Rect]): Seq[ObjectTrack] =
     gate.enter:
@@ -213,7 +224,7 @@ object ObjectTracker:
 extension (img: Image)
 
   /** Annotates [[ObjectTrack]]s: a box and an `#id` label per track — the one-call "show me what the tracker
-    * is following". Consumes this image and returns the annotated one.
+    * is following". Consumes this image and returns the annotated one; a failure while drawing releases it.
     */
   def drawTracks(tracks: Seq[ObjectTrack], color: Scalar = Scalar.Green): Image =
     img.paint: m =>

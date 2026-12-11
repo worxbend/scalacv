@@ -3,6 +3,7 @@ package scalacv
 import java.nio.file.{FileSystemException, Files, Path}
 import java.util.{Comparator, Locale}
 
+import scala.jdk.CollectionConverters.*
 import scala.util.Using
 
 /** Temp directories that are really deleted, contents included.
@@ -18,8 +19,7 @@ object TempDirs:
   /** Runs `body` against a fresh directory and deletes the directory, recursively, when `body` ends. */
   def withTempDirectory[A](prefix: String)(body: Path => A): A =
     val dir = Files.createTempDirectory(prefix)
-    try body(dir)
-    finally deleteRecursively(dir)
+    Cleanup.releasingAfter(deleteRecursively(dir))(body(dir))
 
   /** Creates `link` pointing at `target`, or skips the calling test where the filesystem or the account
     * cannot make symbolic links (FAT, Windows without the privilege). Any other failure is a real error and
@@ -40,11 +40,13 @@ object TempDirs:
       val lower = reason.toLowerCase(Locale.ROOT)
       lower.contains("not supported") || lower.contains("privilege is not held")
 
-  /** Deletes `dir` and everything under it. */
+  /** Deletes `dir` and everything under it. Every entry is attempted even after one deletion fails; the
+    * highest-ranked failure then propagates.
+    */
   def deleteRecursively(dir: Path): Unit =
-    Using.resource(Files.walk(dir))(
-      _.sorted(Comparator.reverseOrder[Path]()).forEach(Files.deleteIfExists(_): Unit)
-    )
+    val deepestFirst =
+      Using.resource(Files.walk(dir))(_.sorted(Comparator.reverseOrder[Path]()).iterator.asScala.toList)
+    Cleanup.releaseAll(deepestFirst)(path => Files.deleteIfExists(path): Unit)
 
 /** One temp root per suite, deleted recursively once the suite has run.
   *

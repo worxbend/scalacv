@@ -20,8 +20,7 @@ class ModelLoaderTest extends munit.FunSuite:
   /** Runs `body` against a small temp model file, deleting the file when `body` ends. */
   private def withTempModel[A](body: Path => A): A =
     val f = Files.createTempFile("scalacv-model-loader", ".onnx")
-    try body(Files.write(f, Array[Byte](1, 2, 3)))
-    finally Files.deleteIfExists(f): Unit
+    Cleanup.releasingAfter(Files.deleteIfExists(f): Unit)(body(Files.write(f, Array[Byte](1, 2, 3))))
 
   test("a missing path is a Left naming the path, before any native call runs"):
     val path = "/no/such/scalacv-model.onnx"

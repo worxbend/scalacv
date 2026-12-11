@@ -3,17 +3,14 @@
 
 import json
 import os
-from pathlib import Path
 import re
 import subprocess
 
-from release_modules import MODULES
-
-ROOT = Path(__file__).resolve().parents[1]
+from release_modules import MODULES, ROOT, is_release_tag, mill
 
 
 def validate_versions(tag: str, versions: dict[str, str]) -> str:
-    if not re.fullmatch(r"v[0-9]+\.[0-9]+\.[0-9]+(?:-[A-Za-z0-9]+(?:[.-][A-Za-z0-9]+)*)?", tag):
+    if not is_release_tag(tag):
         raise ValueError(f"invalid release tag: {tag!r}")
     expected = tag[1:]
     if expected.upper().endswith("-SNAPSHOT"):
@@ -29,10 +26,6 @@ def validate_versions(tag: str, versions: dict[str, str]) -> str:
 def validate_changelog(version: str, changelog: str) -> None:
     if not re.search(rf"^## \[{re.escape(version)}\](?:\s|$)", changelog, re.MULTILINE):
         raise ValueError(f"CHANGELOG.md needs a '## [{version}]' release heading")
-
-
-def mill(*args: str) -> str:
-    return subprocess.check_output([str(ROOT / "mill"), *args], cwd=ROOT, text=True, timeout=900).strip()
 
 
 def main() -> None:

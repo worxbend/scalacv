@@ -56,17 +56,19 @@ object GraphicsCachingBench:
     val separate = optimized.meanNs + optimized.ci95Ns < baseline.meanNs - baseline.ci95Ns
     println(f"${optimized.name}: reduction=$reduction%.1f%%, non-overlapping 95%% CIs=$separate")
 
-  def main(args: Array[String]): Unit =
-    OpenCv.load()
-    val plain = new PictureLayout(TextMeasurer.openCv)
-    val cache = new TextMetricCache(TextMeasurer.openCv, maxEntries = 64, maxChars = 1024)
-    val cached = new PictureLayout(cache)
-    val scenes = Seq(
-      "shapes" -> (0 until 200).map(i => Picture.circle(Point(20, 20), 5 + i % 7).fillColor(Color.Green)),
-      "text" -> (0 until 200).map(i => Picture.text(s"label-${i % 16}", Point(20, 20)).fontScale(0.5))
-    )
+  /** A layout workload: its label, its pictures, and whether it also times the session metric cache. */
+  private final case class Scene(kind: String, items: Seq[Picture], measuresMetricCache: Boolean)
+
+  /** Times fold versus batch layout for every scene and axis, after asserting equal bounds and pixels. */
+  private def layoutResults(
+      plain: PictureLayout,
+      cached: PictureLayout,
+      scenes: Seq[Scene]
+  ): Vector[Bench.Result] =
     val results = Vector.newBuilder[Bench.Result]
-    for (kind, items) <- scenes; axis <- Axis.values do
+    for scene <- scenes; axis <- Axis.values do
+      val kind = scene.kind
+      val items = scene.items
       val label = axis.label
       val reference = axis.fold(plain, items)
       val optimized = axis.batch(plain, items)
@@ -86,7 +88,7 @@ object GraphicsCachingBench:
       results += baseline
       results += batched
       reportDelta(baseline, batched)
-      if kind == "text" then
+      if scene.measuresMetricCache then
         val reused =
           Bench.measure(
             s"$kind $label batch cached + bounds",
@@ -96,7 +98,12 @@ object GraphicsCachingBench:
             Bench.blackhole(cached.bounds(axis.batch(cached, items)).hashCode)
         results += reused
         reportDelta(batched, reused)
+    results.result()
 
+  /** Times uncached versus session-cached text metrics, after asserting the cache returns the same metrics,
+    * then clears the cache and asserts it retained nothing.
+    */
+  private def metricResults(cache: TextMetricCache): Seq[Bench.Result] =
     val texts = (0 until 256).map(i => s"session-label-${i % 16}")
     cache.clear()
     texts.foreach { text =>
@@ -109,10 +116,29 @@ object GraphicsCachingBench:
     val reused =
       Bench.measure("256 session-cached text metrics", warmup = MetricWarmup, iterations = MetricIterations):
         texts.foreach(text => Bench.blackhole(cache.measure(text, MetricFont, MetricScale)))
-    results += uncached
-    results += reused
     reportDelta(uncached, reused)
     println(s"Session retention: ${cache.entryCount} entries, ${cache.retainedChars} UTF-16 code units")
     cache.clear()
     require(cache.entryCount == 0 && cache.retainedChars == 0, "clear retained session text")
-    Bench.report("Graphics batch layout and opt-in metric caching", results.result())
+    Seq(uncached, reused)
+
+  def main(args: Array[String]): Unit =
+    OpenCv.load()
+    val plain = new PictureLayout(TextMeasurer.openCv)
+    val cache = new TextMetricCache(TextMeasurer.openCv, maxEntries = 64, maxChars = 1024)
+    val cached = new PictureLayout(cache)
+    val scenes = Seq(
+      Scene(
+        "shapes",
+        (0 until 200).map(i => Picture.circle(Point(20, 20), 5 + i % 7).fillColor(Color.Green)),
+        measuresMetricCache = false
+      ),
+      Scene(
+        "text",
+        (0 until 200).map(i => Picture.text(s"label-${i % 16}", Point(20, 20)).fontScale(0.5)),
+        measuresMetricCache = true
+      )
+    )
+    val layout = layoutResults(plain, cached, scenes)
+    val metrics = metricResults(cache)
+    Bench.report("Graphics batch layout and opt-in metric caching", layout ++ metrics)

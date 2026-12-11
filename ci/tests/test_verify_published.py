@@ -40,7 +40,7 @@ class VerifyPublishedTest(unittest.TestCase):
             }))
             stack.enter_context(patch("sys.argv", ["verify-published.py", repository]))
             stack.enter_context(patch.object(published, "ARTIFACTS", {"core": "scalacv_3"}))
-            stack.enter_context(patch.object(published.subprocess, "check_output", return_value=self.manifest))
+            stack.enter_context(patch.object(published, "mill", return_value=self.manifest))
             self.open = stack.enter_context(patch.object(published.urllib.request, "urlopen", side_effect=responses))
             self.clock = stack.enter_context(patch.object(published.time, "monotonic", side_effect=times))
             self.sleep = stack.enter_context(patch.object(published.time, "sleep"))
@@ -49,11 +49,11 @@ class VerifyPublishedTest(unittest.TestCase):
             published.main()
 
     def test_main_rejects_a_branch_or_non_v_tag_before_any_mill_or_network_call(self):
-        for ref_type, ref_name in (("branch", "v0.4.4"), ("tag", "x1.0.0")):
+        for ref_type, ref_name in (("branch", "v0.4.4"), ("tag", "x1.0.0"), ("tag", "v0.4.4;echo hi")):
             with self.subTest(ref_type=ref_type, ref_name=ref_name), ExitStack() as stack:
                 stack.enter_context(patch.dict(os.environ, {"GITHUB_REF_NAME": ref_name, "GITHUB_REF_TYPE": ref_type}))
                 stack.enter_context(patch("sys.argv", ["verify-published.py", published.CENTRAL]))
-                mill = stack.enter_context(patch.object(published.subprocess, "check_output"))
+                mill = stack.enter_context(patch.object(published, "mill"))
                 network = stack.enter_context(patch.object(published.urllib.request, "urlopen"))
                 with self.assertRaisesRegex(ValueError, "requires a release tag"):
                     published.main()

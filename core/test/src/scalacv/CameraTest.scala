@@ -140,6 +140,30 @@ class CameraTest extends SuiteTempDirectories:
       finally float.release()
     finally rec.close()
 
+  test("a colour recorder returns a Left for a 1-channel frame"):
+    val out = suiteTempDirectory("scalacv-camera-colour").resolve("out.avi")
+    val rec = Recorder.open(out.toString, FrameSize, codec = Codec.Mjpg).orFail
+    try
+      val grey = Mat(Height, Width, CvType.CV_8UC1, cv.Scalar(128))
+      try
+        rec.write(grey).leftOrFail match
+          case CvError.EncodeFailed(path, _) => assertEquals(path, out.toString)
+          case other => fail(s"expected EncodeFailed, got $other", other)
+      finally grey.release()
+    finally rec.close()
+
+  test("a greyscale recorder returns a Left for a 3-channel frame"):
+    val out = suiteTempDirectory("scalacv-camera-grey").resolve("out.avi")
+    val rec = Recorder.open(out.toString, FrameSize, codec = Codec.Mjpg, color = false).orFail
+    try
+      val bgr = Mat(Height, Width, CvType.CV_8UC3, cv.Scalar(10, 20, 30))
+      try
+        rec.write(bgr).leftOrFail match
+          case CvError.EncodeFailed(path, _) => assertEquals(path, out.toString)
+          case other => fail(s"expected EncodeFailed, got $other", other)
+      finally bgr.release()
+    finally rec.close()
+
   test("recordTo opens a greyscale stream for a 1-channel transform"):
     val file = recordFixture()
     val out = suiteTempDirectory("scalacv-camera-gray").resolve("out.avi")
@@ -190,6 +214,21 @@ class CameraTest extends SuiteTempDirectories:
     outcome match
       case Right(Left(_: CvError.NativeCall)) => ()
       case other => fail(s"expected recordTo itself to return a NativeCall Left, got $other")
+
+  test("recordTo rejects a transform that widens the depth and still closes the processed frame"):
+    val file = recordFixture()
+    val out = suiteTempDirectory("scalacv-camera-float").resolve("out.avi")
+    var processed: Option[Image] = None
+    val e = intercept[IllegalArgumentException]:
+      Camera.usingFile(file.toString): cam =>
+        cam.recordTo(out.toString, codec = Codec.Mjpg, attemptsPerFrame = 1): frame =>
+          val widened = Image.wrap(Managed(Mat(frame.height, frame.width, CvType.CV_32FC3, cv.Scalar.all(0))))
+          frame.close()
+          processed = Some(widened)
+          widened
+    assert(e.getMessage.contains("8-bit"), e.getMessage)
+    assert(processed.isDefined, "the transform must have run")
+    intercept[IllegalStateException](processed.get.width): Unit
 
   test("recordTo on an exhausted source writes nothing and creates no file"):
     val file = recordFixture()
@@ -325,14 +364,14 @@ class CameraTest extends SuiteTempDirectories:
 
   test("a recorder rejects a non-positive fps or frame size as a programmer error, not a Left"):
     val out = suiteTempDirectory("scalacv-rec-params").resolve("out.avi")
-    intercept[IllegalArgumentException](Recorder.open(out.toString, FrameSize, fps = 0))
-    intercept[IllegalArgumentException](Recorder.open(out.toString, FrameSize, fps = -1))
-    intercept[IllegalArgumentException](Recorder.open(out.toString, Size(0, 10)))
+    intercept[IllegalArgumentException](Recorder.open(out.toString, FrameSize, fps = 0).foreach(_.close()))
+    intercept[IllegalArgumentException](Recorder.open(out.toString, FrameSize, fps = -1).foreach(_.close()))
+    intercept[IllegalArgumentException](Recorder.open(out.toString, Size(0, 10)).foreach(_.close()))
     intercept[IllegalArgumentException](
-      Recorder.open(out.toString, FrameSize, fps = Double.PositiveInfinity)
+      Recorder.open(out.toString, FrameSize, fps = Double.PositiveInfinity).foreach(_.close())
     )
     // Positive, but truncates to 0x0 natively: the writer opens, then every write fails to match 0x0.
-    intercept[IllegalArgumentException](Recorder.open(out.toString, Size(0.5, 0.5)))
+    intercept[IllegalArgumentException](Recorder.open(out.toString, Size(0.5, 0.5)).foreach(_.close()))
 
   test("a recorder borrows the frame it writes"):
     val out = suiteTempDirectory("scalacv-rec-borrow").resolve("out.avi")

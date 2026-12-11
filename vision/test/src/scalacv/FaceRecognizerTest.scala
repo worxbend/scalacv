@@ -1,6 +1,8 @@
 package scalacv
 
-import java.nio.file.Files
+import java.nio.file.{Files, Path}
+
+import scala.util.Using
 
 import scalacv.TestEither.leftOrFail
 import scalacv.vision.*
@@ -86,6 +88,10 @@ class FaceRecognizerTest extends munit.FunSuite:
     val missing = FaceRecognizer.load("/no/such/sface.onnx").leftOrFail
     assert(missing.isInstanceOf[CvError.LoadFailed], s"expected LoadFailed, got $missing")
 
+  test("load from a Path reports a missing model exactly as the String form does"):
+    val missing = "/no/such/sface.onnx"
+    assertEquals(FaceRecognizer.load(Path.of(missing)).leftOrFail, FaceRecognizer.load(missing).leftOrFail)
+
   test("load rejects a file that is not an SFace network"):
     val junk = Files.createTempFile("scalacv-not-sface", ".onnx")
     Files.write(junk, "not a model".getBytes)
@@ -126,25 +132,21 @@ class FaceRecognizerTest extends munit.FunSuite:
     )
     FaceRecognizer.load(model.get) match
       case Left(e) => fail(s"could not load the supplied SFace model: $e", e)
-      case Right(recognizer) =>
-        try
-          val scene = drawFaceScene()
-          val repeat = drawFaceScene()
-          val blank = Image.blank(320, 320, Scalar.Black)
-          try
-            val first = recognizer.embed(scene, face)
-            val second = recognizer.embed(repeat, face)
-            val different = recognizer.embed(blank, face)
-            assertEquals(first.values.size, FaceRecognizer.EmbeddingSize)
-            assert(first.values.forall(_.isFinite), "the embedding must contain finite values")
-            assertEqualsDouble(first.cosineSimilarity(second), 1.0, 1e-6)
-            assert(first.l2Distance(different) > 1e-3, "embedding output must depend on image content")
-            assertEqualsDouble(first.cosineSimilarity(recognizer.embed(scene, face)), 1.0, 1e-6)
-          finally
-            scene.close()
-            repeat.close()
-            blank.close()
-        finally recognizer.close()
+      case Right(loaded) =>
+        Using.Manager { use =>
+          val recognizer = use(loaded)
+          val scene = use(drawFaceScene())
+          val repeat = use(drawFaceScene())
+          val blank = use(Image.blank(320, 320, Scalar.Black))
+          val first = recognizer.embed(scene, face)
+          val second = recognizer.embed(repeat, face)
+          val different = recognizer.embed(blank, face)
+          assertEquals(first.values.size, FaceRecognizer.EmbeddingSize)
+          assert(first.values.forall(_.isFinite), "the embedding must contain finite values")
+          assertEqualsDouble(first.cosineSimilarity(second), 1.0, 1e-6)
+          assert(first.l2Distance(different) > 1e-3, "embedding output must depend on image content")
+          assertEqualsDouble(first.cosineSimilarity(recognizer.embed(scene, face)), 1.0, 1e-6)
+        }.get
 
   /** Explicit landmarks keep inference independent of detector availability and synthetic-face recall. */
   private def drawFaceScene(): Image =

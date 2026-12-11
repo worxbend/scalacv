@@ -74,8 +74,9 @@ class DetectorsTest extends munit.FunSuite:
       assertEquals(Aruco.detect(blank), Seq.empty)
 
   test("detect rejects an empty Mat rather than handing it to native code"):
-    val e = intercept[IllegalArgumentException](Aruco.detect(Mat()))
-    assert(e.getMessage.contains("non-empty"), e.getMessage)
+    Managed.use(Mat()): empty =>
+      val e = intercept[IllegalArgumentException](Aruco.detect(empty))
+      assert(e.getMessage.contains("non-empty"), e.getMessage)
 
   test("generateMarker guards its arguments"):
     intercept[IllegalArgumentException](Aruco.generateMarker(ArucoDictionary.Dict4x4_50, -1, 100))
@@ -104,8 +105,9 @@ class DetectorsTest extends munit.FunSuite:
       assertEquals(Qr.detectAndDecode(m), Seq.empty)
 
   test("Qr.detectAndDecode rejects an empty Mat"):
-    val e = intercept[IllegalArgumentException](Qr.detectAndDecode(Mat()))
-    assert(e.getMessage.contains("non-empty"), e.getMessage)
+    Managed.use(Mat()): empty =>
+      val e = intercept[IllegalArgumentException](Qr.detectAndDecode(empty))
+      assert(e.getMessage.contains("non-empty"), e.getMessage)
 
   /** The QR *decode* step segfaults the JVM under `OpenCv.load()` as it stands — see the note on this test.
     * The round-trip matters because it is the only assertion that proves [[Qr]] reads OpenCV's Nx4 CV_32FC2

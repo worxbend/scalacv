@@ -65,7 +65,7 @@ private object CalibrationScene:
   def flatBoard(): Image =
     val w = (board.columns + 1) * squarePx + 2 * marginPx
     val h = (board.rows + 1) * squarePx + 2 * marginPx
-    Image.wrap(Fixtures.drawn(h, w, CvType.CV_8UC3, cv.Scalar(255, 255, 255)): m =>
+    Image.wrap(Fixtures.drawn(rows = h, cols = w, CvType.CV_8UC3, cv.Scalar(255, 255, 255)): m =>
       for
         r <- 0 until board.rows + 1
         c <- 0 until board.columns + 1
@@ -153,5 +153,6 @@ private object CalibrationScene:
         views.head
           .undistort(calib)
           .bytes(".png")
-          .fold(e => throw e, b => println(s"undistorted a frame: ${b.length} bytes"))
+          .map(b => println(s"undistorted a frame: ${b.length} bytes"))
+          .getOrThrow
       case Left(err) => println(s"calibration failed: ${err.getMessage}")

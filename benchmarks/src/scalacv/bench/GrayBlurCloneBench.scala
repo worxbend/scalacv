@@ -17,28 +17,34 @@ object GrayBlurCloneBench:
 
   /** Consumes a timed run's output and frees it, so each shape pays the same blackhole and release. */
   private def consume(out: Managed[Mat]): Unit =
-    try Bench.blackhole(out.get.rows)
-    finally out.release()
+    out.use(m => Bench.blackhole(m.rows))
 
   private val Side = Size(5, 5) // blurRadius = 2
 
+  /** The old shape: clone the borrowed grey frame, then blur the clone. */
+  private val CloneThenBlur: Mat => Managed[Mat] = g => Managed(g.clone()).pipe(_.gaussianBlur(Side))
+
+  /** The new shape: blur the borrowed grey frame directly. */
+  private val BlurDirect: Mat => Managed[Mat] = g => g.gaussianBlur(Side)
+
   /** The two shapes under test, each producing its blurred output from the borrowed grey frame. */
   private val Shapes: Seq[(String, Mat => Managed[Mat])] = Seq(
-    "clone+blur (old)" -> (g => Managed(g.clone()).pipe(_.gaussianBlur(Side))),
-    "blur direct (new)" -> (g => g.gaussianBlur(Side))
+    "clone+blur (old)" -> CloneThenBlur,
+    "blur direct (new)" -> BlurDirect
   )
 
   def main(args: Array[String]): Unit =
     OpenCv.load()
 
-    val sizes = BenchImages.StandardSizes.filter((w, _) => w < 3840)
+    val sizes = BenchImages.BelowUhd
 
     println("=== gray+blur output hashes (must be identical for both shapes) ===")
     // Scope-owned, so `cloned` is freed even when the `direct` blur throws.
     for (w, h) <- sizes do
       Managed.scope: own =>
         val g = own(BenchImages.gray(w, h))
-        val Seq(cloned, direct) = Shapes.map((_, run) => own.adopt(run(g))): @unchecked
+        val cloned = own.adopt(CloneThenBlur(g))
+        val direct = own.adopt(BlurDirect(g))
         val clonedHash = PixelHash.of(cloned)
         val directHash = PixelHash.of(direct)
         println(f"${w}x$h%-9s cloned=$clonedHash  direct=$directHash")

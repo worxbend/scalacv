@@ -44,6 +44,20 @@ class ModelsTest extends munit.FunSuite:
       assertEquals(Models.fetch(spec, into), first)
     }
 
+  test(
+    "Models.fetch into the working directory, given as an empty relative path, stages and returns the file"
+  ):
+    withModelSource() { (src, sha, _) =>
+      // A unique name, because `Path.of("")` is the test JVM's working directory, which is shared.
+      val fileName = s"scalacv-relative-${java.util.UUID.randomUUID()}.bin"
+      val into = Path.of("")
+      try
+        val fetched = Models.fetch(ModelSpec(fileName, Seq(src.toUri.toString), sha), into).orFail
+        assertEquals(fetched, into.resolve(fileName))
+        assert(Files.isRegularFile(fetched))
+      finally Files.deleteIfExists(into.resolve(fileName)): Unit
+    }
+
   test("Models.fetch reports a pinned-size mismatch as a size, not as a checksum failure"):
     // This is the LFS-pointer / HTML-error-page case: the server answers 200 with something that is not the
     // model. Both checks reject it, but only one of them tells the reader what happened, and the size check

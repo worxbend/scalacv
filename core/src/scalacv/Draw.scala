@@ -287,10 +287,10 @@ extension (mat: Mat)
     // arguments, so this loop leaves no residue at all; the per-call JNI overhead is the accepted price.
     segments.foreach(s => mat.drawLine(s.start, s.end, color, thickness, lineType))
 
-/** File-private helpers. Wrapped in an object rather than left top-level so their names cannot collide with
-  * another file's package-private definitions.
+/** Polygon staging shared by the drawing layers (this file and `scalacv.graphs`). Wrapped in an object rather
+  * than left top-level so their names cannot collide with another file's package-private definitions.
   */
-private object DrawOps:
+private[scalacv] object DrawOps:
 
   /** Materialises Scala point lists as the `java.util.List[MatOfPoint]` OpenCV's polygon calls demand, and
     * frees the ones it allocated.

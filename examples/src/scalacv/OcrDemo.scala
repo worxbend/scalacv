@@ -35,5 +35,6 @@ import scalacv.vision.*
     page
       .forOcr()
       .bytes(".png")
-      .fold(e => throw e, bytes => println(s"prepared page: ${bytes.length} bytes, deskewed & binarised"))
+      .map(bytes => println(s"prepared page: ${bytes.length} bytes, deskewed & binarised"))
+      .getOrThrow
   println("OK")

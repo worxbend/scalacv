@@ -52,6 +52,24 @@ class LocalizationTest extends munit.FunSuite:
         assert(math.abs(pos(0) - 2.0) < 0.1, s"camera X position should be ~2, got ${pos(0)}")
         assert(math.abs(pos(1)) < 0.1 && math.abs(pos(2)) < 0.1, s"camera should be on the X axis, got $pos")
 
+  test("localizer answers the same pose for Point3 world points as for tuples"):
+    val image = world.map((x, y, z) => project(x - 2.0, y, z))
+    val intrinsics = Intrinsics(focal, focal, cx, cy)
+    val fromPoints = Localizer.locate(world.map((x, y, z) => Point3(x, y, z)), image, intrinsics)
+    assert(fromPoints.isDefined, "solvePnP should converge")
+    assertEquals(fromPoints, Localizer.locate(world, image, intrinsics))
+    intercept[IllegalArgumentException](
+      Localizer.locate(Seq(Point3(0, 0, 1)), Seq.empty[Point], intrinsics)
+    )
+
+  test("CameraPose.location is position as a Point3"):
+    val pose = CameraPose(
+      rotation = Seq(Seq(0.0, -1.0, 0.0), Seq(1.0, 0.0, 0.0), Seq(0.0, 0.0, 1.0)),
+      translation = Seq(1.0, 2.0, 3.0)
+    )
+    val pos = pose.position
+    assertEquals(pose.location, Point3(pos(0), pos(1), pos(2)))
+
   test("localizer needs at least four correspondences"):
     val three = world.take(3)
     assertEquals(

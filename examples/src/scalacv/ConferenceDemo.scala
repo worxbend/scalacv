@@ -26,10 +26,12 @@ import scalacv.vision.*
       frame.copy
         .blurBackground(mask, strength = 15)
         .bytes(".png")
-        .fold(e => throw e, b => println(s"blurred background:   ${b.length} bytes"))
+        .map(b => println(s"blurred background:   ${b.length} bytes"))
+        .getOrThrow
       frame.copy
         .replaceBackground(mask, background)
         .bytes(".png")
-        .fold(e => throw e, b => println(s"virtual background:   ${b.length} bytes"))
+        .map(b => println(s"virtual background:   ${b.length} bytes"))
+        .getOrThrow
       println("OK")
     .get

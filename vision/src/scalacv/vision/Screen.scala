@@ -38,7 +38,8 @@ object Screen:
     * @throws IllegalArgumentException
     *   if `template` is larger than `image` or `minScore` is outside `[-1, 1]`.
     * @throws CvError.NativeCall
-    *   if OpenCV's `matchTemplate` rejects the pair (for example, mismatched types).
+    *   if OpenCV's `matchTemplate` rejects the pair (for example, mismatched types), or a later native step
+    *   of the search fails.
     */
   def locate(image: Image, template: Image, minScore: Double = 0.8): Option[TemplateMatch] =
     findAll(image, template, minScore, maxMatches = 1).headOption
@@ -49,7 +50,8 @@ object Screen:
     * @throws IllegalArgumentException
     *   if `template` is larger than `image`, `maxMatches` is below 1, or `minScore` is outside `[-1, 1]`.
     * @throws CvError.NativeCall
-    *   if OpenCV's `matchTemplate` rejects the pair (for example, mismatched types).
+    *   if OpenCV's `matchTemplate` rejects the pair (for example, mismatched types), or a later native step
+    *   of the search fails.
     */
   def findAll(
       image: Image,
@@ -69,27 +71,28 @@ object Screen:
     Managed.scope: own =>
       val result = own(Mat())
       Cv.orThrow("matchTemplate")(Imgproc.matchTemplate(img, tmpl, result, Imgproc.TM_CCOEFF_NORMED))
-      val eligible = own(Mat(result.rows, result.cols, CvType.CV_8UC1, CvScalar(255)))
-      @tailrec
-      def search(acc: List[TemplateMatch], found: Int): List[TemplateMatch] =
-        if found >= maxMatches then acc.reverse
-        else
-          val mm = Core.minMaxLoc(result, eligible)
-          // An all-zero mask makes minMaxLoc report location (-1, -1): the search is exhausted. Checked before
-          // the score, since with minScore == -1 the sentinel value would otherwise pass as a hit.
-          if mm.maxLoc.x < 0 || !(mm.maxVal.isFinite && mm.maxVal >= minScore) then acc.reverse
+      Cv.orThrow("Screen.findAll"):
+        val eligible = own(Mat(result.rows, result.cols, CvType.CV_8UC1, CvScalar(255)))
+        @tailrec
+        def search(acc: List[TemplateMatch], found: Int): List[TemplateMatch] =
+          if found >= maxMatches then acc.reverse
           else
-            val x = mm.maxLoc.x.toInt
-            val y = mm.maxLoc.y.toInt
-            // Exclude every top-left position whose rectangle overlaps this hit. The mask, not a
-            // correlation-domain sentinel, represents exhaustion (including minScore == -1).
-            val x0 = math.max(0, x - tw + 1)
-            val y0 = math.max(0, y - th + 1)
-            val x1 = math.min(result.cols.toLong, x.toLong + tw).toInt
-            val y1 = math.min(result.rows.toLong, y.toLong + th).toInt
-            Managed.use(eligible.submat(y0, y1, x0, x1))(patch => patch.setTo(CvScalar(0)): Unit)
-            search(TemplateMatch(Rect(x, y, tw, th), mm.maxVal) :: acc, found + 1)
-      search(Nil, 0)
+            val mm = Core.minMaxLoc(result, eligible)
+            // An all-zero mask makes minMaxLoc report location (-1, -1): the search is exhausted. Checked
+            // before the score, since with minScore == -1 the sentinel value would otherwise pass as a hit.
+            if mm.maxLoc.x < 0 || !(mm.maxVal.isFinite && mm.maxVal >= minScore) then acc.reverse
+            else
+              val x = mm.maxLoc.x.toInt
+              val y = mm.maxLoc.y.toInt
+              // Exclude every top-left position whose rectangle overlaps this hit. The mask, not a
+              // correlation-domain sentinel, represents exhaustion (including minScore == -1).
+              val x0 = math.max(0, x - tw + 1)
+              val y0 = math.max(0, y - th + 1)
+              val x1 = math.min(result.cols.toLong, x.toLong + tw).toInt
+              val y1 = math.min(result.rows.toLong, y.toLong + th).toInt
+              Managed.use(eligible.submat(y0, y1, x0, x1))(patch => patch.setTo(CvScalar(0)): Unit)
+              search(TemplateMatch(Rect(x, y, tw, th), mm.maxVal) :: acc, found + 1)
+        search(Nil, 0)
 
   /** The regions that changed between two same-size captures — a one-shot screen diff. Both are borrowed; the
     * result is plain `Rect` data (largest first).
@@ -99,8 +102,8 @@ object Screen:
     * @param minArea
     *   changed blobs smaller than this are ignored.
     * @throws IllegalArgumentException
-    *   if `threshold` is outside `[0, 255]`, `minArea` is negative, or the two captures differ in size,
-    *   channel count or depth.
+    *   if `threshold` is outside `[0, 255]`, `minArea` is negative, the two captures differ in size, channel
+    *   count or depth, or they have 2 channels (neither grey nor convertible to grey).
     */
   def diff(before: Image, after: Image, threshold: Int = 25, minArea: Int = 100): Seq[Rect] =
     ChangeMask.requireThreshold(threshold)

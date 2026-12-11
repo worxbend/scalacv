@@ -1,5 +1,7 @@
 package scalacv
 
+import scala.util.Using
+
 import org.opencv.calib3d.Calib3d
 import org.opencv.core as cv
 import org.opencv.core.{Core, CvType, Mat}
@@ -132,12 +134,16 @@ class CalibrationTest extends munit.FunSuite:
     Core.invert(own(flatToWorld), aInv)
     matMul(own)(hCam, aInv) // flat pixels → view pixels
 
+  /** One rendered view per orientation; a failure part-way releases the views already rendered. */
   private def views(): Seq[Image] =
-    val flat = flatBoard()
-    try
-      Seq((0.0, 0.0), (14.0, 0.0), (-14.0, 0.0), (0.0, 14.0), (0.0, -14.0), (10.0, 10.0), (-10.0, -10.0))
-        .map((rx, ry) => renderView(flat, rx, ry))
-    finally flat.close()
+    Using.resource(flatBoard()): flat =>
+      val built = Vector.newBuilder[Image]
+      Cleanup.releasingOnFailure(Cleanup.releaseAll(built.result())(_.close())):
+        for (rx, ry) <- viewOrientations do built += renderView(flat, rx, ry)
+        built.result()
+
+  private val viewOrientations: Seq[(Double, Double)] =
+    Seq((0.0, 0.0), (14.0, 0.0), (-14.0, 0.0), (0.0, 14.0), (0.0, -14.0), (10.0, 10.0), (-10.0, -10.0))
 
   // -- tests ---------------------------------------------------------------------------------------
 
@@ -174,12 +180,12 @@ class CalibrationTest extends munit.FunSuite:
           assert(math.abs(i.fy - fy) / fy < 0.15, s"fy off: got ${i.fy}, expected $fy")
           assert(math.abs(i.cx - cx) < 40, s"cx off: got ${i.cx}, expected $cx")
           assert(math.abs(i.cy - cy) < 40, s"cy off: got ${i.cy}, expected $cy")
-    finally vs.foreach(_.close())
+    finally Cleanup.releaseAll(vs)(_.close())
 
   test("fromChessboard fails cleanly when too few views show the board"):
-    val flat = flatBoard()
-    val blank = Image.blank(imgW, imgH, Scalar.White)
-    try
+    Using.Manager { use =>
+      val flat = use(flatBoard())
+      val blank = use(Image.blank(imgW, imgH, Scalar.White))
       // One good view, one blank — below the default minViews.
       Calibration.fromChessboard(Seq(flat, blank), board) match
         case Left(_: CvError.CalibrationFailed) => ()
@@ -187,20 +193,16 @@ class CalibrationTest extends munit.FunSuite:
       // Empty input is also a clean Left, not a throw.
       val noViews = Calibration.fromChessboard(Seq.empty, board).leftOrFail
       assert(noViews.isInstanceOf[CvError.CalibrationFailed], s"expected CalibrationFailed, got $noViews")
-    finally
-      flat.close()
-      blank.close()
+    }.get
 
   test("fromChessboard rejects views of mixed sizes before detecting anything"):
-    val flat = flatBoard()
-    val smaller = Image.blank(flat.width / 2, flat.height / 2, Scalar.White)
-    try
+    Using.Manager { use =>
+      val flat = use(flatBoard())
+      val smaller = use(Image.blank(flat.width / 2, flat.height / 2, Scalar.White))
       Calibration.fromChessboard(Seq(flat, smaller), board, minViews = 1) match
         case Left(e: CvError.CalibrationFailed) => assert(e.getMessage.contains("one size"), e.getMessage)
         case other => fail(s"expected CalibrationFailed, got $other")
-    finally
-      flat.close()
-      smaller.close()
+    }.get
 
   test("a non-finite reprojection error is CalibrationFailed, not a throw"):
     // `calibrateCamera` on degenerate views can hand back a NaN RMS; `Calibration` would reject it with an

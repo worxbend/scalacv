@@ -20,6 +20,12 @@ class GeometryTest extends munit.FunSuite:
     assertEquals(p.toCv.x, 3.5)
     assertEquals(p.toCv.y, -2.25)
 
+  test("Point.isFinite is false when either coordinate is NaN or infinite"):
+    assert(Point(1.5, -2).isFinite)
+    assert(!Point(Double.NaN, 0).isFinite)
+    assert(!Point(0, Double.PositiveInfinity).isFinite)
+    assert(!Point(Double.NegativeInfinity, Double.NaN).isFinite)
+
   test("Point3 round-trips"):
     val p = Point3(1.0, 2.0, 3.0)
     assertEquals(Point3.from(p.toCv), p)

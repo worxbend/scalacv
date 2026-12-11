@@ -171,13 +171,6 @@ class ManagedTest extends munit.FunSuite:
     m.release()
     assertEquals(raw.dataAddr(), 0L, "release() must drop the native buffer")
 
-  test("Cv.attempt names the operation instead of letting CvException escape"):
-    val bad = Mat()
-    val r = Cv.attempt("cvtColor")(org.opencv.imgproc.Imgproc.cvtColor(bad, Mat(), 999999))
-    r match
-      case Left(CvError.NativeCall(operation, _)) => assertEquals(operation, "cvtColor")
-      case other => fail(s"expected Left(NativeCall), got $other")
-
   test("take hands the object out without freeing it, spends the handle, and makes a later release a no-op"):
     val frees = AtomicInteger(0)
     given Releasable[String] = _ => { frees.incrementAndGet(); () }
@@ -192,13 +185,63 @@ class ManagedTest extends munit.FunSuite:
     assertEquals(frees.get, 0, "the object now belongs to the taker, so the spent handle has nothing to free")
 
     // The same contract on a real Mat: the buffer survives both the take and the later release.
-    val raw = Mat(16, 16, CvType.CV_8UC1)
-    val handle = Managed(raw)
-    val out = handle.take()
-    assertNotEquals(out.dataAddr(), 0L, "take must not free the buffer")
-    handle.release()
-    assertNotEquals(out.dataAddr(), 0L, "releasing a taken handle must not free the transferred buffer")
-    out.release()
+    Using.Manager { use =>
+      val handle = use(Managed(Mat(16, 16, CvType.CV_8UC1)))
+      val out = use(Managed(handle.take())).get
+      assertNotEquals(out.dataAddr(), 0L, "take must not free the buffer")
+      handle.release()
+      assertNotEquals(out.dataAddr(), 0L, "releasing a taken handle must not free the transferred buffer")
+    }.get
+
+  test("replacing releases its output when releasing the input throws"):
+    val cleanup = RuntimeException("input release")
+    val outputFrees = AtomicInteger(0)
+    val input = Managed("in")(using _ => throw cleanup)
+    var output: Option[Managed[String]] = None
+    val observed = intercept[RuntimeException]:
+      input.replacing: _ =>
+        val produced = Managed("out")(using
+          _ =>
+            outputFrees.incrementAndGet(); ()
+        )
+        output = Some(produced)
+        produced
+    assert(observed eq cleanup)
+    assertEquals(outputFrees.get, 1, "the output must not be stranded when it cannot be returned")
+    assert(output.exists(_.isReleased))
+
+  test("replacing propagates a failing step unchanged and still releases the input"):
+    val inputFrees = AtomicInteger(0)
+    val input = Managed("in")(using
+      _ =>
+        inputFrees.incrementAndGet(); ()
+    )
+    val failure = IllegalArgumentException("step")
+    val observed = intercept[IllegalArgumentException](input.replacing[String](_ => throw failure))
+    assert(observed eq failure)
+    assertEquals(observed.getSuppressed.toSeq, Seq.empty)
+    assertEquals(inputFrees.get, 1)
+    assert(input.isReleased)
+
+  test("replacing consumes the input and hands back a live output"):
+    val inputFrees = AtomicInteger(0)
+    val outputFrees = AtomicInteger(0)
+    val input = Managed("in")(using
+      _ =>
+        inputFrees.incrementAndGet(); ()
+    )
+    val output = input.replacing(value =>
+      Managed(value + "!")(using
+        _ =>
+          outputFrees.incrementAndGet(); ()
+      )
+    )
+    assertEquals(inputFrees.get, 1)
+    assert(input.isReleased)
+    assertEquals(output.get, "in!")
+    assertEquals(outputFrees.get, 0)
+    output.release()
+    assertEquals(outputFrees.get, 1)
 
   test("adopt releases an already-wrapped handle exactly once, at scope end, and leaves the original spent"):
     val frees = AtomicInteger(0)

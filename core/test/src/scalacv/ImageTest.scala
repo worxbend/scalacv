@@ -448,6 +448,10 @@ class ImageTest extends munit.FunSuite:
     assertEquals(lit(grown), 9)
     assertEquals(lit(dot().dilate(radius = 2)), 25)
 
+  test("dilate repeats its kernel per iteration: two radius-1 passes grow a lone pixel into a 5x5 block"):
+    Using.resource(dot()): source =>
+      source.mat.dilate(radius = 1, iterations = 2).use(grown => assertEquals(Core.countNonZero(grown), 25))
+
   test("MorphShape.Cross reaches only the four neighbours"):
     assertEquals(lit(dot().dilate(1, MorphShape.Cross)), 5)
 

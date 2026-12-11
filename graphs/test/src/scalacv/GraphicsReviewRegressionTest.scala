@@ -68,7 +68,7 @@ class GraphicsReviewRasterTest extends munit.FunSuite:
   test("labels contain visible white glyphs on their background"):
     val img = Picture.label("HELLO", Point(4, 4), Color.White, Color.Blue).render(120, 50)
     try
-      assert((for y <- 0 until 50; x <- 0 until 120 yield img.mat.get(y, x).forall(_ > 240)).contains(true))
+      assert(Pixels.exists(img)((x, y) => Pixels.px(img, x, y).forall(_ > 240)))
       assert(img.mat.get(5, 5)(0) > 120)
     finally img.close()
 

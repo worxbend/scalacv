@@ -13,19 +13,19 @@ import scalacv.vision.*
   val focal = 600.0
   val (cx, cy) = (320.0, 240.0)
   val landmarks = Seq(
-    (-1.0, -1.0, 6.0),
-    (1.0, -1.0, 6.5),
-    (-1.0, 1.0, 7.0),
-    (1.0, 1.0, 5.5),
-    (0.0, 0.0, 8.0),
-    (0.6, -0.4, 7.2)
+    Point3(-1.0, -1.0, 6.0),
+    Point3(1.0, -1.0, 6.5),
+    Point3(-1.0, 1.0, 7.0),
+    Point3(1.0, 1.0, 5.5),
+    Point3(0.0, 0.0, 8.0),
+    Point3(0.6, -0.4, 7.2)
   )
   // Project them as seen from a camera at world (2,0,0), then localize from the correspondences.
-  val seen = landmarks.map((x, y, z) => Point(focal * (x - 2.0) / z + cx, focal * y / z + cy))
+  val seen = landmarks.map(p => Point(focal * (p.x - 2.0) / p.z + cx, focal * p.y / p.z + cy))
   Localizer.locate(landmarks, seen, Intrinsics(focal, focal, cx, cy)) match
     case Some(pose) =>
-      val xyz = pose.position
-      println(f"localized at world position (${xyz(0)}%.2f, ${xyz(1)}%.2f, ${xyz(2)}%.2f)")
+      val at = pose.location
+      println(f"localized at world position (${at.x}%.2f, ${at.y}%.2f, ${at.z}%.2f)")
     case None => println("could not localize")
 
   // Steer from a depth map with a near obstacle on the right.

@@ -38,6 +38,10 @@ final class Odometry private (intrinsics: Intrinsics) extends AutoCloseable:
     *
     * @throws java.lang.IllegalStateException
     *   after [[close]].
+    * @throws IllegalArgumentException
+    *   if `frame` has 2 channels (neither grey nor convertible to grey).
+    * @throws CvError.NativeCall
+    *   if a native tracking or feature-detection step fails; the pipeline keeps its previous reference.
     */
   def update(frame: Image): Option[CameraMotion] =
     if closed then

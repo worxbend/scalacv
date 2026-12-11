@@ -200,9 +200,9 @@ class VisionNumericalRegressionTest extends munit.FunSuite:
       .get
 
   test("bounded loop detector retains bounded metadata and resets on close"):
-    val d = LoopDetector(maxKeyframes = 3)
-    val image = Image.wrap(Managed(Mat.zeros(32, 32, CvType.CV_8UC1)))
-    try
+    Using.Manager { use =>
+      val d = use(LoopDetector(maxKeyframes = 3))
+      val image = use(Image.wrap(Managed(Mat.zeros(32, 32, CvType.CV_8UC1))))
       for i <- 0 until 200 do assertEquals(d.addKeyframe(image), i)
       assertEquals(d.keyframeCount, 3)
       d.close()
@@ -210,9 +210,7 @@ class VisionNumericalRegressionTest extends munit.FunSuite:
       assertEquals(d.addKeyframe(image), 0)
       assertEquals(d.process(image), None)
       assertEquals(d.keyframeCount, 2)
-    finally
-      d.close()
-      image.close()
+    }.get
 
   test("disparity samples retain pixel units independent of other scene extrema"):
     def measurement(last: Float): DisparityMeasurement =

@@ -10,7 +10,7 @@
  * the same use-after-release error [[Managed]] guards against.
  *
  * Native and filesystem work here runs on ZIO's blocking pool, never the CPU-sized default executor: loading
- * the natives extracts ~196 MB and `dlopen`s it, decoding an image blocks on disk, and `VideoCapture.read`
+ * the natives extracts them and `dlopen`s them, decoding an image blocks on disk, and `VideoCapture.read`
  * blocks in native code with no timeout of its own. Parking those on the compute executor would starve it.
  */
 package scalacv.zio
@@ -78,7 +78,7 @@ extension [A](self: Managed[A])
 /** Loads the OpenCV natives as an effect. Idempotent, so it is safe to require from many places; the
   * underlying [[OpenCv.load]] does the work at most once.
   *
-  * Runs on the blocking pool — the first load extracts ~196 MB of natives and `dlopen`s them.
+  * Runs on the blocking pool: the first load extracts and `dlopen`s the natives (see the package overview).
   */
 val loadNatives: Task[Unit] = ZIO.attemptBlocking(OpenCv.load())
 

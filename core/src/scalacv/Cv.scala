@@ -44,4 +44,4 @@ object Cv:
 
   /** As [[attempt]], but rethrows. For call sites where a failure really is a bug. */
   def orThrow[A](operation: String)(a: => A): A =
-    attempt(operation)(a).fold(throw _, identity)
+    attempt(operation)(a).getOrThrow

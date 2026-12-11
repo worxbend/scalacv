@@ -70,6 +70,23 @@ class FiltersTest extends munit.FunSuite:
     try assertEquals((e.width, e.height, e.channels), (100, 80, 3))
     finally e.close()
 
+  test("sepia maps a flat grey through the sepia matrix, row by output channel"):
+    // The rows of the matrix in Effects.sepia, one per output channel in BGR order; each weighs the input's
+    // (B, G, R). A flat grey g therefore lands at g times the row sum, saturated to 8 bits.
+    val sepiaRows = Seq(Seq(0.131, 0.534, 0.272), Seq(0.168, 0.686, 0.349), Seq(0.189, 0.769, 0.393))
+    val grey = 100.0
+    Using.resource(Image.blank(20, 20, Scalar(grey, grey, grey)).sepia): toned =>
+      val actual = toned.mat.get(10, 10).toSeq
+      for (row, channel) <- sepiaRows.zipWithIndex do
+        val expected = math.min(255.0, math.round(grey * row.sum).toDouble)
+        assertEqualsDouble(actual(channel), expected, 1.0, s"channel $channel of ${actual.toList}")
+
+  test("emboss leaves a flat image unchanged inside, because its kernel sums to one"):
+    // Effects.emboss: -2 -1 0 / -1 1 1 / 0 1 2, which sums to 1, so a constant neighbourhood is a fixed point.
+    Using.resource(Image.blank(20, 20, Scalar(100, 100, 100)).emboss): embossed =>
+      for (row, col) <- Seq((5, 5), (10, 10), (14, 7)) do
+        assertEquals(embossed.mat.get(row, col).toSeq, Seq(100.0, 100.0, 100.0), s"pixel ($row, $col)")
+
   test("sepia, temperature, saturate and gamma reject a grey input with a named precondition"):
     // A grey (or float) input used to die inside OpenCV as CvError.NativeCall; a wrong-type input is a
     // programmer error, so each op names itself in an IllegalArgumentException before any native call.
@@ -81,24 +98,23 @@ class FiltersTest extends munit.FunSuite:
     )
     for (op, call) <- calls do
       val grey = Image.blank(20, 20, Scalar(128, 128, 128), channels = 1)
-      val e = intercept[IllegalArgumentException](call(grey))
+      val e = intercept[IllegalArgumentException](call(grey).close())
       assert(e.getMessage.contains(op), s"the failure must name $op, got: ${e.getMessage}")
       grey.close() // close is idempotent; the rejected transform already released it
 
   test("pencilSketchBoth returns both the colour and the grey sketch, each with its channel count"):
-    val img = sample()
-    val pair = img.mat.pencilSketchBoth() // borrows img's Mat; img stays alive
-    try
+    Using.Manager { use =>
+      val img = use(sample())
+      val pair = img.mat.pencilSketchBoth() // borrows img's Mat; img stays alive
+      use(pair.colour)
+      use(pair.grey)
       assertEquals(pair.colour.get.`type`(), CvType.CV_8UC3, "the colour sketch keeps 3 channels")
       assertEquals(pair.grey.get.`type`(), CvType.CV_8UC1, "the grey sketch is single-channel")
       assertEquals(pair.colour.get.size(), img.mat.size())
       assertEquals(pair.grey.get.size(), img.mat.size())
       assertNotEquals(pair.colour.get.dataAddr(), pair.grey.get.dataAddr(), "two independent outputs")
       assert(pair.color eq pair.colour, "`color` is the preferred spelling of the same handle, not a copy")
-    finally
-      pair.colour.release()
-      pair.grey.release()
-      img.close()
+    }.get
 
   test("the photo-module effects reject a grey image as a named precondition, not a native failure"):
     val effects: Seq[(String, Image => Image)] = Seq(
@@ -110,11 +126,13 @@ class FiltersTest extends munit.FunSuite:
     for (op, effect) <- effects do
       val grey = Image.blank(16, 16, Scalar(128), channels = 1)
       try
-        val e = intercept[IllegalArgumentException](effect(grey))
+        val e = intercept[IllegalArgumentException](effect(grey).close())
         assert(e.getMessage.contains(op) && e.getMessage.contains("CV_8UC3"), e.getMessage)
       finally grey.close()
     Managed.use(Mat(16, 16, CvType.CV_8UC1)): grey =>
-      val e = intercept[IllegalArgumentException](grey.pencilSketchBoth())
+      val e = intercept[IllegalArgumentException]:
+        val pair = grey.pencilSketchBoth()
+        Cleanup.releaseAll(Seq(pair.colour, pair.grey))(_.release())
       assert(e.getMessage.contains("pencilSketchBoth"), e.getMessage)
 
   test("the tone effects reject an out-of-range parameter, naming the value"):

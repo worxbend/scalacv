@@ -2,6 +2,8 @@ package scalacv
 
 import java.nio.file.Path
 
+import scala.util.Using
+
 import org.opencv.core.{CvType, Mat}
 
 import scalacv.TestEither.orFail
@@ -66,11 +68,11 @@ class LeakTest extends SuiteTempDirectories:
     // the 48 MiB tolerance. (The original 320×240 receiver over 200 calls was 43.9 MiB — under tolerance, so
     // the gate passed while leaking.)
     LeakAssertions.assertBounded("blurBackground error path", n = 200, leakBytesPerIteration = 921_600): () =>
-      val img = Image.blank(640, 480, Scalar(0, 0, 255))
-      val badMask = Image.blank(2, 2, Scalar.Black, channels = 1)
-      // Expected to throw; the fix already freed img on that path.
-      try intercept[IllegalArgumentException](img.blurBackground(badMask))
-      finally badMask.close()
+      Using.resource(Image.blank(2, 2, Scalar.Black, channels = 1)): badMask =>
+        // Deliberately unowned here: closing it would hide the very leak this gate measures. Expected to
+        // throw; the fix already freed img on that path.
+        val img = Image.blank(640, 480, Scalar(0, 0, 255))
+        intercept[IllegalArgumentException](img.blurBackground(badMask).close())
 
   test("undistort with a fresh Intrinsics per call does not leak the frame (F/§3.4)"):
     // What RSS can see here is the 640×480×3 frame (921,600 B): 921,600 × 300 = 276.5 MB = 263.7 MiB. The

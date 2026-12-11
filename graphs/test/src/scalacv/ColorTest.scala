@@ -142,3 +142,11 @@ class ColorTest extends munit.FunSuite:
     assertEquals(Color.Red.blend(Color.White, Double.NegativeInfinity), Color.Red)
     assertEquals(Color.Red.lighten(2.0), Color.White)
     assertEquals(Color.hsl(0, Double.PositiveInfinity, Double.NegativeInfinity), Color.Black)
+
+  test("channel values beyond the Int range clamp instead of wrapping"):
+    assertEquals(Scalar(1e20, 0, 0).toColor.blue, 255)
+    assertEquals(Scalar(3e9, 0, 0).toColor.blue, 255)
+    assertEquals(Scalar(-3e9, 0, 0).toColor.blue, 0)
+    assertEquals(Color.White.fadeOut(-1e10).alpha, 255)
+    assertEquals(Color.White.fadeOut(Double.NegativeInfinity).alpha, 255)
+    assertEquals(Color.White.fadeOut(Double.PositiveInfinity).alpha, 0)

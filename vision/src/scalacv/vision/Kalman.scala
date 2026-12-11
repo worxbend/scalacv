@@ -15,20 +15,34 @@ import scalacv.*
   */
 final class Kalman private (private val handle: Managed[KalmanFilter]) extends AutoCloseable:
 
-  /** Advances the model one step and returns the predicted position. */
+  /** Advances the model one step and returns the predicted position.
+    *
+    * @throws java.lang.IllegalStateException
+    *   after [[close]].
+    * @throws CvError.NativeCall
+    *   if the native prediction fails.
+    */
   def predict(): Point =
-    Managed.use(handle.get.predict())(position)
+    val filter = handle.get
+    Managed.use(Cv.orThrow("KalmanFilter.predict")(filter.predict()))(position)
 
   /** Folds `measurement` into the model and returns the corrected (smoothed) position.
     *
     * @throws IllegalArgumentException
     *   if `measurement` is not finite — a NaN or infinite value would poison the filter state for good.
+    * @throws java.lang.IllegalStateException
+    *   after [[close]].
+    * @throws CvError.NativeCall
+    *   if the native correction fails.
     */
   def correct(measurement: Point): Point =
-    require(measurement.x.isFinite && measurement.y.isFinite, s"measurement must be finite, got $measurement")
+    require(measurement.isFinite, s"measurement must be finite, got $measurement")
+    val filter = handle.get
     Managed.use(Mat(2, 1, CvType.CV_32F)): z =>
-      z.put(0, 0, measurement.x, measurement.y)
-      Managed.use(handle.get.correct(z))(position)
+      val corrected = Cv.orThrow("KalmanFilter.correct"):
+        z.put(0, 0, measurement.x, measurement.y)
+        filter.correct(z)
+      Managed.use(corrected)(position)
 
   /** Releases the native filter. Idempotent; later [[predict]] and [[correct]] calls throw. */
   def close(): Unit = handle.release()
@@ -46,9 +60,11 @@ object Kalman:
     *
     * @throws IllegalArgumentException
     *   if `initial` is not finite, or either noise is not a finite positive number.
+    * @throws CvError.NativeCall
+    *   if OpenCV cannot create or set up the native filter.
     */
   def point(initial: Point, processNoise: Double = 1e-2, measurementNoise: Double = 1e-1): Kalman =
-    require(initial.x.isFinite && initial.y.isFinite, s"initial must be finite, got $initial")
+    require(initial.isFinite, s"initial must be finite, got $initial")
     require(
       processNoise.isFinite && processNoise > 0,
       s"processNoise must be finite and positive, got $processNoise"
@@ -59,16 +75,21 @@ object Kalman:
     )
     // Owned from construction: if any of the get_*/put setup below throws, the filter is freed rather than
     // stranded (it holds no public release(), so a leak would need the delete bridge to reclaim).
-    val handle = Managed(KalmanFilter(4, 2, 0))
+    val handle = Managed(
+      internal.NativeFactory
+        .create("KalmanFilter", "OpenCV returned no Kalman filter")(KalmanFilter(4, 2, 0))
+        .getOrThrow
+    )
     Cleanup.releasingOnFailure(handle.release()):
       val kf = handle.get
-      // Constant-velocity transition: x += vx, y += vy each step (dt = 1).
-      Managed.use(kf.get_transitionMatrix()): t =>
-        t.put(0, 0, 1.0, 0, 1.0, 0, 0, 1.0, 0, 1.0, 0, 0, 1.0, 0, 0, 0, 0, 1.0): Unit
-      // Measurement observes position only: the 2×4 identity picks x and y out of the state.
-      Managed.use(kf.get_measurementMatrix())(Core.setIdentity(_))
-      Managed.use(kf.get_processNoiseCov())(Core.setIdentity(_, Scalar(processNoise).toCv))
-      Managed.use(kf.get_measurementNoiseCov())(Core.setIdentity(_, Scalar(measurementNoise).toCv))
-      Managed.use(kf.get_errorCovPost())(Core.setIdentity(_, Scalar(1.0).toCv))
-      Managed.use(kf.get_statePost())(_.put(0, 0, initial.x, initial.y, 0.0, 0.0): Unit)
+      Cv.orThrow("Kalman.point"):
+        // Constant-velocity transition: x += vx, y += vy each step (dt = 1).
+        Managed.use(kf.get_transitionMatrix()): t =>
+          t.put(0, 0, 1.0, 0, 1.0, 0, 0, 1.0, 0, 1.0, 0, 0, 1.0, 0, 0, 0, 0, 1.0): Unit
+        // Measurement observes position only: the 2×4 identity picks x and y out of the state.
+        Managed.use(kf.get_measurementMatrix())(Core.setIdentity(_))
+        Managed.use(kf.get_processNoiseCov())(Core.setIdentity(_, Scalar(processNoise).toCv))
+        Managed.use(kf.get_measurementNoiseCov())(Core.setIdentity(_, Scalar(measurementNoise).toCv))
+        Managed.use(kf.get_errorCovPost())(Core.setIdentity(_, Scalar(1.0).toCv))
+        Managed.use(kf.get_statePost())(_.put(0, 0, initial.x, initial.y, 0.0, 0.0): Unit)
       new Kalman(handle)

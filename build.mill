@@ -127,7 +127,7 @@ object Deps {
     *   - `-social-links` adds the GitHub icon to the Scaladoc header.
     *   - `-project` / `-project-version` label the header.
     * `-external-mappings` (JDK/Bytedeco) is deferred — its regexes match classpath entries and a wrong URL
-    * yields broken links, so it is done deliberately in its own change (tracked issue).
+    * yields broken links, so it is done deliberately in its own change.
     */
   def scaladocOptions(version: String, sourceRoot: String): Seq[String] = Seq(
     "-project",
@@ -140,6 +140,10 @@ object Deps {
     // build time, so it's correct locally and in CI (where the checkout dir differs).
     s"-source-links:$sourceRoot=github://w0rxbend/scalacv/master"
   )
+
+  /** [[scaladocOptions]] with source links rooted at this checkout's workspace root. */
+  def workspaceScaladocOptions(version: String): Seq[String] =
+    scaladocOptions(version, mill.api.BuildCtx.workspaceRoot.toString)
 }
 
 /** The JDK a module compiles and forks with, shared by main modules ([[ScalacvModule]]) and test modules
@@ -293,14 +297,12 @@ trait ScalacvPublishModule extends ScalacvModule with PublishModule {
   /* Consumers read this to know that 0.x still means breaking changes are allowed. */
   def versionScheme = Task(Some(VersionScheme.EarlySemVer))
 
-  /* Project name/version, GitHub source-links and social-links on every *published* doc jar --
-   * core, vision, graphs and zio -- so none of them ships to Central with an unlabelled,
-   * source-link-less Scaladoc. */
-  def scalaDocOptions =
-    Task(Deps.scaladocOptions(publishVersion(), mill.api.BuildCtx.workspaceRoot.toString))
+  /* Project name/version, GitHub source-links and social-links on every doc jar in
+   * [[publishedModules]], so none ships to Central with an unlabelled, source-link-less Scaladoc. */
+  def scalaDocOptions = Task(Deps.workspaceScaladocOptions(publishVersion()))
 
   // Historical JVM compatibility is gated by ci/binary-compatibility.py (japicmp 0.23.1).
-  // It builds pinned local 0.4.x release tags and compares all four jars, including synthetic
+  // It builds pinned local 0.4.x release tags and compares every jar in ci/release_modules.py, including synthetic
   // bridges/holders, without assuming those coordinates exist on Central. Early-semver permits
   // a breaking 0.x minor, not a patch: keep every baseline in the current compatibility line.
   // API goldens remain an independent human-review aid, not a substitute for bytecode analysis.
@@ -353,16 +355,16 @@ object core extends ScalacvPublishModule {
 
   object test extends ScalaTests with ScalacvTests {
     /* Owning unit suites live in vision.test and graphs.test. Cross-module integration,
-     * ownership/property laws and the API/POM contract gates stay here with all four published
-     * modules on their classpath. These TEST-only edges never reach core's published POM. */
+     * ownership/property laws and the API/POM contract gates stay here with every published
+     * module on their classpath. These TEST-only edges never reach core's published POM. */
     def moduleDeps = super.moduleDeps ++ Seq(vision, graphs, zio)
     // munit-scalacheck (pinned to the munit version) powers the property/invariant suite — roundtrip
     // and identity laws over generated Mat type/size/channel combinations.
     def mvnDeps = super.mvnDeps() ++ Seq(mvn"org.scalameta::munit-scalacheck:1.3.1")
 
     /* PublishedPomTest asserts on the real generated POMs rather than on a fixture, so that a
-     * regression in the build cannot be hidden by an out-of-date expectation. All four
-     * publishable modules are passed as a colon-separated list -- core's POM is not the only one
+     * regression in the build cannot be hidden by an out-of-date expectation. Every module in
+     * [[publishedModules]] is passed as a colon-separated list -- core's POM is not the only one
      * that can silently drop a classifier, so the one suite gates every published POM. */
     def forkArgs = Task {
       super.forkArgs() :+
@@ -462,9 +464,6 @@ object leaks extends HeadlessApp {
 object benchmarks extends HeadlessApp with SharedPixelHash {
   def moduleDeps = Seq(core, vision, graphs)
   def mvnDeps = Deps.opencvNatives
-  // HeadlessApp keeps toBufferedImage benchmarks from opening a window; the GC/JIT flags used for a run
-  // are printed by the harness so a run is reproducible. SharedPixelHash gives the benchmarks the same
-  // pixel-exact regression key the tests use.
 
   /* Unit tests for the harness itself: statistics, iteration tiers, thread restore, fixture determinism. */
   object test extends ScalaTests with ScalacvTests
@@ -493,12 +492,10 @@ object `examples-gui` extends ScalacvModule {
   */
 object apidocs extends ScalacvModule {
   def moduleDeps = Seq(core, vision, graphs)
-  // Document all three modules' sources as one site. docJar renders whatever docSources returns;
+  // Document every moduleDeps module's sources as one site. docJar renders whatever docSources returns;
   // moduleDeps supplies the classpath those sources compile against.
   def docSources = Task(core.docSources() ++ vision.docSources() ++ graphs.docSources())
-  def scalaDocOptions = Task {
-    Deps.scaladocOptions(core.publishVersion(), mill.api.BuildCtx.workspaceRoot.toString)
-  }
+  def scalaDocOptions = Task(Deps.workspaceScaladocOptions(core.publishVersion()))
 }
 
 /** The documentation site's mdoc stage.
@@ -544,7 +541,7 @@ object docs extends ScalacvModule {
   private def mdocJvm = Task.Anon(MdocJvm(javaHome().map(_.path), Deps.headlessJvmArgs(jvmMajor())))
 
   /** The JDK (`None` for Mill's own) and JVM flags of the mdoc subprocess. */
-  private case class MdocJvm(javaHome: Option[os.Path], jvmArgs: Seq[String])
+  private final case class MdocJvm(javaHome: Option[os.Path], jvmArgs: Seq[String])
 
   /** Runs `mdoc.Main` over `in` against the natives runtime classpath, writing into `out`. */
   private def runMdoc(

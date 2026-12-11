@@ -48,10 +48,15 @@ object Qr:
     *   blank image, which is not an error.
     * @throws IllegalArgumentException
     *   if `mat` is empty, which is a programmer error rather than a detection result (see [[Cv]]).
+    * @throws CvError.NativeCall
+    *   if OpenCV cannot create the detector or detection fails.
     */
   def detectAndDecode(mat: Mat): Seq[QrCode] =
     require(!mat.empty(), "Qr.detectAndDecode needs a non-empty image")
-    Managed(QRCodeDetector()).use: detector =>
+    val created = internal.NativeFactory
+      .create("QRCodeDetector", "OpenCV returned no QR code detector")(QRCodeDetector())
+      .getOrThrow
+    Managed(created).use: detector =>
       Managed(Mat()).use: points =>
         val texts = ArrayList[String]()
         val decoded = Cv.orThrow("QRCodeDetector.detectAndDecodeMulti"):
@@ -121,11 +126,21 @@ object Aruco:
     *   one entry per accepted marker, in OpenCV's order. Empty when there is nothing to find.
     * @throws IllegalArgumentException
     *   if `mat` is empty.
+    * @throws CvError.NativeCall
+    *   if OpenCV cannot create the dictionary or the detector, or detection fails.
     */
   def detect(mat: Mat, dictionary: ArucoDictionary = ArucoDictionary.Dict4x4_50): Seq[ArucoMarker] =
     require(!mat.empty(), "Aruco.detect needs a non-empty image")
-    Managed(Objdetect.getPredefinedDictionary(dictionary.cvValue)).use: dict =>
-      Managed(ArucoDetector(dict)).use: detector =>
+    val predefined = internal.NativeFactory
+      .create("getPredefinedDictionary", s"OpenCV returned no $dictionary dictionary")(
+        Objdetect.getPredefinedDictionary(dictionary.cvValue)
+      )
+      .getOrThrow
+    Managed(predefined).use: dict =>
+      val created = internal.NativeFactory
+        .create("ArucoDetector", "OpenCV returned no ArUco detector")(ArucoDetector(dict))
+        .getOrThrow
+      Managed(created).use: detector =>
         Managed(Mat()).use: ids =>
           // detectMarkers fills this with one freshly allocated 1x4 CV_32FC2 Mat per marker, all of
           // them ours to free.

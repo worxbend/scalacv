@@ -9,14 +9,11 @@ import json
 import os
 from pathlib import Path
 import re
-import subprocess
 import time
 import urllib.error
 import urllib.request
 
-from release_modules import ARTIFACTS
-
-ROOT = Path(__file__).resolve().parents[1]
+from release_modules import ARTIFACTS, is_release_tag, mill, pathref
 CENTRAL = "https://repo.maven.apache.org/maven2"
 
 
@@ -37,7 +34,7 @@ def artifact_files(data: dict, artifact: str, version: str) -> list[tuple[Path, 
     payload = data["payload"]
     if len(payload) != 4 or {name for _, name in payload} != expected:
         raise ValueError(f"{artifact}: expected POM, binary, source and javadoc jars")
-    return [(Path(ref.split(":", 3)[3]), f"com/worxbend/{artifact}/{version}/{name}")
+    return [(Path(pathref(ref)), f"com/worxbend/{artifact}/{version}/{name}")
             for ref, name in payload]
 
 
@@ -80,14 +77,13 @@ def main() -> None:
     repository = args.repository.rstrip("/")
     headers = request_headers(repository)
     tag = os.environ["GITHUB_REF_NAME"]
-    if os.environ.get("GITHUB_REF_TYPE") != "tag" or not tag.startswith("v"):
+    if os.environ.get("GITHUB_REF_TYPE") != "tag" or not is_release_tag(tag):
         raise ValueError("remote verification requires a release tag")
     version = tag[1:]
     files = []
     for module, artifact in ARTIFACTS.items():
-        output = subprocess.check_output([str(ROOT / "mill"), "show", f"{module}.publishArtifacts"],
-                                         cwd=ROOT, text=True, timeout=900)
-        files.extend(artifact_files(json.loads(output), artifact, version))
+        manifest = json.loads(mill("show", f"{module}.publishArtifacts"))
+        files.extend(artifact_files(manifest, artifact, version))
     verify_files(files, repository, headers, open_url=urllib.request.urlopen,
                  clock=time.monotonic, sleep=time.sleep)
 

@@ -49,26 +49,33 @@ object Navigator:
     * @throws IllegalArgumentException
     *   if the thresholds are not finite, positive and ordered (`dangerPixels <= blockedPixels`), or the map
     *   is narrower than 3 px.
+    * @throws java.lang.IllegalStateException
+    *   if `disparity` has been closed.
+    * @throws CvError.NativeCall
+    *   if a native step fails.
     */
   def steerMeasured(disparity: DisparityMeasurement, dangerPixels: Double, blockedPixels: Double): Guidance =
     require(
       dangerPixels.isFinite && dangerPixels > 0 && blockedPixels.isFinite && blockedPixels >= dangerPixels,
       s"pixel thresholds must be finite, positive and ordered, got danger $dangerPixels and blocked $blockedPixels"
     )
+    val measured = disparity.borrowPixels
+    val validity = disparity.borrowValidity
     // The measurement's own buffers are only read: the float map converts into a fresh owned Mat, so no
     // clone of either buffer is needed per frame.
     Managed.use(Mat()): pixels =>
-      disparity.borrowPixels.convertTo(pixels, CvType.CV_64F)
       Managed.use(Mat()): invalid =>
-        Core.bitwise_not(disparity.borrowValidity, invalid)
-        Imgproc.threshold(
-          pixels,
-          pixels,
-          blockedPixels,
-          blockedPixels,
-          Imgproc.THRESH_TRUNC
-        )
-        pixels.setTo(CvScalar(blockedPixels), invalid)
+        Cv.orThrow("Navigator.steerMeasured"):
+          measured.convertTo(pixels, CvType.CV_64F)
+          Core.bitwise_not(validity, invalid)
+          Imgproc.threshold(
+            pixels,
+            pixels,
+            blockedPixels,
+            blockedPixels,
+            Imgproc.THRESH_TRUNC
+          )
+          pixels.setTo(CvScalar(blockedPixels), invalid): Unit
         guidance(pixels, dangerPixels / blockedPixels, 1.0, blockedPixels)
 
   /** Suggests steering from an 8-bit display map. Thresholds remain brightness fractions, NOT distances. Uses
@@ -81,7 +88,10 @@ object Navigator:
     * @param blockedNearness
     *   the near-ness at which a third counts as impassable; if both sides are blocked, [[Steering.Stop]].
     * @throws IllegalArgumentException
-    *   if either nearness is outside `[0, 1]`, or the map is empty, not 8-bit, or narrower than 3 px.
+    *   if either nearness is outside `[0, 1]`, or the map is empty, not 8-bit, narrower than 3 px, or has 2
+    *   channels (neither grey nor convertible to grey).
+    * @throws CvError.NativeCall
+    *   if a native step fails.
     */
   def steer(disparity: Image, dangerNearness: Double = 0.55, blockedNearness: Double = 0.8): Guidance =
     require(
@@ -93,7 +103,11 @@ object Navigator:
       s"blockedNearness must be in [0, 1], got $blockedNearness"
     )
     val mat = disparity.mat
-    require(!mat.empty() && mat.depth() == CvType.CV_8U, "steer needs a non-empty 8-bit map")
+    require(
+      !mat.empty() && mat.depth() == CvType.CV_8U,
+      s"steer needs a non-empty 8-bit map, got ${CvType.typeToString(mat.`type`())}" +
+        (if mat.empty() then " (empty)" else "")
+    )
     // `guidance` only reads its input, so a single-channel map is used as-is instead of cloned.
     if mat.channels == 1 then guidance(mat, dangerNearness, blockedNearness, 255.0)
     else Mats.grayscale(mat).use(gray => guidance(gray, dangerNearness, blockedNearness, 255.0))
@@ -113,20 +127,21 @@ object Navigator:
     val third = width / 3
 
     def nearness(x0: Int, x1: Int): Double =
-      Managed.use(mat.submat(Rect(x0, 0, x1 - x0, height).toCv)): band =>
-        Managed.use(Mat()): local =>
-          // Fixed local support, not whole-band dilution or a noise-sensitive single-pixel maximum.
-          Imgproc.boxFilter(
-            band,
-            local,
-            CvType.CV_64F,
-            CvSize(math.min(LocalWindow, band.cols), math.min(LocalWindow, band.rows)),
-            CvPoint(-1, -1),
-            true,
-            Core.BORDER_DEFAULT | Core.BORDER_ISOLATED
-          )
-          val value = Core.minMaxLoc(local).maxVal / scale
-          if value >= 1.0 - SaturationEpsilon then 1.0 else math.max(0.0, value)
+      val value = Cv.orThrow("Navigator.steer"):
+        Managed.use(mat.submat(Rect(x0, 0, x1 - x0, height).toCv)): band =>
+          Managed.use(Mat()): local =>
+            // Fixed local support, not whole-band dilution or a noise-sensitive single-pixel maximum.
+            Imgproc.boxFilter(
+              band,
+              local,
+              CvType.CV_64F,
+              CvSize(math.min(LocalWindow, band.cols), math.min(LocalWindow, band.rows)),
+              CvPoint(-1, -1),
+              true,
+              Core.BORDER_DEFAULT | Core.BORDER_ISOLATED
+            )
+            Core.minMaxLoc(local).maxVal / scale
+      if value >= 1.0 - SaturationEpsilon then 1.0 else math.max(0.0, value)
 
     val left = nearness(0, third)
     val centre = nearness(third, third * 2)

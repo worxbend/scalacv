@@ -38,6 +38,9 @@ final case class Point(x: Double, y: Double):
     */
   def distanceTo(other: Point): Double = math.hypot(x - other.x, y - other.y)
 
+  /** True when neither coordinate is NaN or infinite. */
+  def isFinite: Boolean = x.isFinite && y.isFinite
+
 /** A point in 3D space — a model coordinate for `scalacv.vision.Ar` pose work, in the same units you give a
   * marker's side length (metres is the usual choice). `z` points out of the marker plane toward the camera.
   */

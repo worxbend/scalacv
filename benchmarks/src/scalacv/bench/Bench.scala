@@ -92,11 +92,14 @@ object Bench:
       i += 1
     Result.fromSamples(name, samples)
 
-  /** The iteration count for a frame `width` wide: `uhd` from 3840 up, `fhd` from 1920 up, `vga` below. Big
-    * frames get fewer iterations so a run stays a few seconds.
+  /** The iteration count for a frame `width` wide: `uhd` from the [[BenchImages.Uhd]] width up, `fhd` from
+    * the [[BenchImages.FullHd]] width up, `vga` below. Big frames get fewer iterations so a run stays a few
+    * seconds.
     */
   def iterationsFor(width: Int, uhd: Int, fhd: Int, vga: Int): Int =
-    if width >= 3840 then uhd else if width >= 1920 then fhd else vga
+    val (uhdWidth, _) = BenchImages.Uhd
+    val (fullHdWidth, _) = BenchImages.FullHd
+    if width >= uhdWidth then uhd else if width >= fullHdWidth then fhd else vga
 
   /** Runs `body`, then puts OpenCV's native thread count back to what it was, whatever `body` did to it. */
   def restoringNativeThreads[A](body: => A): A =

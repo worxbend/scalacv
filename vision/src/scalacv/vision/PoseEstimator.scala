@@ -96,14 +96,16 @@ object PoseEstimator:
 
   /** `[1, K, H, W]` — one heatmap per keypoint; each keypoint is the arg-max of its plane. OpenPose. */
   private def decodeHeatmap(output: Mat, imageSize: Size, topology: PoseTopology): Pose =
+    // Validated first, as in decodeRegression: an empty or non-CV_32F tensor is a caller error, whatever its
+    // rank.
+    val shape = TensorShape.validate(output, imageSize)
     // `size(1..3)` reads dimensions that only exist on a 4-D [1, K, H, W] tensor; on anything else it throws a
     // raw CvException. Name the shape mismatch up front, mirroring FaceDetect's wrong-column-count error.
-    if output.dims() != 4 then
+    if shape.size != 4 then
       throw layoutMismatch(
         KeypointLayout.Heatmap,
         s"expected a 4-D [1, K, H, W] heatmap tensor but the model produced a ${output.dims()}-D output."
       )
-    val shape = TensorShape.validate(output, imageSize)
     require(shape.head == 1, s"heatmap batch size must be one, got ${shape.head}")
     val k = output.size(1)
     val h = output.size(2)
@@ -175,6 +177,20 @@ extension (img: Image)
     *   the spatial size the network expects, e.g. `Size(192, 192)` for MoveNet Lightning.
     * @param layout
     *   how the output tensor encodes keypoints — see [[KeypointLayout]].
+    * @param topology
+    *   the keypoint naming and connectivity; its `size` must match the model's keypoint count.
+    * @param scaleFactor
+    *   the multiplier applied to every pixel value after `mean` is subtracted.
+    * @param mean
+    *   subtracted per channel before scaling, in the blob's channel order (see [[Dnn.blobFromImage]]).
+    * @param swapRB
+    *   whether to swap the first and third channels — `true` feeds this BGR image to an RGB-trained model.
+    * @throws IllegalArgumentException
+    *   if this image is empty, or the output tensor is malformed in a way [[PoseEstimator.decode]] treats as
+    *   a caller error.
+    * @throws CvError.NativeCall
+    *   if inference fails, or the output does not match `layout` and `topology` (see
+    *   [[PoseEstimator.decode]]).
     */
   def estimatePose(
       net: Net,

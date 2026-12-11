@@ -14,11 +14,17 @@ import org.opencv.videoio.VideoWriter
   * size and be 8-bit. `VideoWriter` is one of the three OpenCV types with a real public `release()`, and the
   * recorder is **caller-owned** — [[close]] it, or use [[Recorder.using]].
   */
-final class Recorder private (private val handle: Managed[VideoWriter], val size: Size) extends AutoCloseable:
+final class Recorder private (
+    private val handle: Managed[VideoWriter],
+    val size: Size,
+    path: String,
+    color: Boolean
+) extends AutoCloseable:
 
   /** Appends `image` as the next frame. The image is **borrowed**, not consumed. `Left` if OpenCV rejects the
-    * write; throws `IllegalArgumentException` if the frame size does not match the recorder's, or if the
-    * frame is not 8-bit.
+    * write, or if the channel count does not suit the colour mode (a colour recorder needs 3 or more
+    * channels, a greyscale one exactly 1); throws `IllegalArgumentException` if the frame size does not match
+    * the recorder's, or if the frame is not 8-bit.
     *
     * @throws IllegalArgumentException
     *   if the frame size does not match [[size]], or if the frame is not 8-bit (`CV_8U` depth).
@@ -27,8 +33,9 @@ final class Recorder private (private val handle: Managed[VideoWriter], val size
 
   /** Appends a raw `Mat` as the next frame — the borrowing overload, so the zero-copy frames from
     * `Video.frames` can be recorded without the per-frame clone an [[Image]] would require. The Mat is
-    * **borrowed**, not consumed. `Left` if OpenCV rejects the write; throws `IllegalArgumentException` if the
-    * frame size does not match the recorder's, or if the frame is not 8-bit.
+    * **borrowed**, not consumed. `Left` if OpenCV rejects the write, or if the channel count does not suit
+    * the colour mode, as for the [[Image]] overload; throws `IllegalArgumentException` if the frame size does
+    * not match the recorder's, or if the frame is not 8-bit.
     *
     * @throws IllegalArgumentException
     *   if the frame size does not match [[size]], or if the frame is not 8-bit (`CV_8U` depth).
@@ -47,7 +54,15 @@ final class Recorder private (private val handle: Managed[VideoWriter], val size
       s"a recorder needs 8-bit frames, got ${CvType.typeToString(frame.`type`())} — convert first, for " +
         "example with convertScaleAbs, or by normalising to 0..255 and converting to CV_8U"
     )
-    Cv.attempt("VideoWriter.write")(handle.get.write(frame)).map(_ => ())
+    // Unlike the depth, a wrong channel count is data-dependent — a transform that switches to grey
+    // mid-stream — so it is a Left. VideoWriter would otherwise encode the reinterpreted bytes silently.
+    if !channelsSuitColourMode(frame.channels) then
+      val mode = if color then "colour" else "greyscale"
+      Left(CvError.EncodeFailed(path, s"a $mode recorder cannot take a ${frame.channels}-channel frame"))
+    else Cv.attempt("VideoWriter.write")(handle.get.write(frame)).map(_ => ())
+
+  private def channelsSuitColourMode(channels: Int): Boolean =
+    if color then channels >= 3 else channels == 1
 
   /** The raw `VideoWriter`, **borrowed** — the low-level escape hatch. Owned by this `Recorder`. */
   def writer: VideoWriter = handle.get
@@ -95,7 +110,7 @@ object Recorder:
     Cleanup.releasingUnlessRight(vw.release()):
       Cv.attempt(s"VideoWriter.open('$path')")(vw.open(path, codec.fourcc, fps, size.toCv, color))
         .flatMap: opened =>
-          if opened && vw.isOpened then Right(new Recorder(Managed(vw), size))
+          if opened && vw.isOpened then Right(new Recorder(Managed(vw), size, path, color))
           else
             Left(
               CvError.LoadFailed(

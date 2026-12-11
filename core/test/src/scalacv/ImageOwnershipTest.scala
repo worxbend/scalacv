@@ -2,6 +2,8 @@ package scalacv
 
 import java.nio.file.Files
 
+import scala.util.Using
+
 import org.opencv.core.Mat
 
 import scalacv.TestEither.leftOrFail
@@ -39,7 +41,7 @@ class ImageOwnershipTest extends SuiteTempDirectories:
   ):
     val other = Image.blank(16, 16)
     try
-      val rejected: Seq[(String, Image => Any)] = Seq(
+      val rejected: Seq[(String, Image => Image)] = Seq(
         "blur(-1)" -> (_.blur(-1)),
         "scale(0)" -> (_.scale(0)),
         "crop off-image" -> (_.crop(Rect(0, 0, 99, 99))),
@@ -47,10 +49,9 @@ class ImageOwnershipTest extends SuiteTempDirectories:
         "blend weight 1.5" -> (_.blend(other, 1.5))
       )
       for (label, call) <- rejected do
-        val img = Image.blank(16, 16)
-        intercept[IllegalArgumentException](call(img))
-        assertEquals(img.width, 16, s"$label must not spend the image")
-        img.close()
+        Using.resource(Image.blank(16, 16)): img =>
+          intercept[IllegalArgumentException](call(img).close())
+          assertEquals(img.width, 16, s"$label must not spend the image")
     finally other.close()
     val zeroWidth = intercept[IllegalArgumentException](Image.blank(0, 5))
     assert(zeroWidth.getMessage.contains("positive size"), zeroWidth.getMessage)

@@ -1,6 +1,10 @@
 package scalacv.graphs
 
+import java.nio.file.{Files, Path}
+import java.util.ArrayList
+
 import scala.collection.mutable.ArrayBuffer
+import scala.jdk.CollectionConverters.*
 import scala.util.control.NonFatal
 
 import org.opencv.core.{Mat, MatOfInt}
@@ -31,20 +35,24 @@ object Animation:
     * cleanup that itself fails must not mask the original error, so it is suppressed on `cause` instead.
     */
   private def deletePartial(path: String, cause: Throwable): Unit =
-    try java.nio.file.Files.deleteIfExists(java.nio.file.Path.of(path)): Unit
+    try Files.deleteIfExists(Path.of(path)): Unit
     catch case NonFatal(e) => cause.addSuppressed(e)
+
+  /** Frame `i` as the picture `frame(i)` drawn on a fresh `width`×`height` `background` canvas, owned by the
+    * caller.
+    */
+  private def renderer(width: Int, height: Int, background: Color)(frame: Int => Picture): Int => Image =
+    i => frame(i).render(width, height, background)
 
   /** Renders `count` frames as owned canvases, in frame order. If rendering throws, the canvases already
     * built are closed before the exception propagates: nobody else holds them yet.
     */
-  private def renderAll(count: Int, width: Int, height: Int, background: Color)(
-      frame: Int => Picture
-  ): List[Image] =
+  private def renderAll(count: Int)(render: Int => Image): List[Image] =
     // Accumulated in a buffer rather than by `List.tabulate`: tabulate has nowhere to put the canvases it
     // already built when element k throws, so they would leak.
     val rendered = ArrayBuffer.empty[Image]
     Cleanup.releasingOnFailure(closeAll(rendered)):
-      (0 until count).foreach(i => rendered += frame(i).render(width, height, background))
+      (0 until count).foreach(i => rendered += render(i))
       rendered.toList
 
   /** Closes every image, even after one close throws; the first failure propagates with the later ones ranked
@@ -90,7 +98,7 @@ object Animation:
           // wins over a recorded CvError instead of being lost.
           try
             Cleanup.releasingAfter(recorder.close())(
-              writeAll(recorder, frames, width, height, background)(frame)
+              writeAll(recorder, frames)(renderer(width, height, background)(frame))
             )
             Right(frames.toLong)
           catch
@@ -105,13 +113,11 @@ object Animation:
   /** Renders and writes frames `0 until frames` in order, closing each canvas after its write. A failed
     * encode is thrown as its [[CvError]]; the caller owns and closes `recorder`.
     */
-  private def writeAll(recorder: Recorder, frames: Int, width: Int, height: Int, background: Color)(
-      frame: Int => Picture
-  ): Unit =
+  private def writeAll(recorder: Recorder, frames: Int)(render: Int => Image): Unit =
     (0 until frames).foreach: i =>
-      val canvas = frame(i).render(width, height, background)
+      val canvas = render(i)
       Cleanup.releasingAfter(canvas.close()):
-        recorder.write(canvas).fold(e => throw e, _ => ())
+        recorder.write(canvas).getOrThrow
 
   /** Renders `count` frames as owned [[Image]]s (each `frame(i)` on a fresh `width`×`height` `background`
     * canvas) — for feeding elsewhere than a file. **Each image is yours to close.**
@@ -137,7 +143,7 @@ object Animation:
       frame: Int => Picture
   ): Seq[Image] =
     require(count >= 0, s"count cannot be negative, got $count")
-    renderAll(count, width, height, background)(frame)
+    renderAll(count)(renderer(width, height, background)(frame))
 
   /** Renders `count` frames one at a time and hands each to `f` as an owned [[Image]] that is **closed for
     * you** when `f` returns — on success, on failure, and on exception.
@@ -148,7 +154,7 @@ object Animation:
     *
     * {{{
     * Animation.foreach(900, 1920, 1080)(myPicture) { canvas =>
-    *   recorder.write(canvas).fold(e => throw e, _ => ())
+    *   recorder.write(canvas).getOrThrow
     * }
     * }}}
     *
@@ -160,7 +166,8 @@ object Animation:
       frame: Int => Picture
   )(f: Image => Unit): Unit =
     require(count >= 0, s"count cannot be negative, got $count")
-    (0 until count).foreach(i => Image.scoped(frame(i).render(width, height, background))(f))
+    val render = renderer(width, height, background)(frame)
+    (0 until count).foreach(i => Image.scoped(render(i))(f))
 
   /** Renders `frames` frames and writes them to `path` as an **animated GIF** at `fps` — the shareable format
     * for a short loop (a demo, a rendered chart animation). `loop` true repeats forever. Returns the number
@@ -198,7 +205,7 @@ object Animation:
     require(fps > 0, s"fps must be positive, got $fps")
     if frames == 0 then Right(0L)
     else
-      val images = renderAll(frames, width, height, background)(frame)
+      val images = renderAll(frames)(renderer(width, height, background)(frame))
       Cleanup.releasingAfter(closeAll(images)):
         val result = encodeGif(path, images, fps, loop)
         // A returned-false or CvException encode can still leave a half-written GIF behind; drop it.
@@ -214,9 +221,7 @@ object Animation:
   ): Either[CvError, Long] =
     Managed(CvAnimation()).use: anim =>
       anim.set_loop_count(if loop then 0 else 1)
-      val list = java.util.ArrayList[Mat](images.size)
-      images.foreach(img => list.add(img.mat))
-      anim.set_frames(list)
+      anim.set_frames(ArrayList[Mat](images.map(_.mat).asJava))
       val durationMs = math.max(1L, math.min(Int.MaxValue.toLong, math.round(1000.0 / fps))).toInt
       Managed.use(MatOfInt()): durations =>
         durations.fromArray(Array.fill(images.size)(durationMs)*)

@@ -1,6 +1,6 @@
 package scalacv
 
-import scala.util.{Failure, Success, Try}
+import scala.util.{Failure, Success, Try, Using}
 
 import org.opencv.core as cv
 import org.opencv.core.{CvType, Mat}
@@ -147,14 +147,12 @@ class MotionTest extends munit.FunSuite:
     MotionDetector.frameDifference(blurRadius = (Int.MaxValue - 1) / 2).close() // the largest legal radius
 
   test("frame differencing rejects a 2-channel frame with IllegalArgumentException, not a native error"):
-    val d = MotionDetector.frameDifference()
-    val twoChannel = Image.wrap(Managed(Mat(Height, Width, CvType.CV_8UC2, cv.Scalar(0, 0))))
-    try
+    Using.Manager { use =>
+      val d = use(MotionDetector.frameDifference())
+      val twoChannel = use(Image.wrap(Managed(Mat(Height, Width, CvType.CV_8UC2, cv.Scalar(0, 0)))))
       val e = intercept[IllegalArgumentException](d.detect(twoChannel))
       assert(e.getMessage.contains("2 channels"), e.getMessage)
-    finally
-      twoChannel.close()
-      d.close()
+    }.get
 
   test("frameDifference rejects out-of-range parameters and accepts the boundaries"):
     val rejected = Seq[(String, () => MotionDetector)](

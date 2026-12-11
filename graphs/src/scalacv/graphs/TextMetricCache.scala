@@ -1,5 +1,8 @@
 package scalacv.graphs
 
+import java.lang.Double as JDouble
+import java.util.LinkedHashMap
+
 import scalacv.*
 
 /** Opt-in, session-owned text metrics for one stable backend. No cache is installed on the default renderer.
@@ -28,7 +31,9 @@ final class TextMetricCache(
   require(maxChars >= 0, s"maxChars must be non-negative, got $maxChars")
 
   private final case class Key(text: String, font: Font, scaleBits: Long)
-  private val entries = new java.util.LinkedHashMap[Key, TextMetrics](16, 0.75f, true)
+  // Access order makes iteration start at the least-recently-used key, which eviction removes first.
+  private val AccessOrder = true
+  private val entries = new LinkedHashMap[Key, TextMetrics](16, 0.75f, AccessOrder)
   private var characters = 0L
 
   /** The current number of retained metric keys. */
@@ -46,7 +51,7 @@ final class TextMetricCache(
   def measure(text: String, font: Font, scale: Double): TextMetrics = synchronized {
     if maxEntries == 0 || maxChars == 0 || text.length > maxChars then backend.measure(text, font, scale)
     else
-      val key = Key(text, font, java.lang.Double.doubleToRawLongBits(scale))
+      val key = Key(text, font, JDouble.doubleToRawLongBits(scale))
       Option(entries.get(key)).getOrElse {
         val measured = backend.measure(text, font, scale)
         while entries.size() >= maxEntries || characters + text.length > maxChars do

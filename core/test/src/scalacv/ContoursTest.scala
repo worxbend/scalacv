@@ -160,6 +160,36 @@ class ContoursTest extends munit.FunSuite:
     )
     assert(hull.area > l.area, s"hull area ${hull.area} should exceed L area ${l.area}")
 
+  /** Shoelace sum without the absolute value: its sign is the vertex orientation. */
+  private def signedArea(c: Contour): Double =
+    val ps = c.points
+    ps.indices.map(i => ps(i).x * ps((i + 1) % ps.size).y - ps((i + 1) % ps.size).x * ps(i).y).sum / 2
+
+  private val lShape =
+    Seq(Point(0, 0), Point(40, 0), Point(40, 10), Point(10, 10), Point(10, 40), Point(0, 40))
+
+  test("convex hull of an integral contour keeps the OpenCV vertices"):
+    assertEquals(
+      Contour(lShape).convexHull.points.toSet,
+      Set(Point(0, 0), Point(40, 0), Point(40, 10), Point(10, 40), Point(0, 40))
+    )
+
+  test("convex hull of a fractional contour keeps vertices that truncation would collapse"):
+    // Truncated toward zero these become (0,0), (0,5), (0,5): a degenerate two-point hull.
+    val hull = Contour(Seq(Point(0, 0), Point(0.9, 5), Point(0.1, 5))).convexHull
+    assertEquals(hull.points.size, 3)
+    assertEqualsDouble(hull.area, 2.0, 1e-6) // measured through a float MatOfPoint2f
+
+  test("convex hull of a fractional contour matches the integral hull's vertices and orientation"):
+    val integral = Contour(lShape).convexHull
+    val fractional = Contour(lShape.map(_ + Point(0.5, 0.5))).convexHull
+    assertEquals(fractional.points.toSet, integral.points.map(_ + Point(0.5, 0.5)).toSet)
+    assertEquals(math.signum(signedArea(fractional)), math.signum(signedArea(integral)))
+
+  test("convex hull of fractional duplicate and collinear points keeps only the extreme points"):
+    val run = Contour(Seq(Point(0.5, 0), Point(1.5, 0), Point(1.5, 0), Point(2.5, 0), Point(0.5, 0)))
+    assertEquals(run.convexHull.points.toSet, Set(Point(0.5, 0), Point(2.5, 0)))
+
   test("approx simplifies a full pixel chain back to four corners"):
     Using.resource(Managed(blackCanvas())): canvas =>
       fill(canvas.get, boxA)

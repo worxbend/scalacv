@@ -33,11 +33,9 @@ final class PictureLayout(val textMeasurer: TextMeasurer):
     *   negative.
     */
   def bounds(picture: Picture): Option[Bounds] =
-    var result: Option[Bounds] = None
-    PictureTraversal.foreach(picture) { (prim, style) =>
-      result = union(result, primBounds(prim, style))
-    }
-    result
+    PictureTraversal.foldLeft(picture)(Option.empty[Bounds])((acc, prim, style) =>
+      union(acc, primBounds(prim, style))
+    )
 
   /** Places `that` to the right of `first`, with centres aligned vertically. */
   def beside(first: Picture, that: Picture, gap: Double = 8): Picture =
@@ -132,7 +130,7 @@ final class PictureLayout(val textMeasurer: TextMeasurer):
       s"label font scale must be finite and non-negative, got $fontScale"
     )
     require(
-      at.x.isFinite && at.y.isFinite && fitsInt(at.x.round) && fitsInt(at.y.round),
+      at.isFinite && fitsInt(at.x.round) && fitsInt(at.y.round),
       s"label anchor `at` must be finite and within the Int range, got $at"
     )
     val m = textMeasurer.measure(text, font, fontScale)
@@ -167,7 +165,7 @@ final class PictureLayout(val textMeasurer: TextMeasurer):
   private def extentOf(points: Seq[Point]): Option[Bounds] =
     if points.isEmpty then None
     else
-      Rejected.requireAll(points, "bounds must be finite")(Rejected.finite)
+      Rejected.requireAll(points, "bounds must be finite")(_.isFinite)
       Some(PictureLayout.enclosing(points))
 
 object PictureLayout:

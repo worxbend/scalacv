@@ -13,9 +13,7 @@ from pathlib import Path
 import subprocess
 import tempfile
 
-from release_modules import MODULES
-
-ROOT = Path(__file__).resolve().parents[1]
+from release_modules import MODULES, ROOT, pathref
 BASELINES = {
     "v0.4.0": "3714fc10c1272fa29c23de22b35f2cf004c64d10",
     "v0.4.1": "ce99927559701a72702cd887a90821fb847fdb73",
@@ -84,10 +82,6 @@ def self_test(tool, work):
     if bad.returncode == 0 or "IncompatibleClassChangeError" not in bad.stderr:
         raise RuntimeError("old-client finality control did not fail as expected")
     print("ABI-CHECKER-SELF-TEST-OK", flush=True)
-
-
-def pathref(value):
-    return value.split(":", 3)[3]
 
 
 def selectors(targets):

@@ -43,17 +43,20 @@ object Motion:
   * val detector = MotionDetector.frameDifference()
   * try
   *   for jpeg <- mjpegFrames do            // each an Array[Byte] straight off the stream
-  *     detector.detect(jpeg).foreach: motion =>
-  *       if motion.moving then
+  *     detector.detect(jpeg) match
+  *       case Right(motion) if motion.moving =>
   *         println(s"motion in ${motion.regionCount} region(s), ${(motion.ratio * 100).round}% of frame")
+  *       case Right(_) => ()
+  *       case Left(error) => println(s"skipped an undecodable frame: ${error.getMessage}")
   * finally detector.close()
   * }}}
   *
   * Or drive it from a [[Camera]] — an ESP32 MJPEG endpoint opens like any other source:
   * {{{
-  * Camera.usingFile("http://esp32-cam.local:81/stream") { cam =>
-  *   cam.foreach(frame => if detector.detect(frame).moving then alert())
-  * }
+  * Using.resource(MotionDetector.frameDifference()): detector =>
+  *   val streamed = Camera.usingFile("http://esp32-cam.local:81/stream"): cam =>
+  *     cam.foreach(frame => if detector.detect(frame).moving then alert())
+  *   streamed.left.foreach(error => println(s"stream failed: ${error.getMessage}"))
   * }}}
   *
   * Two strategies, both reached through the factories:
@@ -95,7 +98,12 @@ trait MotionDetector extends AutoCloseable:
       .map: image =>
         Cleanup.releasingAfter(image.close())(detect(image))
 
-  /** Forgets accumulated state, so the next frame is treated as a fresh baseline. */
+  /** Forgets accumulated state, so the next frame is treated as a fresh baseline.
+    *
+    * @throws CvError.NativeCall
+    *   for [[MotionDetector.backgroundSubtraction]], if OpenCV cannot build the replacement model; the
+    *   detector keeps its previous model.
+    */
   def reset(): Unit
 
   /** Releases native memory. Idempotent. After `close`, [[detect]] throws `IllegalStateException` rather than
@@ -162,6 +170,8 @@ object MotionDetector:
     * @throws IllegalArgumentException
     *   if `history` is below 1, `varThreshold` is not finite, `minArea` is negative, `motionRatio` is outside
     *   `[0, 1]`, or `learningRate` is not finite.
+    * @throws CvError.NativeCall
+    *   if OpenCV cannot create the MOG2 model.
     */
   def backgroundSubtraction(
       history: Int = 200,
@@ -176,7 +186,12 @@ object MotionDetector:
     ChangeMask.requireMinArea(minArea)
     require(motionRatio >= 0 && motionRatio <= 1, s"motionRatio must be in [0, 1], got $motionRatio")
     require(learningRate.isFinite, s"learningRate must be finite, got $learningRate")
-    val rebuild = () => CvVideo.createBackgroundSubtractorMOG2(history, varThreshold, detectShadows)
+    val rebuild = () =>
+      internal.NativeFactory
+        .create("createBackgroundSubtractorMOG2", "OpenCV returned no background subtractor")(
+          CvVideo.createBackgroundSubtractorMOG2(history, varThreshold, detectShadows)
+        )
+        .getOrThrow
     BgSubtract(Managed(rebuild()), rebuild, minArea, motionRatio, learningRate)
 
   /** What `detect` throws once its detector is closed. */
@@ -247,10 +262,7 @@ object MotionDetector:
       */
     private def compare(prev: Managed[Mat], current: Managed[Mat]): Motion =
       // absdiff throws CvError.NativeCall when this frame's size or type differs from the baseline.
-      val motion =
-        try difference(prev.get, current.get)
-        catch
-          case failure: Throwable => Cleanup.rethrowAfterRelease(failure)(restoreBaseline(prev))
+      val motion = Cleanup.releasingOnFailure(restoreBaseline(prev))(difference(prev.get, current.get))
       // absdiff has returned. Managed.release spends the handle even when it throws, so a failure from here
       // on must not reinstall it as the baseline.
       prev.release()

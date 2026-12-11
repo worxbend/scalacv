@@ -25,7 +25,7 @@ import scalacv.vision.*
       .blank(160, 120, Scalar(60, 60, 60))
       .drawRect(Rect(x, 40, 20, 20), Scalar.White, Thickness.Filled)
       .bytes(".jpg")
-      .fold(throw _, identity)
+      .getOrThrow
 
   val stream = (0 until 10).map(jpegFrame)
 

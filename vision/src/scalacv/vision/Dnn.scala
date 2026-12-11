@@ -1,5 +1,7 @@
 package scalacv.vision
 
+import java.nio.file.Path
+
 import org.opencv.core.{Mat, Size as CvSize}
 import org.opencv.dnn.{Dnn as CvDnn, Net}
 
@@ -69,6 +71,10 @@ object Dnn:
           net => Option.when(net.empty())("OpenCV read this file but produced a network with no layers")
       )(CvDnn.readNetFromONNX(path))
       .map(Managed(_))
+
+  /** [[fromOnnx]] from a `java.nio.file.Path` — the same `Net`, failures and ownership as the `String` form.
+    */
+  def fromOnnx(path: Path): Either[CvError, Managed[Net]] = fromOnnx(path.toString)
 
   /** Turns an image into the 4-dimensional NCHW blob a network expects.
     *
