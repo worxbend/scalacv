@@ -154,8 +154,6 @@ class ScreenTest extends munit.FunSuite:
       val anything = Screen.locate(screen, inverted, minScore = -1.0)
       assert(anything.isDefined, "with the floor at -1 the best peak is always reported")
       assert(anything.get.score < 0.8, s"the negative must not pass the default floor: ${anything.get}")
-      assertEquals(screen.width, 120)
-      assertEquals(inverted.width, 28)
     finally
       screen.close()
       inverted.close()
@@ -181,7 +179,6 @@ class ScreenTest extends munit.FunSuite:
       assert(square.width <= 26 && square.height <= 26, s"square region $square")
       assert(speck.x <= 80 && speck.x + speck.width >= 83, s"speck region $speck")
       assertEquals(Screen.diff(before, after).size, 1, "the default minArea drops the speck")
-      assertEquals(before.width, 120)
     finally
       before.close()
       after.close()
@@ -191,9 +188,51 @@ class ScreenTest extends munit.FunSuite:
     val after = before.copy
       .drawRect(Rect(10, 10, 20, 20), Scalar.White, Thickness.Filled)
       .drawRect(Rect(80, 80, 3, 3), Scalar.White, Thickness.Filled)
-    try
-      assertEquals(Screen.diff(before, after, minArea = 1).size, 2)
-      assertEquals(before.width, 120)
+    try assertEquals(Screen.diff(before, after, minArea = 1).size, 2)
     finally
       before.close()
       after.close()
+
+  test("diff rejects a threshold outside [0, 255] and a negative minArea, as frameDifference does"):
+    val before = Image.blank(40, 40)
+    val after = Image.blank(40, 40)
+    try
+      intercept[IllegalArgumentException](Screen.diff(before, after, threshold = -1)): Unit
+      intercept[IllegalArgumentException](Screen.diff(before, after, threshold = 256)): Unit
+      intercept[IllegalArgumentException](Screen.diff(before, after, minArea = -1)): Unit
+      Screen.diff(before, after, threshold = 0): Unit // both bounds are accepted
+      Screen.diff(before, after, threshold = 255): Unit
+    finally
+      before.close()
+      after.close()
+
+  test("locate, findAll and diff borrow their inputs"):
+    val screen = screenWithSquareAt(40, 30)
+    val template = screen.copy.crop(Rect(36, 26, 28, 28))
+    val changed = screenWithSquareAt(60, 40)
+    try
+      Screen.locate(screen, template): Unit
+      assert(!screen.mat.empty(), "locate must leave the image alive")
+      assert(!template.mat.empty(), "locate must leave the template alive")
+      Screen.findAll(screen, template): Unit
+      assert(!screen.mat.empty(), "findAll must leave the image alive")
+      assert(!template.mat.empty(), "findAll must leave the template alive")
+      Screen.diff(screen, changed): Unit
+      assert(!screen.mat.empty(), "diff must leave the before capture alive")
+      assert(!changed.mat.empty(), "diff must leave the after capture alive")
+    finally
+      screen.close()
+      template.close()
+      changed.close()
+
+  test("findAll rejects a minScore outside [-1, 1] and accepts both bounds"):
+    val screen = screenWithTwoSquares()
+    val template = screen.copy.crop(Rect(16, 16, 28, 28))
+    try
+      for minScore <- Seq(1.5, -1.5, Double.NaN) do
+        intercept[IllegalArgumentException](Screen.findAll(screen, template, minScore = minScore)): Unit
+      Screen.findAll(screen, template, minScore = -1.0): Unit
+      Screen.findAll(screen, template, minScore = 1.0): Unit
+    finally
+      screen.close()
+      template.close()

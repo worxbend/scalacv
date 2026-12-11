@@ -167,3 +167,14 @@ class ContoursTest extends munit.FunSuite:
       assert(full.points.size > 4, s"expected the full chain, got ${full.points.size}")
       assertEquals(full.approx(epsilon = 2.0).points.size, 4)
       intercept[IllegalArgumentException](full.approx(epsilon = -1))
+
+  test("Mats.blobs matches the findContours bounding boxes, filtered by area and sorted largest first"):
+    Using.resource(Managed(blackCanvas())): canvas =>
+      fill(canvas.get, boxA)
+      fill(canvas.get, boxB)
+      fill(canvas.get, Rect(60, 90, 5, 5))
+      val minArea = 100
+      val expected =
+        canvas.get.findContours().map(_.boundingRect).filter(_.area >= minArea).sortBy(-_.area)
+      assertEquals(Mats.blobs(canvas.get, minArea), expected)
+      assertEquals(expected.size, 2)

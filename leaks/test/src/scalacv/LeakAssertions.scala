@@ -4,17 +4,22 @@ import org.bytedeco.javacpp.Pointer
 
 /** RSS-based leak assertions.
   *
-  * Phase 6 of the memory audit proved that JavaCPP's `Pointer.totalBytes()` is **blind** to scalacv's memory:
-  * a deliberate ~1.4 GB `org.opencv.core.Mat` leak moved it by 0 bytes, because those buffers are allocated
-  * by OpenCV's own JNI (`cv::fastMalloc`) rather than through JavaCPP's tracked `Pointer` allocators. So
-  * `totalBytes()` — and the `-Dorg.bytedeco.javacpp.maxBytes` budget derived from it — cannot gate a scalacv
-  * leak. The only signal that sees these buffers is **process RSS**, read from `/proc/self/statm` on Linux
-  * and falling back to `Pointer.physicalBytes()` (itself RSS-based) elsewhere.
+  * JavaCPP's `Pointer.totalBytes()` is **blind** to scalacv's memory: a deliberate ~1.4 GB
+  * `org.opencv.core.Mat` leak moved it by 0 bytes, because those buffers are allocated by OpenCV's own JNI
+  * (`cv::fastMalloc`) rather than through JavaCPP's tracked `Pointer` allocators. So `totalBytes()` — and the
+  * `-Dorg.bytedeco.javacpp.maxBytes` budget derived from it — cannot gate a scalacv leak. The only signal
+  * that sees these buffers is **process RSS**, read from `/proc/self/statm` on Linux and falling back to
+  * `Pointer.physicalBytes()` (itself RSS-based) elsewhere.
   *
   * These assertions must run where their suite is the **only** one in the JVM (the dedicated `leaks` module),
   * because RSS is process-global and would otherwise be contaminated by concurrently-running suites.
   */
 object LeakAssertions:
+
+  private val BytesPerMiB = 1024L * 1024L
+
+  /** `bytes` in whole MiB, truncated toward zero. */
+  private def mib(bytes: Long): Long = bytes / BytesPerMiB
 
   /** Linux page size; overridable for exotic kernels via `SCALACV_PAGE_BYTES`. 4 KiB on x86_64/arm64. */
   private val pageBytes: Long =
@@ -32,9 +37,18 @@ object LeakAssertions:
 
   /** GC, drain JavaCPP's deallocation queue, GC again — settle native memory before a measurement. */
   private def settle(): Unit =
-    System.gc(); Thread.sleep(150)
+    System.gc()
+    Thread.sleep(150)
     Pointer.deallocateReferences()
-    System.gc(); Thread.sleep(150)
+    System.gc()
+    Thread.sleep(150)
+
+  /** Runs `workload` `times` times. A plain loop, so the measured phase allocates nothing of its own. */
+  private def repeat(times: Int)(workload: () => Unit): Unit =
+    var i = 0
+    while i < times do
+      workload()
+      i += 1
 
   /** Runs `workload` `warmup` times (amortising one-time init/JIT/arena warmup), then `n` measured times, and
     * asserts RSS grew by less than `toleranceMB`. The tolerance is bounded-not-zero on purpose: RSS never
@@ -56,24 +70,20 @@ object LeakAssertions:
       leakBytesPerIteration: Long
   )(workload: () => Unit): Unit =
     val leakBytes = n.toLong * leakBytesPerIteration
-    val floorBytes = 3L * toleranceMB * 1024L * 1024L
+    val floorBytes = 3L * toleranceMB * BytesPerMiB
     require(
       leakBytes >= floorBytes,
       s"$name: a full leak of $leakBytesPerIteration bytes × $n iterations is only " +
-        s"${leakBytes / (1024L * 1024L)} MiB, below 3 × the $toleranceMB MiB tolerance " +
-        s"(${floorBytes / (1024L * 1024L)} MiB) — this configuration could pass while leaking; raise n or " +
+        s"${mib(leakBytes)} MiB, below 3 × the $toleranceMB MiB tolerance " +
+        s"(${mib(floorBytes)} MiB) — this configuration could pass while leaking; raise n or " +
         "the workload size"
     )
-    var i = 0
-    while i < warmup do
-      workload(); i += 1
+    repeat(warmup)(workload)
     settle()
     val before = rssBytes()
-    i = 0
-    while i < n do
-      workload(); i += 1
+    repeat(n)(workload)
     settle()
-    val grewMB = (rssBytes() - before) / (1024L * 1024L)
+    val grewMB = mib(rssBytes() - before)
     assert(
       grewMB <= toleranceMB,
       s"$name: RSS grew ${grewMB}MB over $n iterations (tolerance ${toleranceMB}MB) — likely a native leak. " +

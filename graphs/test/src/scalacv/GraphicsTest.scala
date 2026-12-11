@@ -1,14 +1,12 @@
 package scalacv
 
+import scalacv.Pixels.px
 import scalacv.graphs.*
 
 /** The Picture graphics layer and Color, verified at the pixel level on rendered canvases. */
 class GraphicsTest extends munit.FunSuite:
 
   override def beforeAll(): Unit = OpenCv.load()
-
-  /** BGR pixel at (x, y). */
-  private def px(img: Image, x: Int, y: Int): Array[Double] = img.mat.get(y, x)
 
   test("a filled shape paints its colour; the background stays"):
     val img = Picture.circle(Point(50, 50), 20).fillColor(Color.Red).noStroke.render(100, 100, Color.Black)

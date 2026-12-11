@@ -1,9 +1,10 @@
 #!/usr/bin/env python3
-"""Compare all sixteen remote release files with the artifacts built for publication."""
+"""Compare every remote release file with the artifact built for publication."""
 
 import argparse
 import base64
 import hashlib
+import http.client
 import json
 import os
 from pathlib import Path
@@ -40,6 +41,11 @@ def artifact_files(data: dict, artifact: str, version: str) -> list[tuple[Path, 
             for ref, name in payload]
 
 
+TRANSIENT_HTTP_STATUSES = (404, 429, 500, 502, 503, 504)
+# Failures worth retrying, including ones raised mid-body by response.read() rather than by the open.
+TRANSIENT_TRANSPORT_ERRORS = (urllib.error.URLError, TimeoutError, ConnectionError, http.client.IncompleteRead)
+
+
 def fetch_bytes(request, deadline, *, open_url, clock, sleep) -> bytes:
     while True:
         try:
@@ -47,12 +53,14 @@ def fetch_bytes(request, deadline, *, open_url, clock, sleep) -> bytes:
                 downloaded = response.read()
             return downloaded
         except urllib.error.HTTPError as error:
-            if error.code not in (404, 429, 500, 502, 503, 504) or clock() >= deadline:
+            if error.code not in TRANSIENT_HTTP_STATUSES:
                 raise
-            sleep(5)
-        except urllib.error.URLError:
             if clock() >= deadline:
-                raise
+                raise RuntimeError(f"could not fetch {request.full_url} before the deadline") from error
+            sleep(5)
+        except TRANSIENT_TRANSPORT_ERRORS as error:
+            if clock() >= deadline:
+                raise RuntimeError(f"could not fetch {request.full_url} before the deadline") from error
             sleep(5)
 
 

@@ -55,7 +55,7 @@ object Deps {
   }
 
   /** The OpenCV Java API. Classifier-less, and the ONLY OpenCV coordinate that may reach a published POM —
-    * Mill 1.1.7 cannot express a classifier in a POM at all, so anything classified here would be silently
+    * Mill 1.1.x cannot express a classifier in a POM at all, so anything classified here would be silently
     * stripped and consumers would resolve nothing.
     */
   val opencvApi = mvn"org.bytedeco:opencv:$opencv"
@@ -148,7 +148,7 @@ object Deps {
   * The `//| mill-jvm-version:` header selects the JVM *Mill itself* runs on; [[jvmId]] selects the one
   * modules are compiled and forked with. They are separate on purpose: CI needs to vary the module JDK per
   * matrix rung, and the header cannot vary — it would freeze every rung to a single JDK and make the matrix
-  * decorative. `actions/setup-java` cannot steer Mill either, since Mill 1.1.7 ignores JAVA_HOME and
+  * decorative. `actions/setup-java` cannot steer Mill either, since Mill 1.1.x ignores JAVA_HOME and
   * MILL_JVM_VERSION for module execution.
   *
   * Test modules define it too although Mill 1.1.9's `JavaTests` already forwards `jvmId` from the enclosing
@@ -251,6 +251,18 @@ trait HeadlessApp extends ScalacvModule {
 trait SharedPixelHash extends JavaModule {
   def sharedPixelHash = Task.Source(core.test.moduleDir / "src" / "scalacv" / "PixelHash.scala")
   def sources = Task(super.sources() :+ sharedPixelHash())
+}
+
+/** Compiles core.test's `TempDirs.scala` and `ChildJvm.scala` into a test module that does not depend on
+  * core.test, so every suite deletes temp trees and starts probe JVMs one way. Same source-only sharing as
+  * [[SharedPixelHash]]; `TempDirs.scala` holds a munit trait, so the module must be a munit test module.
+  */
+trait SharedTestSupport extends JavaModule {
+  def sharedTestSupport = Task.Sources(
+    core.test.moduleDir / "src" / "scalacv" / "TempDirs.scala",
+    core.test.moduleDir / "src" / "scalacv" / "ChildJvm.scala"
+  )
+  def sources = Task(super.sources() ++ sharedTestSupport())
 }
 
 /** Everything that ships to Maven Central.
@@ -362,7 +374,7 @@ object vision extends ScalacvPublishModule {
   def moduleDeps = Seq(core)
   def mvnDeps = Seq(Deps.opencvApi)
 
-  object test extends ScalaTests with ScalacvTests
+  object test extends ScalaTests with ScalacvTests with SharedTestSupport
 }
 
 /** The 2D graphics layer: the `Picture` scene graph, charts, GIF animation and the RGBA `Color` palette.
@@ -373,9 +385,12 @@ object graphs extends ScalacvPublishModule {
   def moduleDeps = Seq(core)
   def mvnDeps = Seq(Deps.opencvApi)
 
-  object test extends ScalaTests with ScalacvTests with SharedPixelHash
+  object test extends ScalaTests with ScalacvTests with SharedPixelHash with SharedTestSupport
 }
 
+/** The ZIO integration, in package `scalacv.zio`. Depends on `core` plus zio and zio-streams, and is tested
+  * with zio-test.
+  */
 object zio extends ScalacvPublishModule {
   def artifactName = "scalacv-zio"
   def moduleDeps = Seq(core)
@@ -425,7 +440,7 @@ object leaks extends HeadlessApp {
   def moduleDeps = Seq(core, vision, graphs, zio)
   def mvnDeps = Deps.opencvNatives
 
-  object test extends ScalaTests with ScalacvTests
+  object test extends ScalaTests with ScalacvTests with SharedTestSupport
 }
 
 /** Performance benchmarks. Never published and never a CI gate — a developer-facing harness for measuring the
@@ -433,7 +448,7 @@ object leaks extends HeadlessApp {
   * JVM flags as `examples`. Run with `./mill benchmarks.runMain scalacv.bench.<Name>`.
   *
   * Deliberately a plain-JVM harness rather than JMH: JMH's compile-time annotation processor is awkward to
-  * wire into Mill 1.1.7 alongside the JNI natives, and the wins measured here (whole-Mat allocations and
+  * wire into Mill 1.1.x alongside the JNI natives, and the wins measured here (whole-Mat allocations and
   * full-image pixel copies eliminated) are large relative to timer noise. The harness does proper warmup,
   * many measurement iterations, steady-state coefficient-of-variation reporting and blackhole consumption to
   * defeat dead-code elimination — see `Bench.scala`.
@@ -504,7 +519,7 @@ object docs extends ScalacvModule {
     // website/docs (Mill forbids a task writing into the source tree).
     val out = Task.dest / "site"
     os.makeDir.all(out)
-    runMdoc(runClasspath(), mdocSources(), out, Task.dest)
+    runMdoc(runClasspath(), mdocSources(), out, Task.dest, mdocJvm())
     PathRef(out)
   }
 
@@ -512,8 +527,16 @@ object docs extends ScalacvModule {
     * This is what makes the docs a gate rather than a courtesy.
     */
   def mdocCheck = Task {
-    runMdoc(runClasspath(), mdocSources(), Task.dest / "check", Task.dest, Seq("--check"))
+    runMdoc(runClasspath(), mdocSources(), Task.dest / "check", Task.dest, mdocJvm(), Seq("--check"))
   }
+
+  /** The module JDK and headless JVM flags mdoc runs with, the same ones `examples` forks with, so a snippet
+    * runs on the JDK the CI matrix rung selected and can never open a window.
+    */
+  private def mdocJvm = Task.Anon(MdocJvm(javaHome().map(_.path), Deps.headlessJvmArgs(jvmMajor())))
+
+  /** The JDK (`None` for Mill's own) and JVM flags of the mdoc subprocess. */
+  private case class MdocJvm(javaHome: Option[os.Path], jvmArgs: Seq[String])
 
   /** Runs `mdoc.Main` over `in` against the natives runtime classpath, writing into `out`. */
   private def runMdoc(
@@ -521,11 +544,14 @@ object docs extends ScalacvModule {
       in: PathRef,
       out: os.Path,
       cwd: os.Path,
+      jvm: MdocJvm,
       extraArgs: Seq[String] = Seq.empty
   )(using mill.api.TaskCtx): Unit = {
     val cp = classpath.map(_.path)
     mill.util.Jvm.callProcess(
       mainClass = "mdoc.Main",
+      javaHome = jvm.javaHome,
+      jvmArgs = jvm.jvmArgs,
       classPath = cp,
       mainArgs = Seq(
         "--in",

@@ -109,7 +109,9 @@ def readImage(path: String, flags: ImreadFlags = ImreadFlags.Color): IO[CvError,
   *
   * {{{
   * ZIO.scoped {
-  *   imageScoped("photo.jpg").flatMap { img => ZIO.attempt(img.gray.canny(80, 160).write("edges.png")) }
+  *   imageScoped("photo.jpg").flatMap { img =>
+  *     ZIO.blocking(fromCv(img.gray.canny(80, 160).write("edges.png")))
+  *   }
   * }
   * }}}
   */

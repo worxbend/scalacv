@@ -40,6 +40,10 @@ object ArenaReuseBench:
     Imgproc.GaussianBlur(g, b, CvKernel, 0)
     Imgproc.Canny(b, e, CannyLow, CannyHigh)
 
+  /** Three scope-owned empty destination Mats for [[reuseInto]]. */
+  private def scratchTriple(own: Managed.Scope): (Mat, Mat, Mat) =
+    (own(Mat()), own(Mat()), own(Mat()))
+
   def main(args: Array[String]): Unit =
     OpenCv.load()
 
@@ -50,7 +54,7 @@ object ArenaReuseBench:
     for (w, h) <- sizes do
       Managed.scope: own =>
         val frame = own(BenchImages.scene(w, h))
-        val g = own(Mat()); val b = own(Mat()); val e = own(Mat())
+        val (g, b, e) = scratchTriple(own)
         val chained = own.adopt(chainOut(frame))
         reuseInto(frame, g, b, e)
         println(f"${w}x$h%-9s chain=${PixelHash.of(chained)}  reuse=${PixelHash.of(e)}")
@@ -63,10 +67,13 @@ object ArenaReuseBench:
         val alloc = Bench.measure(f"chain(alloc) ${w}x$h", warmup = iters / 3, iterations = iters):
           chainOut(frame).release()
         // Reused-destination path (what an arena would do): allocate the three dsts once, reuse them.
-        val g = own(Mat()); val b = own(Mat()); val e = own(Mat())
+        val (g, b, e) = scratchTriple(own)
         val reuse = Bench.measure(f"reuse(arena) ${w}x$h", warmup = iters / 3, iterations = iters):
           reuseInto(frame, g, b, e)
           Bench.blackhole(e.rows)
         (alloc, reuse)
 
-    Bench.report("per-frame allocation cost (headroom #1)", results.flatMap(t => Seq(t._1, t._2)))
+    Bench.report(
+      "per-frame allocation cost (headroom #1)",
+      results.flatMap((alloc, reuse) => Seq(alloc, reuse))
+    )

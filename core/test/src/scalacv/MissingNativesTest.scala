@@ -1,37 +1,21 @@
 package scalacv
 
-import java.io.File
-import java.nio.file.Files
-import java.util.concurrent.TimeUnit
-
 class MissingNativesTest extends munit.FunSuite:
 
   test("missing natives retain dependency guidance on initial load and retry"):
-    val cp = ChildJvm
+    val classpath = ChildJvm
       .classpathEntries(getClass.getClassLoader)
       .filterNot(_.matches(".*-(linux|macosx|windows|android|ios)-[^/]+\\.jar"))
-      .mkString(File.pathSeparator)
-    val output = Files.createTempFile("scalacv-missing-natives", ".log")
-    val process = new ProcessBuilder(
-      ChildJvm.javaExecutable,
-      "-Dorg.bytedeco.javacpp.platform=missing-natives",
-      "-cp",
-      cp,
-      "scalacv.MissingNativesProbe"
-    ).redirectErrorStream(true).redirectOutput(output.toFile).start()
-    try
-      assert(process.waitFor(20, TimeUnit.SECONDS), "native loading timed out")
-      val log = Files.readString(output)
-      assertEquals(process.exitValue(), 0, log)
-      assertEquals(
-        log.linesIterator.filter(_.startsWith("cause=")).toList,
-        List("cause=UnsatisfiedLinkError", "cause=NoClassDefFoundError")
-      )
-    finally
-      if process.isAlive then
-        process.destroyForcibly()
-        process.waitFor(10, TimeUnit.SECONDS): Unit
-      Files.deleteIfExists(output): Unit
+    val probe = ChildJvm.run(
+      "scalacv.MissingNativesProbe",
+      Seq("-Dorg.bytedeco.javacpp.platform=missing-natives"),
+      classpath
+    )
+    assertEquals(probe.exitCode, 0, probe.log)
+    assertEquals(
+      probe.log.linesIterator.filter(_.startsWith("cause=")).toList,
+      List("cause=UnsatisfiedLinkError", "cause=NoClassDefFoundError")
+    )
 
 object MissingNativesProbe:
   def main(args: Array[String]): Unit =

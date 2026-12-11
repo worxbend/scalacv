@@ -61,7 +61,7 @@ final class Managed[A] private (initial: A, releaser: Releasable[A]) extends Aut
     catch
       case error: Throwable =>
         output match
-          case Some(next) => Using.resource(next)(_ => throw error)
+          case Some(next) => Cleanup.rethrowAfterRelease(error)(next.release())
           case None => throw error
 
   /** The object's class, captured at construction so that [[spentError]] can name the type without this
@@ -208,6 +208,22 @@ object Managed:
     * it as a suppressed exception rather than replacing it, so the original cause is never lost.
     */
   def scope[B](body: Scope => B): B = Using.Manager(manager => body(Scope(manager))).get
+
+  /** [[scope]] for a body that hands back a fresh owned handle: if releasing the scoped objects throws after
+    * the body produced its handle, that handle is released too instead of being stranded.
+    */
+  private[scalacv] def scopeProducing[B](body: Scope => Managed[B]): Managed[B] =
+    var output: Option[Managed[B]] = None
+    try
+      scope: own =>
+        val produced = body(own)
+        output = Some(produced)
+        produced
+    catch
+      case error: Throwable =>
+        output match
+          case Some(produced) => Cleanup.rethrowAfterRelease(error)(produced.release())
+          case None => throw error
 
   /** The `own` handed to a [[Managed.scope]] body: registers a native object with the scope and hands it
     * straight back, so `val m = own(Mat())` reads as an ordinary binding.

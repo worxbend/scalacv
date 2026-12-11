@@ -26,7 +26,8 @@ import scalacv.Cleanup
 object Bench:
 
   /** A sink the JIT cannot see through: every benchmark folds its result here so the computation is not
-    * proved dead. `@volatile` forces the store to be observable.
+    * proved dead. `@volatile` forces the store to be observable. Public on purpose: nothing reads it, so a
+    * private sink is a dead write to scalac (`-Werror` rejects it) and an easier one for the JIT to drop.
     */
   @volatile var sink: Long = 0L
 
@@ -67,14 +68,12 @@ object Bench:
         s"$name: need at least 2 samples for a standard deviation, got ${samples.length}"
       )
       val n = samples.length
-      var sum = 0.0
-      var k = 0
-      while k < n do { sum += samples(k); k += 1 }
-      val mean = sum / n
-      var sq = 0.0
-      k = 0
-      while k < n do { val d = samples(k) - mean; sq += d * d; k += 1 }
-      Result(name, mean, math.sqrt(sq / (n - 1)), n)
+      val mean = samples.iterator.map(_.toDouble).sum / n
+      val squaredDeviations = samples.iterator.map { sample =>
+        val deviation = sample - mean
+        deviation * deviation
+      }.sum
+      Result(name, mean, math.sqrt(squaredDeviations / (n - 1)), n)
 
   /** Time `body` after `warmup` untimed iterations, over `iterations` timed iterations. Each iteration is one
     * call to `body`; `body` must consume its own output via [[blackhole]].

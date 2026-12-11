@@ -1,7 +1,5 @@
 package scalacv
 
-import java.nio.file.Files
-
 import org.opencv.core.{CvType, Mat, Scalar as CvScalar}
 
 /** The shared sync/ZIO source must not enter JNI once its decode buffer has been released. */
@@ -10,9 +8,8 @@ class FrameSourceSafetyTest extends munit.FunSuite:
   override def beforeAll(): Unit = OpenCv.load()
 
   test("a closed frame source rejects reads before entering the decoder"):
-    val directory = Files.createTempDirectory("scalacv-source-lifetime")
-    val file = directory.resolve("frame_00.png")
-    try
+    TempDirs.withTempDirectory("scalacv-source-lifetime"): directory =>
+      val file = directory.resolve("frame_00.png")
       Managed.use(Mat(16, 16, CvType.CV_8UC3, CvScalar(42, 42, 42))): mat =>
         assert(Images.write(file.toString, mat).isRight, "could not write the lossless fixture frame")
       Video.open(file.toString, CaptureOptions(backend = CaptureBackend.ImageSequence)) match
@@ -28,6 +25,3 @@ class FrameSourceSafetyTest extends munit.FunSuite:
               val error = intercept[IllegalStateException](source.nextFrame())
               assert(error.getMessage.contains("closed"), error.getMessage)
             finally source.close()
-    finally
-      Files.deleteIfExists(file): Unit
-      Files.deleteIfExists(directory): Unit

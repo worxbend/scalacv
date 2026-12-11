@@ -10,28 +10,13 @@ class FeaturesTest extends munit.FunSuite:
 
   override def beforeAll(): Unit = OpenCv.load()
 
-  /** A textured scene (white blocks on dark) offset by (ox, oy) — a controllable camera shift. */
-  private def scene(ox: Int, oy: Int): Image =
-    Image
-      .blank(220, 180, Scalar(30, 30, 30))
-      .drawRects(
-        Seq(
-          Rect(30 + ox, 30 + oy, 26, 26),
-          Rect(130 + ox, 40 + oy, 30, 22),
-          Rect(70 + ox, 110 + oy, 22, 34),
-          Rect(150 + ox, 120 + oy, 26, 26)
-        ),
-        Scalar.White,
-        Thickness.Filled
-      )
-
   test("detect rejects a non-positive maxFeatures"):
-    val img = scene(0, 0)
+    val img = SyntheticScenes.fourBlocks(0, 0)
     try intercept[IllegalArgumentException](Features.detect(img, 0))
     finally img.close()
 
   test("detect finds ORB features in a textured scene"):
-    val img = scene(0, 0)
+    val img = SyntheticScenes.fourBlocks(0, 0)
     val d = Features.detect(img)
     try
       assert(d.size > 0, "the textured scene should yield ORB keypoints")
@@ -45,8 +30,8 @@ class FeaturesTest extends munit.FunSuite:
       img.close()
 
   test("matches relates two shifted views, best first and within the distance bound"):
-    val a = Features.detect(scene(0, 0))
-    val b = Features.detect(scene(5, 3))
+    val a = Features.detect(SyntheticScenes.fourBlocks(0, 0))
+    val b = Features.detect(SyntheticScenes.fourBlocks(5, 3))
     try
       val ms = Features.matches(a, b, maxDistance = 64f)
       assert(ms.nonEmpty, "two views of the same scene should share features")
@@ -66,8 +51,8 @@ class FeaturesTest extends munit.FunSuite:
       b.close()
 
   test("a tighter maxDistance only keeps closer matches"):
-    val a = Features.detect(scene(0, 0))
-    val b = Features.detect(scene(5, 3))
+    val a = Features.detect(SyntheticScenes.fourBlocks(0, 0))
+    val b = Features.detect(SyntheticScenes.fourBlocks(5, 3))
     try
       val loose = Features.matches(a, b, maxDistance = 64f)
       val tight = Features.matches(a, b, maxDistance = 16f)
@@ -78,7 +63,7 @@ class FeaturesTest extends munit.FunSuite:
       b.close()
 
   test("a self-match is exact and complete"):
-    val a = Features.detect(scene(0, 0))
+    val a = Features.detect(SyntheticScenes.fourBlocks(0, 0))
     try
       val ms = Features.matches(a, a)
       assert(ms.nonEmpty)
@@ -91,7 +76,7 @@ class FeaturesTest extends munit.FunSuite:
 
   test("matches is empty when a side has no descriptors"):
     // A flat fill has no corners, so ORB finds nothing — the guard returns an empty match set, no native call.
-    val featured = Features.detect(scene(0, 0))
+    val featured = Features.detect(SyntheticScenes.fourBlocks(0, 0))
     val flat = Features.detect(Image.blank(220, 180, Scalar(30, 30, 30)))
     try
       assert(flat.isEmpty, "a flat image should yield no ORB features")

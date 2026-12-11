@@ -25,7 +25,10 @@ object Chart:
     require(width > 0 && height > 0, s"a chart needs a positive box, got ${width}x$height")
 
   private def requireFinite(values: Seq[Double]): Unit =
-    require(values.forall(_.isFinite), "chart values must be finite")
+    require(
+      values.forall(_.isFinite),
+      s"chart values must be finite, ${Rejected.firstInvalid(values)(_.isFinite)}"
+    )
 
   /** The largest magnitude, floored so an all-zero series divides safely. `values` must be non-empty. */
   private def peakMagnitude(values: Seq[Double]): Double = values.map(math.abs).max.max(1e-9)
@@ -42,12 +45,19 @@ object Chart:
     * **Magnitude semantics:** a value is plotted as `math.abs(v)` — `-5` draws the very bar `5` draws, rising
     * from the bottom edge. There is no zero line and no downward bar; if the sign of your data carries
     * meaning, split the series or re-base it yourself before charting.
+    *
+    * @throws IllegalArgumentException
+    *   if the box is not positive on both sides, a value is not finite, `gap` is negative, or there are more
+    *   bars than horizontal pixels.
     */
   def bars(values: Seq[Double], width: Int, height: Int, color: Color = Color.Blue, gap: Int = 4): Picture =
     requireBox(width, height)
     requireFinite(values)
-    require(gap >= 0, "bar gap must be non-negative")
-    require(values.size <= width, "bar chart needs at least one pixel per bar")
+    require(gap >= 0, s"bar gap must be non-negative, got $gap")
+    require(
+      values.size <= width,
+      s"bar chart needs at least one pixel per bar, got ${values.size} bars in width $width"
+    )
     if values.isEmpty then Picture.empty
     else
       val peak = peakMagnitude(values)
@@ -86,6 +96,9 @@ object Chart:
     * **Magnitude semantics:** points sit at `math.abs(v)` — a signed series traces the same polyline as its
     * absolute values, measured up from the bottom edge. The sign is not plotted; chart a re-based series if
     * you need it.
+    *
+    * @throws IllegalArgumentException
+    *   if the box is not positive on both sides, or a value is not finite.
     */
   def line(
       values: Seq[Double],
@@ -103,6 +116,10 @@ object Chart:
 
   /** A scatter plot of `(x, y)` data, its range mapped into the box. Marker radii shrink to half the shorter
     * dimension when necessary to keep geometry inside the box.
+    *
+    * @throws IllegalArgumentException
+    *   if the box is not positive on both sides, `radius` is negative or not finite, or a coordinate is not
+    *   finite.
     */
   def scatter(
       points: Seq[(Double, Double)],
@@ -112,8 +129,11 @@ object Chart:
       radius: Double = 3
   ): Picture =
     requireBox(width, height)
-    require(radius.isFinite && radius >= 0, "radius must be finite and non-negative")
-    require(points.forall((x, y) => x.isFinite && y.isFinite), "scatter values must be finite")
+    require(radius.isFinite && radius >= 0, s"radius must be finite and non-negative, got $radius")
+    require(
+      points.forall((x, y) => x.isFinite && y.isFinite),
+      s"scatter values must be finite, ${Rejected.firstInvalid(points)((x, y) => x.isFinite && y.isFinite)}"
+    )
     if points.isEmpty then Picture.empty
     else
       val r = math.min(radius, math.min(width, height) / 2.0)
@@ -129,6 +149,9 @@ object Chart:
 
   /** A filled area chart of `values` across the width — a [[line]] closed down to the baseline. Shares
     * [[line]]'s **magnitude semantics**: negative values fill as their absolute values, up from the baseline.
+    *
+    * @throws IllegalArgumentException
+    *   if the box is not positive on both sides, or a value is not finite.
     */
   def area(
       values: Seq[Double],
@@ -153,6 +176,9 @@ object Chart:
     *
     * **Magnitude semantics:** each slice's share is `math.abs(v)` over the summed magnitudes — a negative
     * value buys the same wedge as its absolute value, never a negative or missing slice.
+    *
+    * @throws IllegalArgumentException
+    *   if the box is not positive on both sides, or a value is not finite.
     */
   def pie(
       values: Seq[Double],
@@ -181,6 +207,10 @@ object Chart:
 
   /** A histogram: bins `data` into `bins` equal-width buckets across its range, then draws the counts as
     * [[bars]]. The one call for "what does this distribution look like".
+    *
+    * @throws IllegalArgumentException
+    *   if the box is not positive on both sides, `bins` is below 1 or above `width`, or a datum is not
+    *   finite.
     */
   def histogram(
       data: Seq[Double],
@@ -191,8 +221,11 @@ object Chart:
   ): Picture =
     require(bins >= 1, s"a histogram needs at least one bin, got $bins")
     requireBox(width, height)
-    require(bins <= width, "histogram needs at least one pixel per bin")
-    require(data.forall(_.isFinite), "histogram data must be finite")
+    require(bins <= width, s"histogram needs at least one pixel per bin, got $bins bins in width $width")
+    require(
+      data.forall(_.isFinite),
+      s"histogram data must be finite, ${Rejected.firstInvalid(data)(_.isFinite)}"
+    )
     if data.isEmpty then Picture.empty
     else
       val lo = data.min

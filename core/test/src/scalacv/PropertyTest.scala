@@ -6,7 +6,6 @@ import org.scalacheck.Gen
 import org.scalacheck.Prop.forAll
 
 import scalacv.graphs.*
-import scalacv.vision.*
 
 /** Property/invariant laws over generated Mat sizes and channel counts — the roundtrip and identity checks a
   * regression is most likely to break, complementing the example-based suites. Generators stay small and case
@@ -189,8 +188,6 @@ class PropertyTest extends munit.ScalaCheckSuite:
 
   /** A face whose landmarks are irrelevant — `Face` insists on exactly five, and the clip reads none of them.
     */
-  private def faceAt(box: Rect): Face = Face(box, Seq.fill(5)(Point(0, 0)), 0.9f)
-
   /** The pixel set a rectangle encloses — the oracle a clip is checked against. Small boxes only. */
   private def pixels(r: Rect): Set[(Int, Int)] =
     (for
@@ -217,7 +214,7 @@ class PropertyTest extends munit.ScalaCheckSuite:
     forAll(genBox, genFrame): (box, frame) =>
       val (w, h) = frame
       val expected = pixels(box).intersect(pixels(Rect(0, 0, w, h)))
-      faceAt(box).clippedBox(w, h) match
+      Faces.at(box).clippedBox(w, h) match
         case None => expected.isEmpty
         case Some(r) => r.width > 0 && r.height > 0 && pixels(r) == expected
 

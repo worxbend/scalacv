@@ -119,20 +119,24 @@ object PoseEstimator:
       val plane = Array.ofDim[Float](h * w)
       val kps = (0 until k).map: c =>
         flat.get(c, 0, plane)
+        // Seeded below every real score so a NaN in cell 0 cannot win: NaN compares false both ways, so a
+        // NaN seed would never be beaten.
         var best = 0
-        var bestVal = plane(0)
-        var idx = 1
+        var bestVal = Float.NegativeInfinity
+        var idx = 0
         while idx < plane.length do
           if plane(idx) > bestVal then
             bestVal = plane(idx)
             best = idx
           idx += 1
+        // Nothing beat the seed (an all-NaN or all -Infinity plane): report cell 0's own score, as before.
+        val score = if bestVal == Float.NegativeInfinity then plane(best) else bestVal
         val py = best / w
         val px = best % w
         Keypoint(
           topology.names(c),
           Point(px.toDouble / w * imageSize.width, py.toDouble / h * imageSize.height),
-          bestVal
+          score
         )
       Pose(kps.toSeq, topology)
 

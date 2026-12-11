@@ -7,23 +7,15 @@ import org.opencv.core.Core
 import scalacv.graphs.*
 
 class GraphicsReviewGeometryTest extends munit.FunSuite:
-  private class Recorder extends Renderer:
-    val commands = scala.collection.mutable.ArrayBuffer.empty[(RenderPrimitive, PictureStyle)]
-    val textMeasurer: TextMeasurer = new TextMeasurer:
-      def measure(text: String, font: Font, scale: Double): TextMetrics =
-        TextMetrics(Size(text.length * 8 * scale, 10 * scale), 2)
-    protected def draw(p: RenderPrimitive, s: PictureStyle): Unit =
-      commands += ((p, s))
-      ()
 
   test("labels resolve background before glyphs"):
-    val r = new Recorder
+    val r = RecordingRenderer(8, 10)
     r.layout.label("hi", Point(0, 0)).renderWith(r)
     assert(r.commands.head._1.isInstanceOf[RenderPrimitive.Path])
     assert(r.commands.last._1.isInstanceOf[RenderPrimitive.Text])
 
   test("large groups and arbitrary deep transforms/styles are stack safe with painter order intact"):
-    val r = new Recorder
+    val r = RecordingRenderer(8, 10)
     val group = Picture.all((0 until 20000).map(i => Picture.circle(Point(i, 0), 1)))
     group.renderWith(r)
     assertEquals(r.commands.size, 20000)
@@ -158,20 +150,11 @@ class GraphicsReviewRasterTest extends munit.FunSuite:
       dashed.close()
 
   test("overflowing dash periods and distant off-canvas edges finish in a bounded subprocess"):
-    // Include the isolated test loader's URLs as well as the launcher classpath (Mill uses both).
-    def urls(loader: ClassLoader): List[String] =
-      if loader == null then Nil
-      else
-        val own = loader match
-          case u: java.net.URLClassLoader =>
-            u.getURLs.toList.map(u => java.nio.file.Path.of(u.toURI).toString)
-          case _ => Nil
-        own ::: urls(loader.getParent)
-    val cp = (System.getProperty("java.class.path").split(java.io.File.pathSeparator).toList :::
-      urls(getClass.getClassLoader)).distinct.mkString(java.io.File.pathSeparator)
-    val javaBin = java.nio.file.Path.of(System.getProperty("java.home"), "bin", "java").toString
+    val cp = ChildJvm.classpathEntries(getClass.getClassLoader).mkString(java.io.File.pathSeparator)
     val process =
-      new ProcessBuilder(javaBin, "-cp", cp, "scalacv.GraphicsDashTimeoutProbe").inheritIO().start()
+      new ProcessBuilder(ChildJvm.javaExecutable, "-cp", cp, "scalacv.GraphicsDashTimeoutProbe")
+        .inheritIO()
+        .start()
     try
       assert(process.waitFor(15, TimeUnit.SECONDS), "dash rendering timed out")
       assertEquals(process.exitValue(), 0)
@@ -191,3 +174,20 @@ object GraphicsDashTimeoutProbe:
     val short = Picture.line(Point(0, 10), Point(20, 10)).strokeDash(Dash(Int.MaxValue, 1)).render(32, 32)
     try assert(short.mat.get(10, 10)(0) > 200)
     finally short.close()
+
+class GraphicsPreconditionMessageTest extends munit.FunSuite:
+
+  test("a fixed-sentence precondition names the rejected value"):
+    val radius = intercept[IllegalArgumentException](Picture.circle(Point(0, 0), -2))
+    assert(radius.getMessage.contains("got -2.0"), radius.getMessage)
+    val cache = intercept[IllegalArgumentException](new TextMetricCache(TextMeasurer.openCv, -3, 1))
+    assert(cache.getMessage.contains("got -3"), cache.getMessage)
+
+  test("a sequence precondition names the first rejected element and its index"):
+    val path = intercept[IllegalArgumentException](
+      Picture.polyline(Seq(Point(0, 0), Point(Double.NaN, 1), Point(Double.PositiveInfinity, 2)))
+    )
+    assert(path.getMessage.contains("at index 1"), path.getMessage)
+    assert(path.getMessage.contains("NaN"), path.getMessage)
+    val chart = intercept[IllegalArgumentException](Chart.line(Seq(1.0, Double.NegativeInfinity), 10, 10))
+    assert(chart.getMessage.contains("got -Infinity at index 1"), chart.getMessage)

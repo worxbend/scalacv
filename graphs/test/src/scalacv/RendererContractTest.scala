@@ -8,19 +8,8 @@ class RendererContractTest extends munit.FunSuite:
   override def beforeAll(): Unit = assert(!OpenCv.isLoaded)
   override def afterAll(): Unit = assert(!OpenCv.isLoaded)
 
-  private class RecordingRenderer extends Renderer:
-    val textMeasurer: TextMeasurer = new TextMeasurer:
-      def measure(text: String, font: Font, scale: Double): TextMetrics =
-        TextMetrics(Size(text.length * 10 * scale, 8 * scale), 2)
-
-    val commands = scala.collection.mutable.ArrayBuffer.empty[(RenderPrimitive, PictureStyle)]
-
-    protected def draw(primitive: RenderPrimitive, style: PictureStyle): Unit =
-      commands += ((primitive, style))
-      ()
-
   test("an independent renderer receives ordered, transformed primitives and inherited styles"):
-    val renderer = new RecordingRenderer
+    val renderer = RecordingRenderer(10, 8)
     val picture = Picture
       .circle(Point(2, 3), 4)
       .fillColor(Color.Red)
@@ -57,8 +46,8 @@ class RendererContractTest extends munit.FunSuite:
     val first = scene
     val second = scene
     assertEquals(first, second)
-    val a = new RecordingRenderer
-    val b = new RecordingRenderer
+    val a = RecordingRenderer(10, 8)
+    val b = RecordingRenderer(10, 8)
     first.renderWith(a)
     second.renderWith(b)
     assertEquals(a.commands.toList, b.commands.toList)
@@ -69,7 +58,7 @@ class RendererContractTest extends munit.FunSuite:
     assertEquals(a.commands.last._2.antialias, false)
 
   test("text bounds use the renderer's metrics at the transformed anchor and scale"):
-    val renderer = new RecordingRenderer
+    val renderer = RecordingRenderer(10, 8)
     val picture = Picture
       .text("ab", Point(10, 20))
       .font(Font.Duplex)
@@ -91,7 +80,7 @@ class RendererContractTest extends munit.FunSuite:
     assertEqualsDouble(style.fontScale, 3, 1e-9)
 
   test("layout combinators use one explicitly supplied measurer, including labels and grids"):
-    val layout = new RecordingRenderer().layout
+    val layout = RecordingRenderer(10, 8).layout
     val square = Picture.rectangle(Rect(0, 0, 20, 10))
     val text = Picture.text("ab", Point(0, 0))
     assertEquals(layout.bounds(layout.beside(square, text, gap = 5)), Some(Bounds(0, 0, 35, 10)))
@@ -104,7 +93,7 @@ class RendererContractTest extends munit.FunSuite:
     assertEquals(layout.bounds(label), Some(Bounds(4, 5, 30, 21)))
 
   test("rotated rectangle bounds enclose every rendered corner"):
-    val renderer = new RecordingRenderer
+    val renderer = RecordingRenderer(10, 8)
     val picture = Picture.rectangle(Rect(0, 0, 20, 10)).rotate(45)
     picture.renderWith(renderer)
     val (RenderPrimitive.Path(corners, true), _) = renderer.commands.head: @unchecked
@@ -117,7 +106,7 @@ class RendererContractTest extends munit.FunSuite:
   test("rectangle geometry does not wrap at Int.MaxValue"):
     val rect = Rect(Int.MaxValue - 2, Int.MaxValue - 2, 10, 20)
     for picture <- Seq(Picture.rectangle(rect), Picture.roundedRectangle(rect, radius = 2)) do
-      val renderer = new RecordingRenderer
+      val renderer = RecordingRenderer(10, 8)
       picture.renderWith(renderer)
       val (RenderPrimitive.Path(corners, true), _) = renderer.commands.head: @unchecked
       val bounds = renderer.layout.bounds(picture).get

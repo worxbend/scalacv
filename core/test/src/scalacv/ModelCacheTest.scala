@@ -286,12 +286,8 @@ class ModelCacheTest extends munit.FunSuite:
     assert(condition, "condition timed out")
 
   private def child(dir: Path, args: String*): Process =
-    val executable = Path.of(System.getProperty("java.home"), "bin", "java").toString
-    val classpath = (Seq(System.getProperty("java.class.path")) ++
-      Seq(getClass, classOf[ModelSpec], classOf[scala.Option[?]], classOf[scala.deriving.Mirror])
-        .map(cls => Path.of(cls.getProtectionDomain.getCodeSource.getLocation.toURI).toString))
-      .mkString(java.io.File.pathSeparator)
-    new ProcessBuilder((Seq(executable, "-cp", classpath, "scalacv.ModelCacheWorker") ++ args)*)
+    val classpath = ChildJvm.classpathEntries(getClass.getClassLoader).mkString(java.io.File.pathSeparator)
+    new ProcessBuilder((Seq(ChildJvm.javaExecutable, "-cp", classpath, "scalacv.ModelCacheWorker") ++ args)*)
       .redirectErrorStream(true)
       .redirectOutput(dir.resolve("child-" + java.util.UUID.randomUUID() + ".log").toFile)
       .start()

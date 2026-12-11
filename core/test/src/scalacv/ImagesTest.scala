@@ -64,15 +64,15 @@ class ImagesTest extends SuiteTempDirectories:
     val missing = suiteTempDirectory("scalacv-images").resolve("definitely-not-here.png").toString
     Images.read(missing) match
       case Right(m) => m.release(); fail("a missing file must not produce a usable Mat")
-      case Left(e) =>
-        assert(e.isInstanceOf[CvError.DecodeFailed], s"expected DecodeFailed, got $e")
-        assert(e.getMessage.contains(missing), e.getMessage)
+      case Left(CvError.DecodeFailed(path, _)) => assertEquals(path, missing)
+      case Left(other) => fail(s"expected DecodeFailed, got $other")
 
   test("read of a directory is a Left"):
     val dir = suiteTempDirectory("scalacv-images").toString
     Images.read(dir) match
       case Right(m) => m.release(); fail("a directory must not produce a usable Mat")
-      case Left(e) => assert(e.isInstanceOf[CvError.DecodeFailed], s"expected DecodeFailed, got $e")
+      case Left(CvError.DecodeFailed(path, _)) => assertEquals(path, dir)
+      case Left(other) => fail(s"expected DecodeFailed, got $other")
 
   test("read of a file that is not an image is a Left"):
     val junk = suiteTempDirectory("scalacv-images").resolve("not-an-image.png")
@@ -142,10 +142,12 @@ class ImagesTest extends SuiteTempDirectories:
     Managed.use(fixture()): src =>
       Images.write(bad, src) match
         case Right(_) => fail("a path containing a NUL byte must not report a successful write")
-        case Left(e) => assert(e.isInstanceOf[CvError.EncodeFailed], s"expected EncodeFailed, got $e")
+        case Left(CvError.EncodeFailed(path, _)) => assertEquals(path, bad)
+        case Left(other) => fail(s"expected EncodeFailed, got $other")
     Images.read(bad) match
       case Right(m) => m.release(); fail("a path containing a NUL byte must not produce a usable Mat")
-      case Left(e) => assert(e.isInstanceOf[CvError.DecodeFailed], s"expected DecodeFailed, got $e")
+      case Left(CvError.DecodeFailed(path, _)) => assertEquals(path, bad)
+      case Left(other) => fail(s"expected DecodeFailed, got $other")
 
   test("encode with an extension OpenCV has no encoder for is EncodeFailed, not a throw"):
     Managed.use(fixture()): src =>

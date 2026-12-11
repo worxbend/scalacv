@@ -22,9 +22,8 @@ import scalacv.vision.*
     Using.resource(place(1)): revisit =>
       loops.detect(revisit) match
         case Some(lc) =>
-          println(
-            s"loop closed to keyframe ${lc.keyframe}: ${lc.matches} matches (score ${(lc.score * 100).round}%)"
-          )
+          val scorePercent = (lc.score * 100).round
+          println(s"loop closed to keyframe ${lc.keyframe}: ${lc.matches} matches (score $scorePercent%)")
         case None => println("no loop closure")
 
   // Build an occupancy grid from two range readings taken at the origin.

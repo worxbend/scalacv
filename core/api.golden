@@ -1135,6 +1135,7 @@ object scalacv.ContourRetrieval
 object scalacv.Contours.package
   extends java.lang.Object
   implements java.io.Serializable
+  def decodeContours<A>(org.opencv.core.Mat, scalacv.ContourRetrieval, scalacv.ContourApproximation, scala.Function1<org.opencv.core.MatOfPoint, A>): scala.collection.immutable.IndexedSeq<A>
   def findContours$default$2(org.opencv.core.Mat): scalacv.ContourRetrieval
   def findContours$default$3(org.opencv.core.Mat): scalacv.ContourApproximation
   def findContours(org.opencv.core.Mat, scalacv.ContourRetrieval, scalacv.ContourApproximation): scala.collection.immutable.Seq<scalacv.Contour>
@@ -1472,6 +1473,7 @@ object scalacv.Managed
   implements java.io.Serializable
   def apply<A>(A, scalacv.Releasable<A>): scalacv.Managed<A>
   def scope<B>(scala.Function1<scalacv.Managed$Scope, B>): B
+  def scopeProducing<B>(scala.Function1<scalacv.Managed$Scope, scalacv.Managed<B>>): scalacv.Managed<B>
   def use<A, B>(scala.Function0<A>, scala.Function1<A, B>, scalacv.Releasable<A>): B
   static final val scalacv$Managed$$$TrackOwnership: boolean
 object scalacv.Mats

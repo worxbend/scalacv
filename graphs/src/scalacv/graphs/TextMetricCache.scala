@@ -15,14 +15,17 @@ import scalacv.*
   * counted per key even when several keys share one string. Oversized texts bypass the cache without
   * eviction; a zero limit disables retention. The limits bound retained keys, not transient measurement
   * allocations.
+  *
+  * @throws IllegalArgumentException
+  *   if `maxEntries` or `maxChars` is negative.
   */
 final class TextMetricCache(
     backend: TextMeasurer,
     val maxEntries: Int = 256,
     val maxChars: Int = 16384
 ) extends TextMeasurer:
-  require(maxEntries >= 0, "maxEntries must be non-negative")
-  require(maxChars >= 0, "maxChars must be non-negative")
+  require(maxEntries >= 0, s"maxEntries must be non-negative, got $maxEntries")
+  require(maxChars >= 0, s"maxChars must be non-negative, got $maxChars")
 
   private final case class Key(text: String, font: Font, scaleBits: Long)
   private val entries = new java.util.LinkedHashMap[Key, TextMetrics](16, 0.75f, true)

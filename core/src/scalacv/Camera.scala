@@ -159,14 +159,13 @@ final class Camera private (private val handle: Managed[VideoCapture], sourceLab
             s"arrived at ${processed.size}"
         )
       rec.write(processed).fold(e => throw e, _ => written += 1)
-    try
-      foreach(attemptsPerFrame): frame =>
-        val processed = transform(frame)
-        try writeFrame(processed)
-        finally processed.close()
-      Right(written)
-    catch case e: CvError => Left(e)
-    finally recorder.foreach(_.close())
+    Cleanup.releasingAfter(recorder.foreach(_.close())):
+      try
+        foreach(attemptsPerFrame): frame =>
+          val processed = transform(frame)
+          Cleanup.releasingAfter(processed.close())(writeFrame(processed))
+        Right(written)
+      catch case e: CvError => Left(e)
 
   /** Releases the capture. Idempotent; called for you by [[Camera.using]] / [[Camera.usingFile]] and `Using`.
     */

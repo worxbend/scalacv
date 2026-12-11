@@ -61,8 +61,9 @@ class CascadesTest extends munit.FunSuite:
       .loadFrom("/does/not/exist.xml")
       .swap
       .getOrElse(fail("a missing cascade must not load successfully"))
-    assert(e.isInstanceOf[CvError.LoadFailed], s"expected LoadFailed, got ${e.getClass.getName}")
-    assert(e.getMessage.contains("/does/not/exist.xml"), e.getMessage)
+    e match
+      case CvError.LoadFailed(resource, _) => assertEquals(resource, "/does/not/exist.xml")
+      case other => fail(s"expected LoadFailed, got $other")
 
   test("load on a name the platform jar does not ship is a Left, never a silent empty classifier"):
     // The typed-name equivalent of the missing-path guard above: resolve fails for every name where the

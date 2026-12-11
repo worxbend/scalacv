@@ -85,7 +85,7 @@ extension (self: Mat)
   /** Sepia tone, via a colour matrix. Needs 8-bit 3-channel input. */
   def sepia: Managed[Mat] =
     Mats.require8Bit3Channel("sepia", self)
-    Managed.use(Cv.orThrow("sepia")(Mat(3, 3, CvType.CV_32F))): m =>
+    Managed(Cv.orThrow("sepia")(Mat(3, 3, CvType.CV_32F))).replacing: m =>
       m.put(0, 0, 0.131, 0.534, 0.272, 0.168, 0.686, 0.349, 0.189, 0.769, 0.393)
       Mats.produce("sepia")(Core.transform(self, _, m))
 
@@ -106,7 +106,7 @@ extension (self: Mat)
 
   /** Emboss, via a directional convolution. */
   def emboss: Managed[Mat] =
-    Managed.use(Cv.orThrow("emboss")(Mat(3, 3, CvType.CV_32F))): k =>
+    Managed(Cv.orThrow("emboss")(Mat(3, 3, CvType.CV_32F))).replacing: k =>
       k.put(0, 0, -2.0, -1.0, 0.0, -1.0, 1.0, 1.0, 0.0, 1.0, 2.0)
       Mats.produce("emboss")(Imgproc.filter2D(self, _, OutputDepth.SameAsSource.cvValue, k))
 
@@ -119,7 +119,7 @@ extension (self: Mat)
     self
       .cvtColor(ColorConversion.BgrToGray)
       .pipe(_.cvtColor(ColorConversion.GrayToBgr))
-      .use(grey => self.addWeighted(factor, grey, 1 - factor))
+      .replacing(grey => self.addWeighted(factor, grey, 1 - factor))
 
   /** Colour temperature: `shift` > 0 warms (more red), `< 0` cools (more blue), in `[-1, 1]`. Needs 8-bit
     * 3-channel input.
@@ -127,12 +127,12 @@ extension (self: Mat)
   def temperature(shift: Double): Managed[Mat] =
     require(shift >= -1 && shift <= 1, s"temperature shift must be in [-1, 1], got $shift")
     Mats.require8Bit3Channel("temperature", self)
-    Managed.use(Cv.orThrow("temperature")(Mat(3, 3, CvType.CV_32F))): m =>
+    Managed(Cv.orThrow("temperature")(Mat(3, 3, CvType.CV_32F))).replacing: m =>
       m.put(0, 0, 1 - 0.3 * shift, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1 + 0.3 * shift)
       Mats.produce("temperature")(Core.transform(self, _, m))
 
   /** A 256-entry lookup table applied to every channel — the engine behind [[gamma]] and [[posterize]]. */
   private def lut(table: Array[Int]): Managed[Mat] =
-    Managed.use(Cv.orThrow("LUT")(Mat(1, 256, CvType.CV_8UC1))): lookup =>
+    Managed(Cv.orThrow("LUT")(Mat(1, 256, CvType.CV_8UC1))).replacing: lookup =>
       lookup.put(0, 0, table.map(_.toByte))
       Mats.produce("LUT")(Core.LUT(self, lookup, _))

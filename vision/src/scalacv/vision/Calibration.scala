@@ -116,7 +116,7 @@ object Calibration:
     * intrinsics and lens distortion.
     *
     * `Left(`[[CvError.CalibrationFailed]]`)` if fewer than `minViews` views showed the whole board, or the
-    * solver itself fails. The image size is taken from the first view; all views should share it.
+    * solver itself fails, or if the views do not all share one size (checked before any detection).
     *
     * @param minViews
     *   how many good views to require. Three is the practical floor; ten-plus from varied angles is where the
@@ -131,17 +131,31 @@ object Calibration:
     if views.isEmpty then Left(CvError.CalibrationFailed("no views were provided"))
     else
       val imageSize = views.head.size
-      val imagePoints = scala.collection.mutable.ArrayBuffer.empty[MatOfPoint2f]
-      Cleanup.releasingAfter(Cleanup.releaseAll(imagePoints)(_.release())):
-        for view <- views do Mats.grayscale(view.mat).use(g => detect(g, pattern).foreach(imagePoints += _))
-        if imagePoints.size < minViews then
-          Left(
-            CvError.CalibrationFailed(
-              s"need at least $minViews views showing the whole ${pattern.columns}×${pattern.rows} inner " +
-                s"grid, but only ${imagePoints.size} of ${views.size} did"
-            )
+      views.find(_.size != imageSize) match
+        case Some(odd) =>
+          Left(CvError.CalibrationFailed(s"all views must share one size; got $imageSize and ${odd.size}"))
+        case None => calibrateViews(views, pattern, minViews, imageSize)
+
+  /** Detects the board in each view and calibrates over the views that showed it. All views share
+    * `imageSize`.
+    */
+  private def calibrateViews(
+      views: Seq[Image],
+      pattern: ChessboardPattern,
+      minViews: Int,
+      imageSize: Size
+  ): Either[CvError, Calibration] =
+    val imagePoints = scala.collection.mutable.ArrayBuffer.empty[MatOfPoint2f]
+    Cleanup.releasingAfter(Cleanup.releaseAll(imagePoints)(_.release())):
+      for view <- views do Mats.grayscale(view.mat).use(g => detect(g, pattern).foreach(imagePoints += _))
+      if imagePoints.size < minViews then
+        Left(
+          CvError.CalibrationFailed(
+            s"need at least $minViews views showing the whole ${pattern.columns}×${pattern.rows} inner " +
+              s"grid, but only ${imagePoints.size} of ${views.size} did"
           )
-        else calibrate(imagePoints.toSeq, pattern, imageSize)
+        )
+      else calibrate(imagePoints.toSeq, pattern, imageSize)
 
   /** Runs `calibrateCamera` over the collected correspondences and reads the result back into a
     * [[Calibration]].

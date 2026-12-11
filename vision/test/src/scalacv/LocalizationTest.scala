@@ -1,5 +1,7 @@
 package scalacv
 
+import scala.util.Using
+
 import scalacv.vision.*
 
 /** The higher-level navigation components: absolute localization (solvePnP), reactive steering, and the
@@ -261,6 +263,35 @@ class LocalizationTest extends munit.FunSuite:
       finally
         frame0.close(); frame1.close(); frame2.close()
     finally odometry.close()
+
+  /** A seeded 3D point cloud seen through `pose`, each point drawn as a filled blob on a 640x480 frame. */
+  private def cloudFrame(cloud: Seq[Point3], pose: Pose3D, intrinsics: Intrinsics): Image =
+    Ar.project(cloud, pose, intrinsics)
+      .foldLeft(Image.blank(640, 480, Scalar(30, 30, 30))): (img, p) =>
+        img.drawCircle(p, 3, Scalar.White, Thickness.Filled)
+
+  test("the odometry pipeline recovers a sideways camera step from a projected point cloud"):
+    val intrinsics = Intrinsics(fx = 500, fy = 500, cx = 320, cy = 240)
+    val random = scala.util.Random(7)
+    val cloud = Seq.fill(60)(
+      Point3(random.between(-3.0, 3.0), random.between(-2.0, 2.0), random.between(8.0, 12.0))
+    )
+    // The camera steps 0.4 to the right, so world points move 0.4 to the left in its frame.
+    Using
+      .Manager: use =>
+        val frame0 = use(cloudFrame(cloud, Pose3D(Seq(0, 0, 0), Seq(0, 0, 0)), intrinsics))
+        val frame1 = use(cloudFrame(cloud, Pose3D(Seq(0, 0, 0), Seq(-0.4, 0, 0)), intrinsics))
+        val odometry = use(Odometry.monocular(intrinsics))
+        assertEquals(odometry.update(frame0), None, "the first frame is the reference")
+        odometry.update(frame1) match
+          case None => fail("a 60-point cloud with parallax should yield a motion")
+          case Some(motion) =>
+            assert(motion.inliers >= 8, s"too few inliers: ${motion.inliers}")
+            assert(
+              motion.translation(0) < -0.9,
+              s"expected a sideways unit translation, got ${motion.translation}"
+            )
+      .get
 
   test("the odometry pipeline answers None on featureless frames instead of throwing"):
     // A uniform frame seeds no corners, and a textured frame after it has nothing to track from: both are

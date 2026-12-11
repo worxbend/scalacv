@@ -1,6 +1,7 @@
 package scalacv
 
 import org.opencv.core.{CvType, Mat}
+import org.opencv.imgproc.Imgproc
 
 /** Helpers that do not belong on a Mat: the single place a destination Mat is allocated, the shared greyscale
   * reduction, small lifts between native memory and plain Scala data, and the named preconditions the ops
@@ -132,7 +133,9 @@ object Mats:
     * the caller — those are different operations chosen per pipeline, not drift.
     */
   private[scalacv] def blobs(mask: Mat, minArea: Int): Seq[Rect] =
-    mask.findContours().map(_.boundingRect).filter(_.area >= minArea).sortBy(-_.area)
+    val boxes = decodeContours(mask, ContourRetrieval.External, ContourApproximation.Simple): contour =>
+      Rect.from(Cv.orThrow("boundingRect")(Imgproc.boundingRect(contour)))
+    boxes.filter(_.area >= minArea).sortBy(-_.area)
 
   /** The inverse of [[readColumn]]: `values` as a caller-owned `n`×1 `CV_64F` Mat, for handing a small vector
     * — a Rodrigues rotation, a translation — back to a native solver.

@@ -42,13 +42,15 @@ import scalacv.graphs.*
     .foreach(b => println(s"bar chart:      ${b.length} bytes"))
 
   // 4. Animation — a spinning star written to a video.
-  val clip = Files.createTempFile("scalacv-anim-", ".avi").toString
-  Animation
-    .record(clip, frames = 20, width = 160, height = 160, fps = 15, codec = Codec.Mjpg) { i =>
-      Picture
-        .star(Point(80, 80), points = 5, outer = 60, inner = 26, rotation = i * 9)
-        .strokeColor(Color.Yellow)
-        .strokeWidth(2)
-    }
-    .foreach(n => println(s"animation:      $n frames"))
+  val clip = Files.createTempFile("scalacv-anim-", ".avi")
+  try
+    Animation
+      .record(clip.toString, frames = 20, width = 160, height = 160, fps = 15, codec = Codec.Mjpg) { i =>
+        Picture
+          .star(Point(80, 80), points = 5, outer = 60, inner = 26, rotation = i * 9)
+          .strokeColor(Color.Yellow)
+          .strokeWidth(2)
+      }
+      .foreach(n => println(s"animation:      $n frames"))
+  finally Files.deleteIfExists(clip): Unit
   println("OK")

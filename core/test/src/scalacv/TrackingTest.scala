@@ -1,5 +1,7 @@
 package scalacv
 
+import java.util.concurrent.{CountDownLatch, TimeUnit}
+
 import scala.util.Using
 
 import org.opencv.core as cv
@@ -56,6 +58,22 @@ class TrackingTest extends munit.ScalaCheckSuite:
       assert(math.abs(p.y - 250.5) < 15, s"y should still track the line after 500 steps, got ${p.y}")
     finally k.close()
 
+  test("Kalman.correct rejects a non-finite measurement before it can poison the filter"):
+    val k = Kalman.point(Point(0, 0))
+    try
+      intercept[IllegalArgumentException](k.correct(Point(Double.NaN, 0))): Unit
+      intercept[IllegalArgumentException](k.correct(Point(0, Double.PositiveInfinity))): Unit
+      val p = k.correct(Point(0, 0))
+      assert(p.x.isFinite && p.y.isFinite, s"the filter should be untouched by the rejected input, got $p")
+    finally k.close()
+
+  test("Kalman.point rejects a non-finite initial point and non-finite or non-positive noise"):
+    intercept[IllegalArgumentException](Kalman.point(Point(Double.NaN, 0))): Unit
+    intercept[IllegalArgumentException](Kalman.point(Point(0, 0), processNoise = Double.NaN)): Unit
+    intercept[IllegalArgumentException](Kalman.point(Point(0, 0), measurementNoise = Double.NaN)): Unit
+    intercept[IllegalArgumentException](Kalman.point(Point(0, 0), processNoise = 0)): Unit
+    intercept[IllegalArgumentException](Kalman.point(Point(0, 0), measurementNoise = -1)): Unit
+
   test("a CSRT tracker follows an object across frames"):
     Using
       .Manager: use =>
@@ -95,6 +113,15 @@ class TrackingTest extends munit.ScalaCheckSuite:
       val withNew = t.update(Seq(Rect(12, 10, 20, 20), Rect(180, 20, 15, 15)))
       assert(withNew.exists(_.id == 2), s"a new object should get id 2, got ${withNew.map(_.id)}")
       assertEquals(t.count, 3)
+    finally t.close()
+
+  test("ObjectTracker at iouThreshold 0 still needs some overlap to link a detection to a track"):
+    val t = ObjectTracker.create(iouThreshold = 0.0)
+    try
+      val first = t.update(Seq(Rect(0, 0, 10, 10)))
+      val second = t.update(Seq(Rect(500, 500, 10, 10)))
+      assertNotEquals(second.map(_.id), first.map(_.id))
+      assertEquals(t.count, 2)
     finally t.close()
 
   test("ObjectTracker breaks equal-IoU ties by track then detection order"):
@@ -244,6 +271,46 @@ class TrackingTest extends munit.ScalaCheckSuite:
         t.close()
         intercept[IllegalStateException](t.update(f0)): Unit
       .get
+
+  test("Tracker.init after close is an IllegalStateException"):
+    Using
+      .Manager: use =>
+        val t = use(Tracker.create(TrackerKind.Csrt).fold(throw _, identity))
+        val f0 = use(frame(50))
+        t.close()
+        intercept[IllegalStateException](t.init(f0, Rect(35, 85, 30, 30))): Unit
+      .get
+
+  test("ObjectTracker.close waits for an in-flight update, which leaves the tracker closed"):
+    val tracker = ObjectTracker.create()
+    val entered = CountDownLatch(1)
+    val release = CountDownLatch(1)
+    val closeDone = CountDownLatch(1)
+    // Holds the update inside the tracker, between its closed check and its exit, until `release` opens.
+    // No munit assert on this thread: munit evaluates assertion conditions while locking the suite, so a
+    // blocking condition here would stall the test thread's own assertions.
+    val blocking = new IndexedSeq[Rect]:
+      def length: Int = 1
+      def apply(index: Int): Rect =
+        entered.countDown()
+        if !release.await(5, TimeUnit.SECONDS) then
+          throw IllegalStateException("the test never released the update")
+        Rect(10, 10, 20, 20)
+    val updater = Thread(() => tracker.update(blocking): Unit)
+    val closer = Thread: () =>
+      tracker.close()
+      closeDone.countDown()
+    try
+      updater.start()
+      assert(entered.await(5, TimeUnit.SECONDS), "the update never reached the detections")
+      closer.start()
+      assert(!closeDone.await(100, TimeUnit.MILLISECONDS), "close must wait for the in-flight update")
+    finally release.countDown()
+    updater.join(5000)
+    closer.join(5000)
+    assert(!updater.isAlive && !closer.isAlive, "update and close should both finish once released")
+    assertEquals(closeDone.getCount, 0L)
+    intercept[IllegalStateException](tracker.update(Seq(Rect(10, 10, 20, 20)))): Unit
 
   test("every TrackerKind constructs and keeps an unchanged object on a still frame"):
     val box = Rect(35, 85, 30, 30)

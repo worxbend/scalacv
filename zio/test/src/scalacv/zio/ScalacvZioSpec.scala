@@ -273,8 +273,8 @@ object ScalacvZioSpec extends ZIOSpecDefault:
     test("no native or filesystem call is wrapped in the compute-executor ZIO.attempt"):
       // Every blocking native/filesystem site was moved onto the blocking pool (attemptBlocking,
       // attemptBlockingInterrupt, ZIO.blocking). A plain `ZIO.attempt(` in the module would park such a
-      // call on the CPU-sized default executor. Comments — the scaladoc examples do use ZIO.attempt — are
-      // stripped first so only real code is scanned.
+      // call on the CPU-sized default executor. Comments are stripped first so only real code is scanned:
+      // a Scaladoc example may still mention ZIO.attempt without tripping this check.
       moduleSource match
         case Some(src) =>
           val code = src.replaceAll("(?s)/\\*.*?\\*/", "")

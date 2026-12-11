@@ -224,12 +224,7 @@ object PublicApi:
         p.getName + (if bounds.isEmpty then "" else bounds.mkString(" extends ", " & ", ""))
       }.mkString("<", ", ", ">")
 
-  /** Erasure-free where the bytecode carries a generic signature, erased where it does not.
-    *
-    * Falls back to the erased form rather than failing: a generic signature that references a class absent
-    * from the runtime classpath throws from `getGenericParameterTypes`, and a partial dump is worth more than
-    * a crashed gate.
-    */
+  /** Java's rendering of a reflected type. */
   private def typeName(t: JType): String = t.getTypeName
 
   /** The parameter list, from the generic signature when it is trustworthy and from the erased descriptor —
@@ -239,6 +234,10 @@ object PublicApi:
     * (or cannot be read at all). Scala 3 emits exactly that for an extension method with its own type
     * parameters, such as `useZIO`: the `Signature` attribute omits the function argument that the descriptor
     * carries. Rendering the generic list verbatim recorded a one-parameter method that Java sees with two.
+    *
+    * Falls back to the erased form rather than failing: a generic signature that references a class absent
+    * from the runtime classpath throws from `getGenericParameterTypes`, and a partial dump is worth more than
+    * a crashed gate. The `render` overloads fall back the same way for return and field types.
     */
   private def paramList(generic: => Array[JType], erased: => Array[Class[?]]): String =
     val erasedNames = erased.map(typeName).toVector

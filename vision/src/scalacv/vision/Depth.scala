@@ -88,7 +88,8 @@ object StereoDepth:
 object Obstacles:
 
   /** The near-field obstacles in a `disparity` map (as produced by [[StereoDepth.disparity]], brighter =
-    * nearer): connected regions closer than `minNearness`, each with its mean nearness. Largest first.
+    * nearer): connected regions closer than `minNearness`, each with its mean nearness. Nearest first
+    * (highest mean nearness).
     *
     * @param minNearness
     *   how near (`0`…`1`) a region must be to count as an obstacle.

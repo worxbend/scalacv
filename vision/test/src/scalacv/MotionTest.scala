@@ -1,5 +1,7 @@
 package scalacv
 
+import scala.util.{Failure, Success, Try}
+
 import org.opencv.core as cv
 import org.opencv.core.{CvType, Mat}
 import org.opencv.imgproc.Imgproc
@@ -33,9 +35,18 @@ class MotionTest extends munit.FunSuite:
     finally f.close()
 
   private def jpegOf(squareX: Int): Array[Byte] =
-    val f = frameWith(squareX)
-    try f.bytes(".jpg").fold(e => fail(e.getMessage), identity)
-    finally () // bytes() already consumed and closed f
+    // bytes consumes and closes the frame, so there is nothing left to release here
+    frameWith(squareX).bytes(".jpg").fold(e => fail(e.getMessage), identity)
+
+  /** Asserts that `build` throws IllegalArgumentException; a detector built by mistake is closed first. */
+  private def assertRejected(label: String)(build: => AutoCloseable): Unit =
+    Try(build) match
+      case Failure(_: IllegalArgumentException) => ()
+      case Failure(other) =>
+        fail(s"$label threw ${other.getClass.getName}, not IllegalArgumentException", other)
+      case Success(built) =>
+        built.close()
+        fail(s"$label should be rejected")
 
   test("frame differencing: first frame is a baseline, a still scene stays still, a moved object is motion"):
     val d = MotionDetector.frameDifference(minArea = 50)
@@ -74,8 +85,20 @@ class MotionTest extends munit.FunSuite:
     val d = MotionDetector.backgroundSubtraction(minArea = 50, history = 20)
     try
       for _ <- 0 until 15 do motionOf(d, 20) // let the model learn the static scene
+      assert(!motionOf(d, 20).moving, "the learned static scene is not motion")
       val moved = motionOf(d, 95)
       assert(moved.moving, s"a new foreground object should be motion, ratio=${moved.ratio}")
+    finally d.close()
+
+  test("background subtraction reset on a live detector relearns the scene from scratch"):
+    val d = MotionDetector.backgroundSubtraction(minArea = 50, history = 20)
+    try
+      for _ <- 0 until 15 do motionOf(d, 20)
+      d.reset()
+      for _ <- 0 until 15 do motionOf(d, 20) // the fresh model learns the static scene again
+      assert(!motionOf(d, 20).moving, "after reset and warm-up, the still scene is not motion")
+      val moved = motionOf(d, 95)
+      assert(moved.moving, s"after reset, a new foreground object is motion, ratio=${moved.ratio}")
     finally d.close()
 
   test("a size mismatch throws without wedging the detector (H1: no leak, no stale baseline)"):
@@ -119,6 +142,38 @@ class MotionTest extends munit.FunSuite:
     val e = intercept[IllegalArgumentException](MotionDetector.frameDifference(blurRadius = 1 << 30))
     assert(e.getMessage.contains("1073741824"), e.getMessage)
     MotionDetector.frameDifference(blurRadius = (Int.MaxValue - 1) / 2).close() // the largest legal radius
+
+  test("frame differencing rejects a 2-channel frame with IllegalArgumentException, not a native error"):
+    val d = MotionDetector.frameDifference()
+    val twoChannel = Image.wrap(Managed(Mat(Height, Width, CvType.CV_8UC2, cv.Scalar(0, 0))))
+    try
+      val e = intercept[IllegalArgumentException](d.detect(twoChannel))
+      assert(e.getMessage.contains("2 channels"), e.getMessage)
+    finally
+      twoChannel.close()
+      d.close()
+
+  test("frameDifference rejects out-of-range parameters and accepts the boundaries"):
+    val rejected = Seq[(String, () => MotionDetector)](
+      "threshold -1" -> (() => MotionDetector.frameDifference(threshold = -1)),
+      "threshold 256" -> (() => MotionDetector.frameDifference(threshold = 256)),
+      "minArea -1" -> (() => MotionDetector.frameDifference(minArea = -1)),
+      "motionRatio -0.1" -> (() => MotionDetector.frameDifference(motionRatio = -0.1)),
+      "motionRatio 1.1" -> (() => MotionDetector.frameDifference(motionRatio = 1.1)),
+      "motionRatio NaN" -> (() => MotionDetector.frameDifference(motionRatio = Double.NaN))
+    )
+    for (label, build) <- rejected do assertRejected(label)(build())
+    MotionDetector.frameDifference(threshold = 0, minArea = 0, motionRatio = 0).close()
+    MotionDetector.frameDifference(threshold = 255, motionRatio = 1).close()
+
+  test("backgroundSubtraction rejects out-of-range parameters and accepts the boundaries"):
+    val rejected = Seq[(String, () => MotionDetector)](
+      "history 0" -> (() => MotionDetector.backgroundSubtraction(history = 0)),
+      "minArea -1" -> (() => MotionDetector.backgroundSubtraction(minArea = -1)),
+      "motionRatio 2" -> (() => MotionDetector.backgroundSubtraction(motionRatio = 2))
+    )
+    for (label, build) <- rejected do assertRejected(label)(build())
+    MotionDetector.backgroundSubtraction(history = 1, minArea = 0, motionRatio = 1).close()
 
   test("Motion.still is no motion"):
     assert(!Motion.still.moving)

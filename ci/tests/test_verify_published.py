@@ -93,24 +93,30 @@ class VerifyPublishedTest(unittest.TestCase):
         self.verify([URLError("unavailable")] + [self.response() for _ in self.names], times=(0, 1))
         self.sleep.assert_called_once_with(5)
 
-    def test_deadline_exhaustion_propagates_http_and_transport_errors(self):
-        for error in (self.http_error(503), URLError("unavailable")):
-            with self.subTest(error=error), self.assertRaises(type(error)) as caught:
+    def test_mid_body_timeout_retries_then_verifies(self):
+        self.verify([TimeoutError("read timed out")] + [self.response() for _ in self.names], times=(0, 1))
+        self.sleep.assert_called_once_with(5)
+        self.assertEqual(5, self.open.call_count)
+
+    def test_deadline_exhaustion_names_the_url_and_chains_http_and_transport_errors(self):
+        for error in (self.http_error(503), URLError("unavailable"), TimeoutError("read timed out")):
+            with self.subTest(error=error), self.assertRaisesRegex(
+                    RuntimeError, r"could not fetch \S+/scalacv_3-0\.4\.4\.pom before the deadline") as caught:
                 self.verify([error], times=(10, 910))
-            self.assertIs(error, caught.exception)
+            self.assertIs(error, caught.exception.__cause__)
             self.sleep.assert_not_called()
 
     def test_propagation_deadline_is_shared_across_files(self):
         error = self.http_error(404)
-        with self.assertRaises(HTTPError) as caught:
+        with self.assertRaises(RuntimeError) as caught:
             self.verify([self.http_error(404), self.response(), error], times=(0, 899, 901))
-        self.assertIs(error, caught.exception)
+        self.assertIs(error, caught.exception.__cause__)
         self.assertEqual(3, self.open.call_count)
         self.sleep.assert_called_once_with(5)
         self.assertEqual(1, len(self.output.getvalue().splitlines()))
 
     def test_github_uses_the_shorter_deadline_and_authorized_request(self):
-        with self.assertRaises(HTTPError):
+        with self.assertRaises(RuntimeError):
             self.verify([self.http_error(404)], times=(0, 120),
                         repository="https://maven.pkg.github.com/worxbend/scalacv/")
         request = self.open.call_args.args[0]

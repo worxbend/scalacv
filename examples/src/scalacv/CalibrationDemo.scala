@@ -55,17 +55,20 @@ import scalacv.vision.*
 /** The synthetic scene behind [[calibrationDemo]]: the board, the known camera and the views it produces. */
 private object CalibrationScene:
   val board = ChessboardPattern(columns = 9, rows = 6, squareSize = 0.025) // 25 mm squares
-  val imgW = 640
-  val imgH = 480
-  val (fx, cx, cy) = (800.0, 320.0, 240.0)
-  val square = 60
-  val margin = 60
+  val viewWidthPx = 640
+  val viewHeightPx = 480
+  val fx = 800.0
+  val fy = fx // square pixels
+  val cx = viewWidthPx / 2.0
+  val cy = viewHeightPx / 2.0
+  val squarePx = 60
+  val marginPx = 60
   val tilts = Seq((0.0, 0.0), (14.0, 0.0), (-14.0, 0.0), (0.0, 14.0), (0.0, -14.0), (10.0, 10.0))
 
   /** A crisp flat board with a white quiet zone. */
   def flatBoard(): Image =
-    val w = (board.columns + 1) * square + 2 * margin
-    val h = (board.rows + 1) * square + 2 * margin
+    val w = (board.columns + 1) * squarePx + 2 * marginPx
+    val h = (board.rows + 1) * squarePx + 2 * marginPx
     Image.wrap(Fixtures.drawn(h, w, CvType.CV_8UC3, cv.Scalar(255, 255, 255)): m =>
       for
         r <- 0 until board.rows + 1
@@ -75,28 +78,28 @@ private object CalibrationScene:
         // A submat is a view onto `m`'s pixels, but it is still a native header of its own to free — and
         // `Managed.use` frees it even if the fill throws, which a bare `release()` after the call does not.
         val cell = m.submat(
-          margin + r * square,
-          margin + (r + 1) * square,
-          margin + c * square,
-          margin + (c + 1) * square
+          marginPx + r * squarePx,
+          marginPx + (r + 1) * squarePx,
+          marginPx + c * squarePx,
+          marginPx + (c + 1) * squarePx
         )
         Managed.use(cell)(roi => roi.setTo(cv.Scalar(0, 0, 0)): Unit))
 
   /** Writes the known pinhole camera matrix into the 3x3 `k`. */
   def fillCameraMatrix(k: Mat): Unit =
-    k.put(0, 0, fx, 0.0, cx, 0.0, fx, cy, 0.0, 0.0, 1.0): Unit
+    k.put(0, 0, fx, 0.0, cx, 0.0, fy, cy, 0.0, 0.0, 1.0): Unit
 
   /** Writes the flat board's board-to-image homography (square size and margin) into the 3x3 `aFlat`. */
   def fillBoardToImage(aFlat: Mat): Unit =
     aFlat.put(
       0,
       0,
-      square.toDouble,
+      squarePx.toDouble,
       0.0,
-      (margin + square).toDouble,
+      (marginPx + squarePx).toDouble,
       0.0,
-      square.toDouble,
-      (margin + square).toDouble,
+      squarePx.toDouble,
+      (marginPx + squarePx).toDouble,
       0.0,
       0.0,
       1.0
@@ -134,7 +137,7 @@ private object CalibrationScene:
             flat.mat,
             dst,
             h,
-            cv.Size(imgW.toDouble, imgH.toDouble),
+            cv.Size(viewWidthPx.toDouble, viewHeightPx.toDouble),
             Imgproc.INTER_LINEAR,
             Core.BORDER_CONSTANT,
             cv.Scalar(255, 255, 255)
@@ -147,7 +150,7 @@ private object CalibrationScene:
       case Right(calib) =>
         val i = calib.intrinsics
         println(f"recovered:  fx=${i.fx}%.1f  fy=${i.fy}%.1f  centre=(${i.cx}%.1f, ${i.cy}%.1f)")
-        println(f"ground truth: fx=$fx%.1f  fy=$fx%.1f  centre=($cx%.1f, $cy%.1f)")
+        println(f"ground truth: fx=$fx%.1f  fy=$fy%.1f  centre=($cx%.1f, $cy%.1f)")
         println(f"RMS reprojection error: ${calib.reprojectionError}%.4f px")
         // Undistort the first view with the recovered model — a no-op here (synthetic lens is ideal), but
         // this is exactly the call that straightens a real wide-angle frame.

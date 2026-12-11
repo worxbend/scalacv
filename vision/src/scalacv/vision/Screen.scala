@@ -91,9 +91,12 @@ object Screen:
     * @param minArea
     *   changed blobs smaller than this are ignored.
     * @throws IllegalArgumentException
-    *   if the two captures differ in size, channel count or depth.
+    *   if `threshold` is outside `[0, 255]`, `minArea` is negative, or the two captures differ in size,
+    *   channel count or depth.
     */
   def diff(before: Image, after: Image, threshold: Int = 25, minArea: Int = 100): Seq[Rect] =
+    require(threshold >= 0 && threshold <= 255, s"threshold must be in [0, 255], got $threshold")
+    require(minArea >= 0, s"minArea cannot be negative, got $minArea")
     val a = before.mat
     val b = after.mat
     require(

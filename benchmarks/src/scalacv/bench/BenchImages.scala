@@ -14,19 +14,25 @@ object BenchImages:
   /** The VGA, Full HD and 4K UHD frame sizes, as (width, height), most benchmarks sweep. */
   val StandardSizes: Seq[(Int, Int)] = Seq(640 -> 480, 1920 -> 1080, 3840 -> 2160)
 
+  /** Number of filled rectangles [[scene]] draws. */
+  private val ShapeCount = 12
+
+  /** Smallest side, in pixels, of a [[scene]] rectangle. */
+  private val MinShapeSide = 20
+
   /** A deterministic BGR scene of the given size with hard edges and gradients — realistic input for
     * colour/edge/resize pipelines. Caller owns the returned Mat; a failed draw releases it before rethrowing.
     */
   def scene(width: Int, height: Int): Mat =
     val m = Mat(height, width, CvType.CV_8UC3, CvScalar(30, 40, 50))
     Cleanup.releasingOnFailure(m.release()):
-      // A handful of filled shapes so the image is neither flat nor random noise.
-      var i = 0
-      while i < 12 do
+      // A handful of filled shapes so the image is neither flat nor random noise. The prime multipliers
+      // scatter the corners and sides across the frame without a visible period at any standard size.
+      for i <- 0 until ShapeCount do
         val x = (i * 6151) % width
         val y = (i * 2749) % height
-        val w = 20 + (i * 37) % (width / 3 + 1)
-        val h = 20 + (i * 53) % (height / 3 + 1)
+        val w = MinShapeSide + (i * 37) % (width / 3 + 1)
+        val h = MinShapeSide + (i * 53) % (height / 3 + 1)
         Imgproc.rectangle(
           m,
           CvPoint(x, y),
@@ -34,7 +40,6 @@ object BenchImages:
           CvScalar((i * 40) % 256, (i * 90) % 256, (i * 150) % 256),
           -1
         )
-        i += 1
       m
 
   /** Fill a Mat of arbitrary type deterministically with a per-pixel ramp (touches every byte). Caller owns

@@ -1,5 +1,6 @@
 package scalacv.bench
 
+import java.awt.Color as AwtColor
 import java.awt.image.BufferedImage
 
 import scalacv.*
@@ -16,9 +17,9 @@ object ToMatBench:
     val bi = BufferedImage(w, h, BufferedImage.TYPE_3BYTE_BGR)
     val g = bi.getGraphics
     try
-      g.setColor(java.awt.Color(30, 60, 200))
+      g.setColor(AwtColor(30, 60, 200))
       g.fillRect(0, 0, w, h)
-      g.setColor(java.awt.Color(200, 150, 100))
+      g.setColor(AwtColor(200, 150, 100))
       g.drawLine(0, 0, w, h)
     finally g.dispose()
     bi
@@ -31,6 +32,10 @@ object ToMatBench:
     finally g.dispose()
     out
 
+  /** The source image types under test, by label, each built at a given width and height. */
+  private val Sources: Seq[(String, (Int, Int) => BufferedImage)] =
+    Seq("3BYTE_BGR" -> bgr, "INT_ARGB" -> argb)
+
   def main(args: Array[String]): Unit =
     OpenCv.load()
 
@@ -38,7 +43,7 @@ object ToMatBench:
 
     // Correctness: hash the resulting Mat so before/after is provably pixel-exact.
     println("=== fromBufferedImage output hashes (must be identical before/after) ===")
-    for (w, h) <- sizes; (name, mk) <- Seq("3BYTE_BGR" -> (bgr(_, _)), "INT_ARGB" -> (argb(_, _))) do
+    for (w, h) <- sizes; (name, mk) <- Sources do
       val img = Image.fromBufferedImage(mk(w, h))
       try println(f"${w}x$h%-9s $name%-10s hash=${PixelHash.of(img.mat)}%d")
       finally img.close()
@@ -46,7 +51,7 @@ object ToMatBench:
     val results =
       for
         (w, h) <- sizes
-        (name, mk) <- Seq[(String, (Int, Int) => BufferedImage)]("3BYTE_BGR" -> bgr, "INT_ARGB" -> argb)
+        (name, mk) <- Sources
       yield
         val src = mk(w, h)
         val iters = Bench.iterationsFor(w, uhd = 500, fhd = 2000, vga = 8000)

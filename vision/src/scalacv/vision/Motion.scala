@@ -80,6 +80,9 @@ trait MotionDetector extends AutoCloseable:
     * @throws CvError.NativeCall
     *   if a native step fails. For [[MotionDetector.frameDifference]] that includes a frame whose size or
     *   type differs from the retained baseline; the baseline is kept, so a matching frame can follow.
+    * @throws IllegalArgumentException
+    *   for [[MotionDetector.frameDifference]], if the frame has 2 channels — it is neither grey nor
+    *   convertible to grey.
     */
   def detect(image: Image): Motion
 
@@ -179,6 +182,10 @@ object MotionDetector:
 
   /** Grayscale + optional blur — the common front end of both strategies. */
   private def prepare(mat: Mat, blurRadius: Int): Managed[Mat] =
+    require(
+      mat.channels == 1 || mat.channels >= 3,
+      s"motion detection needs a 1-channel or 3+-channel frame, got ${mat.channels} channels"
+    )
     val side = (blurRadius * 2 + 1).toDouble
     // gaussianBlur allocates its own destination and only borrows its receiver, so when the frame is
     // already grey and a blur follows, it is blurred directly — no defensive clone (the clone was freed
@@ -195,7 +202,7 @@ object MotionDetector:
     */
   private def measure(mask: Mat, minArea: Int, motionRatio: Double): Motion =
     val changed = Core.countNonZero(mask)
-    val total = mask.rows * mask.cols
+    val total = mask.total()
     val ratio = if total == 0 then 0.0 else changed.toDouble / total
     Motion(ratio >= motionRatio, ratio, Mats.blobs(mask, minArea))
 

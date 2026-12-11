@@ -85,9 +85,10 @@ class ArTest extends munit.FunSuite:
   test("drawMarkerAxes and drawMarkerCube annotate without changing the frame size"):
     // The generated marker is one channel. Red and green live in later channels, so on that image
     // both overlays write a zero and a pixel compare cannot see them. Promote the scene to BGR first.
+    // If the copy throws, the scene is released before the failure propagates.
     val intr = Intrinsics.approx(Size(320, 320))
     val axesScene = markerScene().convert(ColorConversion.GrayToBgr)
-    val axesBefore = axesScene.copy
+    val axesBefore = Cleanup.releasingOnFailure(axesScene.close())(axesScene.copy)
     try
       val axed = axesScene.drawMarkerAxes(intr, markerLength = 0.1)
       try
@@ -101,7 +102,7 @@ class ArTest extends munit.FunSuite:
       finally axed.close()
     finally axesBefore.close()
     val cubeScene = markerScene().convert(ColorConversion.GrayToBgr)
-    val cubeBefore = cubeScene.copy
+    val cubeBefore = Cleanup.releasingOnFailure(cubeScene.close())(cubeScene.copy)
     try
       val cubed = cubeScene.drawMarkerCube(intr, markerLength = 0.1)
       try

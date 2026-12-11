@@ -7,6 +7,9 @@ import scalacv.*
   * Doodle-inspired: colours are values you build and transform (`.lighten`, `.fadeOut`, `.blend`) rather than
   * raw BGR triples. Stored as RGBA in `[0, 255]`; the renderer converts to OpenCV's BGR at the boundary, and
   * `alpha` drives per-shape transparency when a picture is drawn over an image.
+  *
+  * @throws IllegalArgumentException
+  *   if a channel is outside `[0, 255]`.
   */
 final case class Color(red: Int, green: Int, blue: Int, alpha: Int = 255):
   require(
@@ -107,6 +110,10 @@ object Color:
   /** From hue (degrees), saturation and lightness (`[0, 1]`) — the natural space for generating palettes. The
     * hue wraps around the wheel; a non-finite hue is a precondition violation (`IllegalArgumentException`),
     * not a silent grey.
+    *
+    * @throws IllegalArgumentException
+    *   if `hue` is not finite, or `alpha` is outside `[0, 255]`; a zero-saturation grey clamps `alpha`
+    *   instead.
     */
   def hsl(hue: Double, saturation: Double, lightness: Double, alpha: Int = 255): Color =
     require(hue.isFinite, s"hue must be finite, got $hue")
@@ -129,6 +136,9 @@ object Color:
 
   /** A categorical palette: `n` colours spaced evenly around the hue wheel — distinct labels for distinct
     * series, tracks or classes.
+    *
+    * @throws IllegalArgumentException
+    *   if `n` is negative.
     */
   def wheel(n: Int, saturation: Double = 0.65, lightness: Double = 0.55): Seq[Color] =
     require(n >= 0, s"a palette cannot have a negative size, got $n")
@@ -136,6 +146,9 @@ object Color:
 
   /** A sequential palette: `n` colours blended evenly from `from` to `to` — the honest choice for ordered
     * data (a heat scale, a gradient fill).
+    *
+    * @throws IllegalArgumentException
+    *   if `n` is negative.
     */
   def ramp(from: Color, to: Color, n: Int): Seq[Color] =
     require(n >= 0, s"a palette cannot have a negative size, got $n")

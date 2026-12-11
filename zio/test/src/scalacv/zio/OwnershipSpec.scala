@@ -1,7 +1,9 @@
 package scalacv.zio
 
-import java.util.concurrent.ConcurrentLinkedQueue
-import java.util.concurrent.atomic.AtomicInteger
+import java.util.concurrent.atomic.{AtomicInteger, AtomicReference}
+import java.util.concurrent.{ConcurrentLinkedQueue, CountDownLatch, TimeUnit}
+
+import scala.jdk.CollectionConverters.*
 
 import _root_.zio.*
 import _root_.zio.test.*
@@ -21,10 +23,8 @@ object OwnershipSpec extends ZIOSpecDefault:
       count.incrementAndGet()
       mat.release()
     def allFreed: Boolean =
-      import scala.jdk.CollectionConverters.*
       mats.asScala.forall(_.empty())
     def allBlocking: Boolean =
-      import scala.jdk.CollectionConverters.*
       threads.asScala.forall(_.contains("blocking"))
     override def toString: String = s"Releases(threads=$threads)"
 
@@ -32,7 +32,7 @@ object OwnershipSpec extends ZIOSpecDefault:
   private final class Capture(failAt: Int = -1) extends VideoCapture:
     private var reads = 0
     private var mode = true
-    val restoredOn = new java.util.concurrent.atomic.AtomicReference[String]("")
+    val restoredOn = new AtomicReference[String]("")
     override def isOpened: Boolean = true
     override def getExceptionMode: Boolean = mode
     override def setExceptionMode(value: Boolean): Unit =
@@ -194,10 +194,10 @@ object OwnershipSpec extends ZIOSpecDefault:
     },
     test("interruption after clone allocation but before callback adoption releases that clone") {
       val releases = new Releases
-      val allocated = new java.util.concurrent.CountDownLatch(1)
-      val deliver = new java.util.concurrent.CountDownLatch(1)
+      val allocated = new CountDownLatch(1)
+      val deliver = new CountDownLatch(1)
       val entered = new AtomicInteger()
-      val acquiring = new java.util.concurrent.atomic.AtomicReference[Fiber[Any, Any]]()
+      val acquiring = new AtomicReference[Fiber[Any, Any]]()
       ZIO
         .scoped {
           for
@@ -212,12 +212,12 @@ object OwnershipSpec extends ZIOSpecDefault:
               val owner = Managed(view.clone())(using releases)
               allocated.countDown()
               // Bounded only to keep a broken test from hanging the suite.
-              if !deliver.await(10, java.util.concurrent.TimeUnit.SECONDS) then
+              if !deliver.await(10, TimeUnit.SECONDS) then
                 owner.release()
                 throw IllegalStateException("handoff test timed out")
               owner
             }(m => ZIO.succeed(entered.incrementAndGet()) *> ZIO.attemptBlocking(m.rows())).runDrain.fork
-            ready <- ZIO.attemptBlocking(allocated.await(10, java.util.concurrent.TimeUnit.SECONDS))
+            ready <- ZIO.attemptBlocking(allocated.await(10, TimeUnit.SECONDS))
             target <- ZIO
               .fromOption(Option(acquiring.get()))
               .orDieWith(_ => IllegalStateException("clone acquisition did not start"))
@@ -251,28 +251,25 @@ object OwnershipSpec extends ZIOSpecDefault:
             acquired.add(raw)
             Managed(raw)(using releases)
           }(m => ZIO.yieldNow *> ZIO.attemptBlocking(m.rows())).buffer(2).take(1).runCollect
-        yield
-          import scala.jdk.CollectionConverters.*
-          assertTrue(
-            result.toList == List(8),
-            acquired.size() >= 1,
-            acquired.size() == releases.count.get,
-            acquired.asScala.forall(_.empty()),
-            releases.allBlocking
-          )
+        yield assertTrue(
+          result.toList == List(8),
+          acquired.size() >= 1,
+          acquired.size() == releases.count.get,
+          acquired.asScala.forall(_.empty()),
+          releases.allBlocking
+        )
       }
     },
     test("cleanup waits uninterruptibly and a cleanup defect survives cancellation") {
-      val started = new java.util.concurrent.CountDownLatch(1)
-      val finish = new java.util.concurrent.CountDownLatch(1)
+      val started = new CountDownLatch(1)
+      val finish = new CountDownLatch(1)
       val cleanup = RuntimeException("interrupted cleanup")
       val releases = new AtomicInteger()
       val r = new Releasable[String]:
         def release(value: String): Unit =
           releases.incrementAndGet()
           started.countDown()
-          if !finish.await(10, java.util.concurrent.TimeUnit.SECONDS) then
-            throw IllegalStateException("cleanup test timed out")
+          if !finish.await(10, TimeUnit.SECONDS) then throw IllegalStateException("cleanup test timed out")
           throw cleanup
       for
         entered <- Promise.make[Nothing, Unit]
@@ -281,7 +278,7 @@ object OwnershipSpec extends ZIOSpecDefault:
         ).fork
         _ <- entered.await
         _ <- fiber.interruptFork
-        ready <- ZIO.attemptBlocking(started.await(10, java.util.concurrent.TimeUnit.SECONDS))
+        ready <- ZIO.attemptBlocking(started.await(10, TimeUnit.SECONDS))
         pending <- fiber.poll
         _ <- fiber.interruptFork
         _ <- ZIO.succeed(finish.countDown())

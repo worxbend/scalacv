@@ -190,6 +190,17 @@ class CalibrationTest extends munit.FunSuite:
       flat.close()
       blank.close()
 
+  test("fromChessboard rejects views of mixed sizes before detecting anything"):
+    val flat = flatBoard()
+    val smaller = Image.blank(flat.width / 2, flat.height / 2, Scalar.White)
+    try
+      Calibration.fromChessboard(Seq(flat, smaller), board, minViews = 1) match
+        case Left(e: CvError.CalibrationFailed) => assert(e.getMessage.contains("one size"), e.getMessage)
+        case other => fail(s"expected CalibrationFailed, got $other")
+    finally
+      flat.close()
+      smaller.close()
+
   test("a non-finite reprojection error is CalibrationFailed, not a throw"):
     // `calibrateCamera` on degenerate views can hand back a NaN RMS; `Calibration` would reject it with an
     // IllegalArgumentException, which must not escape an `Either` method.

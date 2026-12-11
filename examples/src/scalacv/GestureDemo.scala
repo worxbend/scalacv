@@ -8,22 +8,38 @@ import scalacv.vision.*
 @main def gestureDemo(): Unit =
   OpenCv.load()
 
-  def hand(t: Boolean, i: Boolean, m: Boolean, r: Boolean, p: Boolean): Pose =
+  enum Finger(val tip: Int, val x: Double):
+    case Thumb extends Finger(4, 30)
+    case Index extends Finger(8, 42)
+    case Middle extends Finger(12, 50)
+    case Ring extends Finger(16, 58)
+    case Pinky extends Finger(20, 66)
+
+  // The PIP joint sits two landmarks below the tip in the Hand21 topology.
+  val pipOffset = 2
+  val extendedPipY = 60.0
+  val extendedTipY = 20.0
+  val curledPipY = 55.0
+  val curledTipY = 82.0
+
+  def hand(extended: Set[Finger]): Pose =
     val wrist = Point(50, 100)
     val pts = Array.fill(21)(wrist)
-    def finger(tip: Int, extended: Boolean, x: Double): Unit =
-      pts(tip - 2) = Point(x, if extended then 60 else 55)
-      pts(tip) = Point(x, if extended then 20 else 82)
-    finger(4, t, 30); finger(8, i, 42); finger(12, m, 50); finger(16, r, 58); finger(20, p, 66)
+    for finger <- Finger.values do
+      val isExtended = extended(finger)
+      pts(finger.tip - pipOffset) = Point(finger.x, if isExtended then extendedPipY else curledPipY)
+      pts(finger.tip) = Point(finger.x, if isExtended then extendedTipY else curledTipY)
     val names = PoseTopology.Hand21.names
-    Pose(names.indices.map(idx => Keypoint(names(idx), pts(idx), 0.9f)).toSeq, PoseTopology.Hand21)
+    val keypoints = names.lazyZip(pts).map((name, point) => Keypoint(name, point, 0.9f))
+    Pose(keypoints.toSeq, PoseTopology.Hand21)
 
+  import Finger.*
   val samples = Seq(
-    "fist" -> hand(false, false, false, false, false),
-    "point" -> hand(false, true, false, false, false),
-    "victory" -> hand(false, true, true, false, false),
-    "thumbs up" -> hand(true, false, false, false, false),
-    "open palm" -> hand(true, true, true, true, true)
+    "fist" -> hand(Set.empty),
+    "point" -> hand(Set(Index)),
+    "victory" -> hand(Set(Index, Middle)),
+    "thumbs up" -> hand(Set(Thumb)),
+    "open palm" -> hand(Finger.values.toSet)
   )
   for (label, pose) <- samples do println(f"$label%-10s -> ${GestureRecognizer.recognize(pose)}")
   println("OK")

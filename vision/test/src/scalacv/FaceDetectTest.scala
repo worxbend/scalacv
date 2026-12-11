@@ -120,18 +120,12 @@ class FaceDetectTest extends munit.FunSuite:
   private def sha256(p: Path): String =
     MessageDigest.getInstance("SHA-256").digest(Files.readAllBytes(p)).map(b => f"$b%02x").mkString
 
-  /** Deletes `dir` and everything under it, deepest entry first, so a stray `.part` file cannot keep it. */
-  private def deleteRecursively(dir: Path): Unit =
-    scala.util.Using.resource(Files.walk(dir))(
-      _.sorted(java.util.Comparator.reverseOrder[Path]()).forEach(Files.deleteIfExists(_): Unit)
-    )
-
   // ---------------------------------------------------------------- create
 
   test("create on a path with no file is a Left, not a detector that silently finds nothing"):
     val missing = modelDir.resolve("definitely-not-here.onnx").toString
     FaceDetect.create(missing, Size(320, 320)) match
-      case Left(e: CvError.LoadFailed) => assert(e.getMessage.contains(missing), e.getMessage)
+      case Left(CvError.LoadFailed(resource, _)) => assertEquals(resource, missing)
       case Left(e) => fail(s"wrong error for a missing model: $e")
       case Right(d) =>
         d.release()
@@ -285,9 +279,8 @@ class FaceDetectTest extends munit.FunSuite:
   test("downloadModel replaces a corrupt cached model instead of handing it back"):
     val ok = modelPath // skips the test when there is no network, and warms the cache
     assert(ok.nonEmpty)
-    val dir = Files.createTempDirectory("scalacv-yunet-corrupt-")
-    val target = dir.resolve(FaceDetect.ModelFileName)
-    try
+    TempDirs.withTempDirectory("scalacv-yunet-corrupt-"): dir =>
+      val target = dir.resolve(FaceDetect.ModelFileName)
       // Exactly the right length, wrong bytes: a size check on its own accepts this file.
       Files.write(target, Array.fill(FaceDetect.ModelSizeBytes.toInt)(0x41.toByte)): Unit
       FaceDetect.downloadModel(dir) match
@@ -295,7 +288,6 @@ class FaceDetectTest extends munit.FunSuite:
         case Right(p) =>
           assertEquals(p, target)
           assertEquals(sha256(p), FaceDetect.ModelSha256, "the corrupt cached file was returned as-is")
-    finally deleteRecursively(dir)
 
   test("every mirror URL is an LFS media URL, not a raw one that serves a 131-byte pointer"):
     assert(FaceDetect.ModelUrls.nonEmpty)

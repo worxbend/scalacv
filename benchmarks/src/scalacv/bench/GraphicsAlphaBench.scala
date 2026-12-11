@@ -29,7 +29,7 @@ object GraphicsAlphaBench:
         val pic = shape(a)
         Bench.measure(f"draw $name%-11s ${w}x$h", warmup = iters / 3, iterations = iters):
           val img = Image.blank(w, h, Color.DarkGray.toBgrScalar).draw(pic)
-          Bench.blackhole(img.width)
-          img.close()
+          try Bench.blackhole(img.width)
+          finally img.close()
 
     Bench.report("Graphics.alpha overhead (small shape, growing canvas)", results)

@@ -1,7 +1,5 @@
 package scalacv
 
-import scala.util.Using
-
 import org.opencv.calib3d.Calib3d
 import org.opencv.core.{Core, CvType, Mat}
 import org.opencv.imgproc.Imgproc
@@ -54,7 +52,7 @@ final class Undistorter private (
           Imgproc.remap(src, output, first, second, Imgproc.INTER_LINEAR, Core.BORDER_CONSTANT)
 
   /** Releases both map buffers. Idempotent; previously returned images remain valid. */
-  override def close(): Unit = Using.resources(map1, map2)((_, _) => ())
+  override def close(): Unit = Cleanup.releaseAll(Seq(map2, map1))(_.release())
 
 object Undistorter:
 
@@ -85,15 +83,13 @@ object Undistorter:
     // Iterator copying also snapshots immutable views with externally mutable backing storage.
     val snapshot = intrinsics.copy(distortion = intrinsics.distortion.iterator.toVector)
     val map1 = Managed(Mat())
-    try
+    Cleanup.releasingOnFailure(map1.release()):
       acquired(map1.get)
       val map2 = Managed(Mat())
-      try
+      Cleanup.releasingOnFailure(map2.release()):
         acquired(map2.get)
         Cv.orThrow("prepare undistort")(fillMaps(snapshot, size, map1.get, map2.get, observe))
         new Undistorter(size, map1, map2)
-      catch case error: Throwable => Using.resource(map2)(_ => throw error)
-    catch case error: Throwable => Using.resource(map1)(_ => throw error)
 
   private def stripeHeight(width: Int, height: Int): Int = math.min(math.max(1, 4096 / width), height)
 

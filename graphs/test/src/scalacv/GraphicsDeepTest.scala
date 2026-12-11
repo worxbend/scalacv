@@ -5,14 +5,13 @@ import java.nio.file.{Files, Path}
 import org.opencv.core.Core
 import org.opencv.imgcodecs.{Animation as CvAnimation, Imgcodecs}
 
+import scalacv.Pixels.px
 import scalacv.graphs.*
 
 /** The deepened graphics layer: new primitives, layout, colour palettes, richer charts, and GIF export. */
 class GraphicsDeepTest extends munit.FunSuite:
 
   override def beforeAll(): Unit = OpenCv.load()
-
-  private def px(img: Image, x: Int, y: Int): Array[Double] = img.mat.get(y, x)
 
   private given Releasable[CvAnimation] = Releasable.nativeHandle
 
@@ -32,11 +31,6 @@ class GraphicsDeepTest extends munit.FunSuite:
             anim.get_loop_count
           )
       finally frames.forEach(_.release())
-
-  private def deleteRecursively(dir: Path): Unit =
-    val paths = Files.walk(dir)
-    try paths.sorted(java.util.Comparator.reverseOrder()).forEach(p => Files.deleteIfExists(p): Unit)
-    finally paths.close()
 
   private def assertBounds(actual: Bounds, minX: Double, minY: Double, maxX: Double, maxY: Double)(using
       munit.Location
@@ -400,8 +394,7 @@ class GraphicsDeepTest extends munit.FunSuite:
   // recursive delete removes whatever a run left behind, including a file a failing assertion never reached.
 
   test("record deletes the partial file and rethrows when a frame throws"):
-    val dir = Files.createTempDirectory("scalacv-record-throw")
-    try
+    TempDirs.withTempDirectory("scalacv-record-throw"): dir =>
       // The file exists before recording starts, so only deletePartial can make it vanish.
       val out = Files.createFile(dir.resolve("partial.avi"))
       val thrown = intercept[RuntimeException] {
@@ -412,13 +405,11 @@ class GraphicsDeepTest extends munit.FunSuite:
       }
       assertEquals(thrown.getMessage, "boom")
       assert(!Files.exists(out), "two frames had been written, so the truncated file must be deleted")
-    finally deleteRecursively(dir)
 
   test(
     "record answers Left for an unopenable target, Right(0) for zero frames, and rejects a negative count"
   ):
-    val dir = Files.createTempDirectory("scalacv-record-")
-    try
+    TempDirs.withTempDirectory("scalacv-record-"): dir =>
       val missing = dir.resolve("missing").resolve("x.avi")
       assert(Animation.record(missing.toString, 3, 64, 48)(_ => Picture.empty).isLeft)
       assert(!Files.exists(missing))
@@ -427,21 +418,17 @@ class GraphicsDeepTest extends munit.FunSuite:
       intercept[IllegalArgumentException] {
         Animation.record(dir.resolve("negative.avi").toString, -1, 8, 8)(_ => Picture.empty)
       }
-    finally deleteRecursively(dir)
 
   test("Animation.record with zero frames returns Right(0) and creates no file"):
-    val dir = Files.createTempDirectory("scalacv-record-zero")
-    try
+    TempDirs.withTempDirectory("scalacv-record-zero"): dir =>
       val out = dir.resolve("zero.avi")
       val written = Animation.record(out.toString, frames = 0, width = 64, height = 48)(_ => Picture.empty)
       assertEquals(written, Right(0L))
       // Like `gif` and `Camera.recordTo`: nothing to write means no header-only file left behind.
       assert(!Files.exists(out), "zero frames must not touch the filesystem")
-    finally deleteRecursively(dir)
 
   test("a recorded video decodes back to exactly the frames written"):
-    val dir = Files.createTempDirectory("scalacv-record-roundtrip")
-    try
+    TempDirs.withTempDirectory("scalacv-record-roundtrip"): dir =>
       val out = dir.resolve("clip.avi")
       val written = Animation.record(out.toString, frames = 5, width = 64, height = 48, fps = 10)(i =>
         Picture.circle(Point(32, 24), 5 + i.toDouble).fillColor(Color.White).noStroke
@@ -451,11 +438,9 @@ class GraphicsDeepTest extends munit.FunSuite:
         .open(out.toString)
         .fold(throw _, _.use(capture => Video.frames(capture)(_.map(m => (m.cols, m.rows)).toList)))
       assertEquals(sizes, List.fill(5)((64, 48)))
-    finally deleteRecursively(dir)
 
   test("a GIF carries one frame per step at 1000/fps ms, and its loop flag changes the encoded loop count"):
-    val dir = Files.createTempDirectory("scalacv-gif-")
-    try
+    TempDirs.withTempDirectory("scalacv-gif-"): dir =>
       val once = dir.resolve("once.gif")
       val forever = dir.resolve("forever.gif")
       def dot(i: Int): Picture = Picture.circle(Point(10 + i * 8, 20), 6).fillColor(Color.White).noStroke
@@ -467,13 +452,11 @@ class GraphicsDeepTest extends munit.FunSuite:
       assertEquals(decoded.durationsMs, Seq.fill(6)(100))
       // The literal loop counts belong to the encoder; what scalacv owns is that the flag reaches the file.
       assertNotEquals(decoded.loopCount, decodeGif(forever).loopCount)
-    finally deleteRecursively(dir)
 
   test(
     "gif answers Left with no file for an unwritable target, Right(0) with no file for zero frames, and rejects fps 0"
   ):
-    val dir = Files.createTempDirectory("scalacv-gif-edge-")
-    try
+    TempDirs.withTempDirectory("scalacv-gif-edge-"): dir =>
       val missing = dir.resolve("missing").resolve("x.gif")
       assert(Animation.gif(missing.toString, 3, 8, 8)(_ => Picture.empty).isLeft)
       assert(!Files.exists(missing))
@@ -483,4 +466,3 @@ class GraphicsDeepTest extends munit.FunSuite:
       intercept[IllegalArgumentException] {
         Animation.gif(dir.resolve("fps.gif").toString, 3, 8, 8, fps = 0)(_ => Picture.empty)
       }
-    finally deleteRecursively(dir)

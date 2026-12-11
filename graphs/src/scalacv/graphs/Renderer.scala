@@ -9,8 +9,14 @@ import scalacv.*
   * case.
   */
 enum RenderPrimitive:
+
+  /** A circle around `center`; `radius` is already scaled by the scene transform. */
   case Circle(center: Point, radius: Double)
+
+  /** A path through `points`, joined back to the first point when `closed`. Only a closed path fills. */
   case Path(points: Seq[Point], closed: Boolean)
+
+  /** `text` drawn axis-aligned, with `at` as the left end of its baseline. */
   case Text(text: String, at: Point)
 
 /** A destination-bound renderer. Implement [[draw]] for a raster, an SVG sink, or a command recorder; the
@@ -21,14 +27,25 @@ enum RenderPrimitive:
   * default implementation, so an existing implementation keeps compiling.
   */
 trait Renderer:
+
+  /** The text metrics this backend lays text out with; [[layout]] measures through it. */
   def textMeasurer: TextMeasurer
 
   /** Layout with this backend's own text metrics. */
   final def layout: PictureLayout = new PictureLayout(textMeasurer)
 
-  /** Draw in painter's order: bottom before top. */
+  /** Draw in painter's order: bottom before top.
+    *
+    * @throws IllegalArgumentException
+    *   if a transform maps a coordinate, radius or text scale to a non-finite value, or a text scale is
+    *   negative. Anything [[draw]] throws propagates unchanged, and the primitives after it are not drawn.
+    */
   final def render(picture: Picture): Unit = PictureTraversal.foreach(picture)(draw)
 
+  /** Draws one resolved primitive. Called once per primitive in painter's order, bottom first. Its points are
+    * already in image space, and `style.fontScale` already includes the transform's scale. A throw propagates
+    * out of [[render]].
+    */
   protected def draw(primitive: RenderPrimitive, style: PictureStyle): Unit
 
 private[graphs] object PictureTraversal:
@@ -52,7 +69,7 @@ private[graphs] object PictureTraversal:
     prim match
       case Circle(center, radius) =>
         val r = radius * tf.scaleFactor
-        require(r.isFinite, "transformed radius must be finite")
+        require(r.isFinite, s"transformed radius must be finite, got $r")
         draw(RenderPrimitive.Circle(tf(center), r), style)
       case Quad(rect) =>
         val corners = Seq(
@@ -65,5 +82,5 @@ private[graphs] object PictureTraversal:
       case Path(points, closed) => draw(RenderPrimitive.Path(points.map(tf.apply), closed), style)
       case Text(text, at) =>
         val scale = style.fontScale * tf.scaleFactor
-        require(scale.isFinite && scale >= 0, "text scale must be finite and non-negative")
+        require(scale.isFinite && scale >= 0, s"text scale must be finite and non-negative, got $scale")
         draw(RenderPrimitive.Text(text, tf(at)), style.copy(fontScale = scale))

@@ -4,6 +4,21 @@ import scalacv.*
 
 /** The resolved style a renderer receives. Stroke widths remain in pixels under scene transforms; only circle
   * radii and text scales scale with the geometry.
+  *
+  * @param strokeColor
+  *   the outline colour, and the colour text is painted in; `None` draws no outline and no text.
+  * @param strokeWidth
+  *   the outline width in pixels, at least 1 when set through [[Picture.strokeWidth]].
+  * @param dash
+  *   the outline dash pattern; `None` strokes solid.
+  * @param fill
+  *   the fill colour for circles and closed paths; `None` leaves them unfilled. Text ignores it.
+  * @param font
+  *   the Hershey font text is drawn in.
+  * @param fontScale
+  *   the text scale; in a style handed to [[Renderer]] it already includes the scene transform's scale.
+  * @param antialias
+  *   true for antialiased edges.
   */
 final case class PictureStyle(
     strokeColor: Option[Color] = Some(Color.White),
@@ -42,15 +57,21 @@ final case class Dash(on: Int, off: Int):
   require(on > 0 && off > 0, s"dash lengths must be positive, got on=$on off=$off")
 
 object Dash:
+
+  /** 10 pixels on, 8 off — a plain dashed line. */
   val dashed: Dash = Dash(10, 8)
+
+  /** 1 pixel on, 6 off — a dotted line. */
   val dotted: Dash = Dash(1, 6)
+
+  /** 4 pixels on, 4 off — short, tight dashes. */
   val dense: Dash = Dash(4, 4)
 
 /** A 2×3 affine, mapping `(x, y)` → `(a·x + b·y + c, d·x + e·y + f)`. */
 private[graphs] final case class Affine(a: Double, b: Double, c: Double, d: Double, e: Double, f: Double):
   def apply(p: Point): Point =
     val result = Point(a * p.x + b * p.y + c, d * p.x + e * p.y + f)
-    require(result.x.isFinite && result.y.isFinite, "transformed coordinates must be finite")
+    require(result.x.isFinite && result.y.isFinite, s"transformed coordinates must be finite, got $result")
     result
 
   /** This transform applied after `inner`: `p ↦ this(inner(p))`. */
@@ -67,7 +88,7 @@ private[graphs] final case class Affine(a: Double, b: Double, c: Double, d: Doub
   /** The uniform scale this transform applies — used to scale circle radii and text. */
   def scaleFactor: Double =
     val result = math.hypot(a, d)
-    require(result.isFinite, "transform scale must be finite")
+    require(result.isFinite, s"transform scale must be finite, got $result")
     result
 
 private[graphs] object Affine:
@@ -84,9 +105,17 @@ private[graphs] object Affine:
   * [[Picture.above]]) measure to place pictures next to each other.
   */
 final case class Bounds(minX: Double, minY: Double, maxX: Double, maxY: Double):
+
+  /** The horizontal extent, `maxX - minX`. */
   def width: Double = maxX - minX
+
+  /** The vertical extent, `maxY - minY`. */
   def height: Double = maxY - minY
+
+  /** The x coordinate of the centre. */
   def centerX: Double = (minX + maxX) / 2
+
+  /** The y coordinate of the centre. */
   def centerY: Double = (minY + maxY) / 2
 
   /** The smallest box enclosing both this and `other`. */
@@ -130,6 +159,10 @@ sealed trait Picture:
 
   /** The geometric bounds, or `None` for an empty scene. Shape-only measurement needs no native loading. Text
     * uses OpenCV metrics; choose [[Renderer.layout]] or [[PictureLayout]] for another backend.
+    *
+    * @throws IllegalArgumentException
+    *   if a transform maps a coordinate, radius or text scale to a non-finite value, or a text scale is
+    *   negative.
     */
   def bounds: Option[Bounds] = PictureLayout.openCv.bounds(this)
 
@@ -162,22 +195,41 @@ sealed trait Picture:
 
   /** Sets the outline width in pixels. Values below 1 are clamped to 1, as in [[stroke]]. */
   def strokeWidth(width: Int): Picture = styled(StylePatch(strokeWidth = Some(clampWidth(width))))
+
+  /** Sets the outline colour and width together; a width below 1 is clamped to 1. */
   def stroke(color: Color, width: Int = 1): Picture =
     styled(StylePatch(strokeColor = Some(Some(color)), strokeWidth = Some(clampWidth(width))))
+
+  /** Draws no outline. Text is painted with the stroke colour, so this also hides text. */
   def noStroke: Picture = styled(StylePatch(strokeColor = Some(None)))
 
   /** Sets the fill colour (for closed shapes). */
   def fillColor(color: Color): Picture = styled(StylePatch(fill = Some(Some(color))))
+
+  /** Leaves closed shapes unfilled. */
   def noFill: Picture = styled(StylePatch(fill = Some(None)))
 
   /** Makes the outline dashed/dotted — the thing OpenCV cannot do on its own. */
   def strokeDash(dash: Dash): Picture = styled(StylePatch(dash = Some(Some(dash))))
+
+  /** Dashes the outline with [[Dash.dashed]]. */
   def dashed: Picture = strokeDash(Dash.dashed)
+
+  /** Dots the outline with [[Dash.dotted]]. */
   def dotted: Picture = strokeDash(Dash.dotted)
+
+  /** Strokes the outline solid, clearing any inherited dash. */
   def solidStroke: Picture = styled(StylePatch(dash = Some(None)))
 
+  /** Sets the font text is drawn in. */
   def font(f: Font): Picture = styled(StylePatch(font = Some(f)))
+
+  /** Sets the text scale. It must be finite and non-negative; that is checked when the picture is rendered or
+    * measured, not here.
+    */
   def fontScale(s: Double): Picture = styled(StylePatch(fontScale = Some(s)))
+
+  /** Turns antialiased edges on or off. */
   def smooth(on: Boolean = true): Picture = styled(StylePatch(antialias = Some(on)))
 
   private def styled(patch: StylePatch): Picture = Picture.Styled(this, patch)
@@ -187,7 +239,13 @@ sealed trait Picture:
   /** Sends this scene to an independently implemented, destination-bound renderer. */
   def renderWith(renderer: Renderer): Unit = renderer.render(this)
 
-  /** Draws this picture onto `image` (consumed) and returns the annotated image. */
+  /** Draws this picture onto `image` (consumed) and returns the annotated image. The input image is released
+    * on failure too.
+    *
+    * @throws IllegalArgumentException
+    *   if a transform maps a coordinate, radius or text scale to a non-finite value, a text scale is
+    *   negative, or the geometry exceeds the raster range or floating-point resolution.
+    */
   def renderOn(image: Image): Image = OpenCvRenderer.renderOn(this, image)
 
   /** Renders this picture onto a fresh `width`×`height` canvas filled with `background`. */
@@ -211,27 +269,68 @@ object Picture:
   /** The empty picture — the identity for [[Picture.on]]. */
   val empty: Picture = Empty
 
+  /** A circle of `radius` pixels around `center`.
+    *
+    * @throws IllegalArgumentException
+    *   if `radius` is negative or not finite, or `center` is not finite.
+    */
   def circle(center: Point, radius: Double): Picture =
-    require(radius.isFinite && radius >= 0, "radius must be finite and non-negative")
-    require(center.x.isFinite && center.y.isFinite, "circle center must be finite")
+    require(radius.isFinite && radius >= 0, s"radius must be finite and non-negative, got $radius")
+    require(Rejected.finite(center), s"circle center must be finite, got $center")
     Leaf(Prim.Circle(center, radius))
+
+  /** The outline of `rect`, a closed shape that fills. */
   def rectangle(rect: Rect): Picture = Leaf(Prim.Quad(rect))
+
+  /** A straight line from `from` to `to`.
+    *
+    * @throws IllegalArgumentException
+    *   if either end is not finite.
+    */
   def line(from: Point, to: Point): Picture = polyline(Seq(from, to))
+
+  /** A path through `points`, joined back to the first point when `closed`; only a closed path fills.
+    *
+    * @throws IllegalArgumentException
+    *   if any point is not finite.
+    */
   def polyline(points: Seq[Point], closed: Boolean = false): Picture =
-    require(points.forall(p => p.x.isFinite && p.y.isFinite), "path coordinates must be finite")
+    require(
+      points.forall(Rejected.finite),
+      s"path coordinates must be finite, ${Rejected.firstInvalid(points)(Rejected.finite)}"
+    )
     Leaf(Prim.Path(points, closed))
+
+  /** A closed path through `points`, which fills.
+    *
+    * @throws IllegalArgumentException
+    *   if any point is not finite.
+    */
   def polygon(points: Seq[Point]): Picture = polyline(points, closed = true)
+
+  /** `text` with its baseline starting at `at`. Text is painted with the stroke colour and ignores the fill.
+    *
+    * @throws IllegalArgumentException
+    *   if `at` is not finite.
+    */
   def text(text: String, at: Point): Picture =
-    require(at.x.isFinite && at.y.isFinite, "text anchor must be finite")
+    require(Rejected.finite(at), s"text anchor must be finite, got $at")
     Leaf(Prim.Text(text, at))
 
   /** An ellipse with semi-axes `rx`/`ry`, `rotation` degrees turned. A closed shape, so it fills and dashes
     * like any polygon (it is drawn as a fine polyline, which keeps the styling uniform).
+    *
+    * @throws IllegalArgumentException
+    *   if `segments` is not positive, a radius is negative or not finite, or an angle is not finite.
     */
   def ellipse(center: Point, rx: Double, ry: Double, rotation: Double = 0, segments: Int = 64): Picture =
     polygon(ellipsePoints(center, rx, ry, rotation, 0, 360, segments))
 
-  /** An open elliptical arc from `startDegrees` to `endDegrees` (clockwise, since y is down). */
+  /** An open elliptical arc from `startDegrees` to `endDegrees` (clockwise, since y is down).
+    *
+    * @throws IllegalArgumentException
+    *   if `segments` is not positive, a radius is negative or not finite, or an angle is not finite.
+    */
   def arc(
       center: Point,
       rx: Double,
@@ -243,7 +342,11 @@ object Picture:
   ): Picture =
     polyline(ellipsePoints(center, rx, ry, rotation, startDegrees, endDegrees, segments), closed = false)
 
-  /** A filled pie slice: the arc from `startDegrees` to `endDegrees` closed back through the centre. */
+  /** A filled pie slice: the arc from `startDegrees` to `endDegrees` closed back through the centre.
+    *
+    * @throws IllegalArgumentException
+    *   if `segments` is not positive, a radius is negative or not finite, or an angle is not finite.
+    */
   def sector(
       center: Point,
       rx: Double,
@@ -255,9 +358,13 @@ object Picture:
   ): Picture =
     polygon(center +: ellipsePoints(center, rx, ry, rotation, startDegrees, endDegrees, segments))
 
-  /** A rectangle with rounded corners of the given `radius` (clamped to half the shorter side). */
+  /** A rectangle with rounded corners of the given `radius` (clamped to half the shorter side).
+    *
+    * @throws IllegalArgumentException
+    *   if `radius` is negative or not finite.
+    */
   def roundedRectangle(rect: Rect, radius: Double): Picture =
-    require(radius.isFinite && radius >= 0, "radius must be finite and non-negative")
+    require(radius.isFinite && radius >= 0, s"radius must be finite and non-negative, got $radius")
     val r = math.min(radius, math.min(rect.width, rect.height) / 2.0)
     val l = rect.x.toDouble
     val t = rect.y.toDouble
@@ -271,7 +378,11 @@ object Picture:
     )
     polygon(corners.flatMap((c, s, e) => ellipsePoints(c, r, r, 0, s, e, 12)))
 
-  /** A cubic Bézier curve through the two endpoints, pulled toward the two control points. */
+  /** A cubic Bézier curve through the two endpoints, pulled toward the two control points.
+    *
+    * @throws IllegalArgumentException
+    *   if `segments` is not positive, or a sampled point is not finite.
+    */
   def curve(p0: Point, c0: Point, c1: Point, p1: Point, segments: Int = 32): Picture =
     sampledCurve(segments) { t =>
       val u = 1 - t
@@ -281,7 +392,11 @@ object Picture:
       )
     }
 
-  /** A quadratic Bézier curve from `p0` to `p1`, bent toward `control`. */
+  /** A quadratic Bézier curve from `p0` to `p1`, bent toward `control`.
+    *
+    * @throws IllegalArgumentException
+    *   if `segments` is not positive, or a sampled point is not finite.
+    */
   def quadraticCurve(p0: Point, control: Point, p1: Point, segments: Int = 24): Picture =
     sampledCurve(segments) { t =>
       val u = 1 - t
@@ -293,7 +408,7 @@ object Picture:
 
   /** A polyline through `at(t)` for `segments + 1` evenly spaced `t` in `[0, 1]`, endpoints included. */
   private def sampledCurve(segments: Int)(at: Double => Point): Picture =
-    require(segments > 0, "segments must be positive")
+    require(segments > 0, s"segments must be positive, got $segments")
     polyline((0 to segments).map(i => at(i.toDouble / segments)))
 
   /** A text label on a filled background box — the readable way to tag a detection. `at` is the box's
@@ -319,9 +434,15 @@ object Picture:
       endDegrees: Double,
       segments: Int
   ): Seq[Point] =
-    require(segments > 0, "segments must be positive")
-    require(rx.isFinite && ry.isFinite && rx >= 0 && ry >= 0, "radii must be finite and non-negative")
-    require(rotation.isFinite && startDegrees.isFinite && endDegrees.isFinite, "angles must be finite")
+    require(segments > 0, s"segments must be positive, got $segments")
+    require(
+      rx.isFinite && ry.isFinite && rx >= 0 && ry >= 0,
+      s"radii must be finite and non-negative, got rx=$rx ry=$ry"
+    )
+    require(
+      rotation.isFinite && startDegrees.isFinite && endDegrees.isFinite,
+      s"angles must be finite, got rotation=$rotation start=$startDegrees end=$endDegrees"
+    )
     val rot = math.toRadians(rotation)
     val cos = math.cos(rot)
     val sin = math.sin(rot)
@@ -355,21 +476,34 @@ object Picture:
       polar(to, headLength, angle + math.Pi + sign * math.toRadians(headAngle))
     line(from, to).on(line(to, wing(1))).on(line(to, wing(-1)))
 
-  /** A regular `sides`-gon inscribed in a circle of `radius`, `rotation` degrees turned. */
+  /** A regular `sides`-gon inscribed in a circle of `radius`, `rotation` degrees turned.
+    *
+    * @throws IllegalArgumentException
+    *   if `sides` is below 3, `radius` is negative or not finite, `rotation` is not finite, or a vertex is
+    *   not finite.
+    */
   def regularPolygon(center: Point, sides: Int, radius: Double, rotation: Double = 0): Picture =
-    require(radius.isFinite && radius >= 0 && rotation.isFinite, "invalid polygon geometry")
+    require(
+      radius.isFinite && radius >= 0 && rotation.isFinite,
+      s"invalid polygon geometry, got radius=$radius rotation=$rotation"
+    )
     require(sides >= 3, s"a polygon needs at least 3 sides, got $sides")
     polygon(
       (0 until sides).map(i => polar(center, radius, math.toRadians(rotation) + 2 * math.Pi * i / sides))
     )
 
-  /** A star with `points` points between `outer` and `inner` radii. */
+  /** A star with `points` points between `outer` and `inner` radii.
+    *
+    * @throws IllegalArgumentException
+    *   if `points` is below 2 or above `Int.MaxValue / 2`, a radius is negative or not finite, `rotation` is
+    *   not finite, or a vertex is not finite.
+    */
   def star(center: Point, points: Int, outer: Double, inner: Double, rotation: Double = 0): Picture =
     require(
       outer.isFinite && inner.isFinite && outer >= 0 && inner >= 0 && rotation.isFinite,
-      "invalid star geometry"
+      s"invalid star geometry, got outer=$outer inner=$inner rotation=$rotation"
     )
-    require(points <= Int.MaxValue / 2, "too many star points")
+    require(points <= Int.MaxValue / 2, s"too many star points, got $points")
     require(points >= 2, s"a star needs at least 2 points, got $points")
     polygon((0 until points * 2).map { i =>
       val r = if i % 2 == 0 then outer else inner
@@ -385,6 +519,9 @@ object Picture:
 
   /** Lays `pictures` out in a grid of `columns` columns, row by row, with `gap` pixels between cells. Each
     * cell is the size of the largest picture, so ragged content still aligns.
+    *
+    * @throws IllegalArgumentException
+    *   if `columns` is below 1, or measuring a picture fails as [[Picture.bounds]] does.
     */
   def grid(pictures: Seq[Picture], columns: Int, gap: Double = 8): Picture =
     PictureLayout.openCv.grid(pictures, columns, gap)

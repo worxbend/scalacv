@@ -1,6 +1,8 @@
 package scalacv
 
-import org.opencv.core.{CvType, Mat}
+import scala.util.Using
+
+import org.opencv.core.{Core, CvType, Mat, Scalar as CvScalar}
 
 import scalacv.vision.*
 
@@ -9,9 +11,9 @@ class VisionNumericalRegressionTest extends munit.FunSuite:
   override def beforeAll(): Unit = OpenCv.load()
 
   test("navigation local support does not sample neighboring bands"):
-    scala.util.Using.resource(Image.blank(15, 10, Scalar.Black)): image =>
+    Using.resource(Image.blank(15, 10, Scalar.Black)): image =>
       Managed.use(image.mat.submat(Rect(0, 0, 5, 10).toCv)): left =>
-        val _ = left.setTo(org.opencv.core.Scalar.all(255))
+        val _ = left.setTo(CvScalar.all(255))
       val result = Navigator.steer(image, 0.3, 0.8)
       assertEquals(result.centreNearness, 0.0)
       assertEquals(result.steering, Steering.Straight)
@@ -78,7 +80,7 @@ class VisionNumericalRegressionTest extends munit.FunSuite:
   test("template exhaustion retains negative correlation without duplicates"):
     Managed.use(Mat(8, 8, CvType.CV_8UC1)): m =>
       m.put(0, 0, Array.tabulate[Byte](64)(i => (i * 17).toByte))
-      scala.util.Using.resource(Image.wrap(Managed(m.clone()))): image =>
+      Using.resource(Image.wrap(Managed(m.clone()))): image =>
         assertEquals(Screen.findAll(image, image, minScore = -1, maxMatches = 3).size, 1)
 
   private val scene: Seq[Point3] =
@@ -132,16 +134,16 @@ class VisionNumericalRegressionTest extends munit.FunSuite:
       Managed.use(Mat(Array(1, 17, 2, 2), typ)): m =>
         intercept[IllegalArgumentException](PoseEstimator.decode(m, Size(8, 8), KeypointLayout.Heatmap))
     for shape <- Seq(Array(1, 1, 17, 3), Array(17, 3)) do
-      Managed.use(Mat(shape, CvType.CV_32F, org.opencv.core.Scalar(0.5))): m =>
+      Managed.use(Mat(shape, CvType.CV_32F, CvScalar(0.5))): m =>
         assertEquals(PoseEstimator.decode(m, Size(8, 8), KeypointLayout.Regression).keypoints.size, 17)
     for shape <- Seq(Array(1, 3, 2, 2), Array(3, 2, 2)) do
-      Managed.use(Mat(shape, CvType.CV_32F, org.opencv.core.Scalar(1))): m =>
-        scala.util.Using.resource(Segmenter.decodeMask(m, Size(8, 8))): mask =>
-          assertEquals(org.opencv.core.Core.countNonZero(mask.mat), 64)
+      Managed.use(Mat(shape, CvType.CV_32F, CvScalar(1))): m =>
+        Using.resource(Segmenter.decodeMask(m, Size(8, 8))): mask =>
+          assertEquals(Core.countNonZero(mask.mat), 64)
 
   test("template matches never overlap even with adjacent equal peaks"):
-    scala.util.Using.resource(Image.blank(30, 10, Scalar.White)): image =>
-      scala.util.Using.resource(Image.blank(10, 10, Scalar.White)): template =>
+    Using.resource(Image.blank(30, 10, Scalar.White)): image =>
+      Using.resource(Image.blank(10, 10, Scalar.White)): template =>
         val hits = Screen.findAll(image, template, -1, 20)
         assertEquals(hits.size, 3)
         for a <- hits.indices; b <- 0 until a do
@@ -165,13 +167,13 @@ class VisionNumericalRegressionTest extends munit.FunSuite:
     assert(recovered.forall(_.inliers == 5))
 
   test("measured navigation keeps pixel thresholds and treats unknown as blocked"):
-    Managed.use(Mat(40, 300, CvType.CV_32F, org.opencv.core.Scalar(1))): pixels =>
-      Managed.use(pixels.submat(0, 40, 145, 155))(_.setTo(org.opencv.core.Scalar(10))): Unit
-      scala.util.Using.resource(DisparityMeasurement.fromPixels(pixels)): d =>
+    Managed.use(Mat(40, 300, CvType.CV_32F, CvScalar(1))): pixels =>
+      Managed.use(pixels.submat(0, 40, 145, 155))(_.setTo(CvScalar(10))): Unit
+      Using.resource(DisparityMeasurement.fromPixels(pixels)): d =>
         assert(Navigator.steerMeasured(d, 8, 20).steering != Steering.Straight)
         assertEqualsDouble(d.at(150, 10).get, 10, 1e-9)
-      val _ = pixels.setTo(org.opencv.core.Scalar(-1))
-      scala.util.Using.resource(DisparityMeasurement.fromPixels(pixels)): d =>
+      val _ = pixels.setTo(CvScalar(-1))
+      Using.resource(DisparityMeasurement.fromPixels(pixels)): d =>
         assertEquals(Navigator.steerMeasured(d, 8, 20).steering, Steering.Stop)
         assertEquals(Navigator.steerMeasured(d, 8, 20.1).steering, Steering.Stop)
 
@@ -206,10 +208,7 @@ class VisionNumericalRegressionTest extends munit.FunSuite:
     val image = Image.wrap(Managed(Mat.zeros(32, 32, CvType.CV_8UC1)))
     try
       for i <- 0 until 200 do assertEquals(d.addKeyframe(image), i)
-      val field = d.getClass.getDeclaredFields.find(_.getName.contains("keyframes")).get
-      field.setAccessible(true)
-      val storage = field.get(d).asInstanceOf[scala.collection.Iterable[?]]
-      assertEquals(storage.size, 3)
+      assertEquals(d.keyframeCount, 3)
       d.close()
       assertEquals(d.keyframeCount, 0)
       assertEquals(d.addKeyframe(image), 0)
@@ -224,13 +223,13 @@ class VisionNumericalRegressionTest extends munit.FunSuite:
       Managed.use(Mat(1, 3, CvType.CV_32FC1)): m =>
         m.put(0, 0, Array(10f, -1f, last))
         DisparityMeasurement.fromPixels(m)
-    scala.util.Using.resource(measurement(20)): a =>
-      scala.util.Using.resource(measurement(100)): b =>
+    Using.resource(measurement(20)): a =>
+      Using.resource(measurement(100)): b =>
         assertEquals(a.at(0, 0), Some(10.0))
         assertEquals(a.at(1, 0), None)
         assertEquals(a.at(0, 0), b.at(0, 0))
-        scala.util.Using.resource(a.visualize(100)): av =>
-          scala.util.Using.resource(b.visualize(100)): bv =>
+        Using.resource(a.visualize(100)): av =>
+          Using.resource(b.visualize(100)): bv =>
             assertEquals(av.mat.get(0, 0)(0), bv.mat.get(0, 0)(0))
 
   test("local support suppresses isolated noise without diluting narrow obstacles"):
@@ -238,7 +237,7 @@ class VisionNumericalRegressionTest extends munit.FunSuite:
     try
       image.mat.put(20, 150, Array(255.toByte))
       assertEquals(Navigator.steer(image).steering, Steering.Straight)
-      Managed.use(image.mat.submat(0, 40, 145, 155))(_.setTo(org.opencv.core.Scalar(255))): Unit
+      Managed.use(image.mat.submat(0, 40, 145, 155))(_.setTo(CvScalar(255))): Unit
       assert(Navigator.steer(image).steering != Steering.Straight)
     finally image.close()
 
@@ -262,6 +261,6 @@ class VisionNumericalRegressionTest extends munit.FunSuite:
 
   test("narrow persistent obstacle is not diluted by the whole band"):
     Managed.use(Mat.zeros(60, 300, CvType.CV_8UC1)): m =>
-      Managed.use(m.submat(0, 60, 145, 155))(_.setTo(org.opencv.core.Scalar(255))): Unit
-      scala.util.Using.resource(Image.wrap(Managed(m.clone()))): image =>
+      Managed.use(m.submat(0, 60, 145, 155))(_.setTo(CvScalar(255))): Unit
+      Using.resource(Image.wrap(Managed(m.clone()))): image =>
         assert(Navigator.steer(image).steering != Steering.Straight)

@@ -3,7 +3,7 @@ package scalacv
 import java.nio.file.Files
 
 import org.bytedeco.javacpp.Loader
-import org.opencv.core.CvType
+import org.opencv.core.{CvType, Mat}
 
 /** The Track D gate: the examples must produce asserted output, not merely compile.
   *
@@ -49,7 +49,7 @@ class ExamplesTest extends munit.FunSuite:
     assertEquals(QrDecode.roundTrip(payload), Seq(payload))
 
   test("QrDecode finds nothing in a blank image without throwing"):
-    val blank = org.opencv.core.Mat(200, 200, CvType.CV_8UC3, org.opencv.core.Scalar(255, 255, 255))
+    val blank = Mat(200, 200, CvType.CV_8UC3, org.opencv.core.Scalar(255, 255, 255))
     try assertEquals(QrDecode.run(blank), Seq.empty)
     finally blank.release()
 
@@ -75,11 +75,13 @@ class ExamplesTest extends munit.FunSuite:
 
   test("Fixtures.drawn releases the canvas when painting throws, and keeps the paint failure"):
     val boom = IllegalStateException("paint failed")
-    var painted: org.opencv.core.Mat = null
+    var painted: Mat | Null = null
     val thrown = intercept[IllegalStateException]:
       Fixtures.drawn(4, 6, CvType.CV_8UC3, org.opencv.core.Scalar(1, 2, 3)) { m =>
         painted = m
         throw boom
       }
     assert(thrown eq boom, s"expected the paint failure itself, got $thrown")
-    assert(painted.empty(), "the canvas must be released when painting fails")
+    painted match
+      case m: Mat => assert(m.empty(), "the canvas must be released when painting fails")
+      case null => fail("the paint function was never called")

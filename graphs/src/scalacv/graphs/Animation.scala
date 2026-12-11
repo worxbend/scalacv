@@ -34,15 +34,6 @@ object Animation:
     try java.nio.file.Files.deleteIfExists(java.nio.file.Path.of(path)): Unit
     catch case NonFatal(e) => cause.addSuppressed(e)
 
-  /** Closes the recorder after the frame loop. With no `failure` a close error propagates as the result;
-    * after a failure, a non-fatal close error is suppressed on it so the recorded failure is the one
-    * reported.
-    */
-  private def closeAfter(recorder: Recorder, failure: Option[Throwable]): Unit =
-    failure.fold(recorder.close()): primary =>
-      try recorder.close()
-      catch case NonFatal(e) => primary.addSuppressed(e)
-
   /** Renders `count` frames as owned canvases, in frame order. If rendering throws, the canvases already
     * built are closed before the exception propagates: nobody else holds them yet.
     */
@@ -72,6 +63,11 @@ object Animation:
     *   built-in MJPEG writer rather than by an FFmpeg plugin the natives may not ship. That makes `path`'s
     *   extension part of the contract: MJPG opens only in an `.avi`, so a `.mp4` fails to open even though
     *   the codec itself is present. Pass [[Codec.Mp4v]] with an `.mp4` only on a build you know has FFmpeg.
+    * @throws IllegalArgumentException
+    *   if `frames` is negative, if `fps` is not positive and finite, if the canvas is not positive on both
+    *   sides, or if a `frame(i)` picture is invalid (a non-finite transform or text scale). The partial file
+    *   is deleted first. Render and encode failures that are a [[CvError]] come back as a `Left` here, unlike
+    *   [[gif]], which throws a render-time `CvError`.
     */
   def record(
       path: String,
@@ -88,28 +84,31 @@ object Animation:
       Recorder
         .open(path, Size(width.toDouble, height.toDouble), fps, codec)
         .flatMap: recorder =>
-          // One close, in the finally: the recorder is released exactly once however the loop ends, and the
-          // close must run BEFORE `deletePartial` — the writer holds the file, and an open file will not
-          // delete on Windows. Recording the failure and acting on it after the finally keeps that order
-          // with a single close call.
+          // The recorder is closed exactly once however the loop ends, and the close runs BEFORE
+          // `deletePartial` — the writer holds the file, and an open file will not delete on Windows.
           var written = 0L
-          var failure: Option[Throwable] = None
-          try
-            (0 until frames).foreach: i =>
-              val canvas = frame(i).render(width, height, background)
-              try recorder.write(canvas).fold(e => throw e, _ => written += 1)
-              finally canvas.close()
-          catch case e => failure = Some(e)
-          finally closeAfter(recorder, failure)
-          // A CvError (a failed encode) becomes a Left; a bad Picture's IllegalArgumentException stays a throw.
+          val failure =
+            try
+              (0 until frames).foreach: i =>
+                val canvas = frame(i).render(width, height, background)
+                try recorder.write(canvas).fold(e => throw e, _ => written += 1)
+                finally canvas.close()
+              None
+            catch case e => Some(e)
           failure match
-            case None => Right(written)
-            case Some(cv: CvError) =>
-              deletePartial(path, cv)
-              Left(cv)
-            case Some(other) =>
-              deletePartial(path, other)
-              throw other
+            case None =>
+              recorder.close()
+              Right(written)
+            case Some(primary) =>
+              // A close failure is ranked against the loop's failure by the shared policy, so a fatal close
+              // error wins over a recorded CvError instead of being lost.
+              val ranked = Cleanup.releaseEach(Seq(recorder), Some(primary))(_.close()).getOrElse(primary)
+              deletePartial(path, ranked)
+              // A CvError (a failed encode) becomes a Left; a bad Picture's IllegalArgumentException stays a
+              // throw.
+              ranked match
+                case cv: CvError => Left(cv)
+                case other => throw other
 
   /** Renders `count` frames as owned [[Image]]s (each `frame(i)` on a fresh `width`×`height` `background`
     * canvas) — for feeding elsewhere than a file. **Each image is yours to close.**
@@ -126,6 +125,10 @@ object Animation:
     *
     * If `frame` throws partway through, the canvases already rendered are closed before the exception
     * propagates: the `Seq` that would have carried them never reaches the caller, so nobody else can.
+    *
+    * @throws IllegalArgumentException
+    *   if `count` is negative, if the canvas is not positive on both sides, or if a `frame(i)` picture is
+    *   invalid (a non-finite transform or text scale).
     */
   def frames(count: Int, width: Int, height: Int, background: Color = Color.Black)(
       frame: Int => Picture
@@ -145,6 +148,10 @@ object Animation:
     *   recorder.write(canvas).fold(e => throw e, _ => ())
     * }
     * }}}
+    *
+    * @throws IllegalArgumentException
+    *   if `count` is negative, if the canvas is not positive on both sides, or if a `frame(i)` picture is
+    *   invalid (a non-finite transform or text scale).
     */
   def foreach(count: Int, width: Int, height: Int, background: Color = Color.Black)(
       frame: Int => Picture
@@ -166,6 +173,14 @@ object Animation:
     * until the encode returns**: a peak of `frames × width × height × 3` bytes, about 6 MB per frame at 1080p
     * (a 60-frame 1080p GIF peaks near 373 MB). That is the exact accumulation [[Video.frames]] warns against,
     * forced here by the encoder's API; keep GIFs short and small, and reach for [[record]] past that.
+    *
+    * @throws IllegalArgumentException
+    *   if `frames` is negative, if `fps` is not positive, if the canvas is not positive on both sides, or if
+    *   a `frame(i)` picture is invalid (a non-finite transform or text scale).
+    * @throws CvError
+    *   if rendering a frame fails natively. Only the encode answers a `Left`; every frame is rendered before
+    *   the encode starts, so a render-time `CvError` escapes as a throw here where [[record]] returns it as a
+    *   `Left`.
     */
   def gif(
       path: String,

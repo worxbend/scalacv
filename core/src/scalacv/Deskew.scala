@@ -24,7 +24,7 @@ extension (self: Mat)
   def deskew(maxAngle: Double = 45.0): Managed[Mat] =
     require(maxAngle > 0 && maxAngle <= 90, s"maxAngle must be in (0, 90], got $maxAngle")
     // The scope owns the working Mats; the rotated result this returns is allocated outside it and escapes.
-    Managed.scope: own =>
+    Managed.scopeProducing: own =>
       // Otsu-inverted, so the text becomes white and `findNonZero` reads the ink rather than the page.
       val bin = own.adopt(
         Mats.grayscale(self).pipe(_.threshold(0, 255, Threshold.otsu(Threshold.Mode.BinaryInv)).image)

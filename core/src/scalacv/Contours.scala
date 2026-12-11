@@ -173,30 +173,41 @@ extension (mat: Mat)
       retrieval: ContourRetrieval = ContourRetrieval.External,
       approximation: ContourApproximation = ContourApproximation.Simple
   ): Seq[Contour] =
-    Preconditions.requireNonEmpty("findContours", mat)
+    decodeContours(mat, retrieval, approximation)(Contour.from)
 
-    // The hierarchy Mat is scoped through Managed, which is exactly the allocate-run-release shape this
-    // used to hand-roll: `use` releases it even when the native call or the copy below throws. The
-    // found-list cleanup stays a `finally`, because its unit of work is not one allocation but every
-    // MatOfPoint OpenCV managed to fill in before a failure — there is no single value for a scope to own.
-    Managed.use(Mat()): hierarchy =>
-      val found = java.util.ArrayList[MatOfPoint]()
-      var original: Option[Throwable] = None
-      try
-        Cv.orThrow("findContours")(
-          Imgproc.findContours(mat, found, hierarchy, retrieval.cvValue, approximation.cvValue)
-        )
-        found.asScala.iterator.map(Contour.from).toIndexedSeq
-      catch
-        case thrown: Throwable =>
-          original = Some(thrown)
-          throw thrown
-      finally
-        // In the finally block, not after the map: if findContours or the copy throws, OpenCV has
-        // still allocated whatever it managed to fill in, and that is precisely when a leak goes
-        // unnoticed. One release failure must not skip the contours still in the list. Failures are ranked
-        // by `Cleanup.preferFailure`; a winner other than the in-flight exception replaces it.
-        Cleanup
-          .releaseEach(found.asScala, original)(_.release())
-          .filterNot(winner => original.exists(_ eq winner))
-          .foreach(winner => throw winner)
+/** The engine behind [[findContours]]: runs `Imgproc.findContours` and hands each native contour to `decode`
+  * while it is still alive, so a caller that needs only a derived value (a bounding box) skips the copy to a
+  * [[Contour]]. `decode` borrows each `MatOfPoint` and must not retain it.
+  */
+private[scalacv] def decodeContours[A](
+    mat: Mat,
+    retrieval: ContourRetrieval,
+    approximation: ContourApproximation
+)(decode: MatOfPoint => A): IndexedSeq[A] =
+  Preconditions.requireNonEmpty("findContours", mat)
+
+  // The hierarchy Mat is scoped through Managed, which is exactly the allocate-run-release shape this
+  // used to hand-roll: `use` releases it even when the native call or the copy below throws. The
+  // found-list cleanup stays a `finally`, because its unit of work is not one allocation but every
+  // MatOfPoint OpenCV managed to fill in before a failure — there is no single value for a scope to own.
+  Managed.use(Mat()): hierarchy =>
+    val found = java.util.ArrayList[MatOfPoint]()
+    var original: Option[Throwable] = None
+    try
+      Cv.orThrow("findContours")(
+        Imgproc.findContours(mat, found, hierarchy, retrieval.cvValue, approximation.cvValue)
+      )
+      found.asScala.iterator.map(decode).toIndexedSeq
+    catch
+      case thrown: Throwable =>
+        original = Some(thrown)
+        throw thrown
+    finally
+      // In the finally block, not after the map: if findContours or the copy throws, OpenCV has
+      // still allocated whatever it managed to fill in, and that is precisely when a leak goes
+      // unnoticed. One release failure must not skip the contours still in the list. Failures are ranked
+      // by `Cleanup.preferFailure`; a winner other than the in-flight exception replaces it.
+      Cleanup
+        .releaseEach(found.asScala, original)(_.release())
+        .filterNot(winner => original.exists(_ eq winner))
+        .foreach(winner => throw winner)

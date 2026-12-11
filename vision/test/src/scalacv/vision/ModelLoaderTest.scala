@@ -2,7 +2,7 @@ package scalacv.vision
 
 import java.nio.file.Files
 
-import org.opencv.core.{CvType, Mat}
+import org.opencv.core.{CvException, CvType, Mat}
 
 import scalacv.*
 
@@ -79,3 +79,46 @@ class ModelLoaderTest extends munit.FunSuite:
       )(Mat(2, 2, CvType.CV_8UC1)) match
         case Left(e) => fail(s"a usable handle should load: $e")
         case Right(mat) => mat.release()
+
+  test("an unreadable file is a Left saying so, before any native call runs"):
+    withTempModel: f =>
+      val made = f.toFile.setReadable(false)
+      assume(made && !f.toFile.canRead, "this user can still read the file (root, or no POSIX permissions)")
+      var nativeRan = false
+      val result = internal.ModelLoader.loadNative[Mat](
+        f.toString,
+        describe = "creating a test model",
+        missingDetails = "no file here"
+      ) { nativeRan = true; Mat() }
+      assert(!nativeRan, "the native factory must not run when the file cannot be read")
+      result match
+        case Left(CvError.LoadFailed(resource, details)) =>
+          assertEquals(resource, f.toString)
+          assert(details.contains("not readable"), details)
+        case other => fail(s"expected a LoadFailed, got $other")
+
+  test("a factory that throws a CvException is a NativeCall Left named by describe"):
+    withTempModel: f =>
+      val describe = "creating a test model"
+      internal.ModelLoader.loadNative[Mat](
+        f.toString,
+        describe = describe,
+        missingDetails = "no file here"
+      )(throw CvException("native factory failed")) match
+        case Left(CvError.NativeCall(operation, _: CvException)) => assertEquals(operation, describe)
+        case other => fail(s"expected a NativeCall, got $other")
+
+  test("a validate that throws a programmer error propagates it unchanged and releases the handle"):
+    withTempModel: f =>
+      var released = false
+      val recording: Releasable[Mat] = m => { released = true; m.release() }
+      val failure = IllegalStateException("validator bug")
+      val thrown = intercept[IllegalStateException]:
+        internal.ModelLoader.loadNative[Mat](
+          f.toString,
+          describe = "creating a test model",
+          missingDetails = "no file here",
+          validate = _ => throw failure
+        )(Mat())(using recording)
+      assert(thrown eq failure, s"the validator's own exception should propagate, got $thrown")
+      assert(released, "a handle whose validation threw must be released, not leaked")

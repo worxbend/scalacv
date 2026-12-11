@@ -315,7 +315,7 @@ extension (self: Mat)
     * `intrinsics.distortion` is empty. See `scalacv.vision.Calibration`.
     */
   def undistorted(intrinsics: Intrinsics): Managed[Mat] =
-    Managed.scope: own =>
+    Managed.scopeProducing: own =>
       val camera = own(intrinsics.cameraMatrix)
       val dist = own(intrinsics.distCoeffs)
       // The destination is deliberately NOT owned by the scope — it is what this method hands back.
@@ -423,7 +423,7 @@ extension (self: Mat)
     */
   def sharpen(amount: Double = 1.0): Managed[Mat] =
     require(amount >= 0, s"sharpen amount cannot be negative, got $amount")
-    gaussianBlur(Size(0, 0), sigmaX = 3.0).use(blurred => addWeighted(1 + amount, blurred, -amount))
+    gaussianBlur(Size(0, 0), sigmaX = 3.0).replacing(blurred => addWeighted(1 + amount, blurred, -amount))
 
   /** Applies a false-colour map — turns a single-channel image (a depth map, a motion field, any data) into a
     * colour heatmap. See [[Colormap]].
@@ -460,7 +460,7 @@ extension (self: Mat)
     val side = radius * 2 + 1
     val kernel = Cv.orThrow("getStructuringElement"):
       Imgproc.getStructuringElement(shape.cvValue, Size(side.toDouble, side.toDouble).toCv)
-    Managed.use(kernel)(f(_, iterations))
+    Managed(kernel).replacing(f(_, iterations))
 
 extension (self: Managed[Mat])
 
@@ -489,8 +489,8 @@ extension (self: Managed[Mat])
   * keeps the source's frame size (a deskew must not resize the page it is correcting).
   *
   * getRotationMatrix2D gives a 2x3 affine about the centre; with an expanded canvas the translation column is
-  * shifted so the whole rotated image lands inside it. The rotation matrix is borrowed from `Managed.use` and
-  * freed before this returns; only the produced destination escapes.
+  * shifted so the whole rotated image lands inside it. The rotation matrix is scoped by `Managed.replacing`
+  * and freed before this returns; only the produced destination escapes.
   *
   * A plain function rather than an extension member because it never touches the receiver — the source Mat
   * arrives as `src` — and `private[scalacv]` rather than `private` so Deskew.scala can call it; the cohesion
@@ -528,7 +528,7 @@ private[scalacv] def warpAboutCenter(
       s"$op by degrees=$degrees scale=$scale turns ${w}x$h into ${outW}x$outH, which is empty or too large"
     )
     (outW.toInt, outH.toInt)
-  Managed.use(rotation): m =>
+  Managed(rotation).replacing: m =>
     val (newW, newH) = if expandCanvas then expandedCanvas(m) else (w, h)
     m.put(0, 2, m.get(0, 2)(0) + (newW - w) / 2.0)
     m.put(1, 2, m.get(1, 2)(0) + (newH - h) / 2.0)

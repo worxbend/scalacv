@@ -783,6 +783,11 @@ object scalacv.graphs.PictureTraversal
   extends java.lang.Object
   implements java.io.Serializable
   def foreach(scalacv.graphs.Picture, scala.Function2<scalacv.graphs.RenderPrimitive, scalacv.graphs.PictureStyle, scala.runtime.BoxedUnit>): void
+object scalacv.graphs.Rejected
+  extends java.lang.Object
+  implements java.io.Serializable
+  def finite(scalacv.Point): boolean
+  def firstInvalid<A>(scala.collection.immutable.Seq<A>, scala.Function1<A, java.lang.Object>): java.lang.String
 object scalacv.graphs.RenderPrimitive
   extends java.lang.Object
   implements java.io.Serializable, scala.deriving.Mirror$Sum

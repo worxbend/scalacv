@@ -9,6 +9,11 @@ import scalacv.*
   * default implementation, so an existing implementation keeps compiling.
   */
 trait TextMeasurer:
+
+  /** The size of `text` in `font` at `scale`, in pixels: `size.height` is the rise above the baseline and
+    * `baseline` the descent below it. It must be deterministic: the same arguments give the same metrics, as
+    * layout may measure one text more than once.
+    */
   def measure(text: String, font: Font, scale: Double): TextMetrics
 
 object TextMeasurer:
@@ -19,6 +24,14 @@ object TextMeasurer:
   * text remains axis-aligned at its transformed anchor. Bounds describe geometry, not ink.
   */
 final class PictureLayout(val textMeasurer: TextMeasurer):
+
+  /** The geometric bounds of `picture` after its transforms, or `None` when it draws nothing. Text is
+    * measured through [[textMeasurer]].
+    *
+    * @throws IllegalArgumentException
+    *   if a transform maps a coordinate, radius or text scale to a non-finite value, or a text scale is
+    *   negative.
+    */
   def bounds(picture: Picture): Option[Bounds] =
     var result: Option[Bounds] = None
     PictureTraversal.foreach(picture) { (prim, style) =>
@@ -82,7 +95,11 @@ final class PictureLayout(val textMeasurer: TextMeasurer):
     if horizontal then (a.maxX + gap - b.minX, a.centerY - b.centerY)
     else (a.centerX - b.centerX, a.maxY + gap - b.minY)
 
-  /** Uniform cells based on the largest measured picture. Empty pictures retain their cell. */
+  /** Uniform cells based on the largest measured picture. Empty pictures retain their cell.
+    *
+    * @throws IllegalArgumentException
+    *   if `columns` is below 1, or measuring a picture fails as [[bounds]] does.
+    */
   def grid(pictures: Seq[Picture], columns: Int, gap: Double = 8): Picture =
     require(columns >= 1, s"a grid needs at least one column, got $columns")
     val measured = pictures.map(bounds)
@@ -134,7 +151,10 @@ final class PictureLayout(val textMeasurer: TextMeasurer):
   private def extentOf(points: Seq[Point]): Option[Bounds] =
     if points.isEmpty then None
     else
-      require(points.forall(p => p.x.isFinite && p.y.isFinite), "bounds must be finite")
+      require(
+        points.forall(Rejected.finite),
+        s"bounds must be finite, ${Rejected.firstInvalid(points)(Rejected.finite)}"
+      )
       val xs = points.map(_.x)
       val ys = points.map(_.y)
       Some(Bounds(xs.min, ys.min, xs.max, ys.max))

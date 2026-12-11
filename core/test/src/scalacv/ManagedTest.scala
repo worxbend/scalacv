@@ -169,10 +169,9 @@ class ManagedTest extends munit.FunSuite:
   test("Cv.attempt names the operation instead of letting CvException escape"):
     val bad = Mat()
     val r = Cv.attempt("cvtColor")(org.opencv.imgproc.Imgproc.cvtColor(bad, Mat(), 999999))
-    assert(r.isLeft, "an invalid conversion code should be a Left, not a throw")
-    r.left.foreach: e =>
-      assert(e.isInstanceOf[CvError.NativeCall], s"expected NativeCall, got $e")
-      assert(e.getMessage.contains("cvtColor"), e.getMessage)
+    r match
+      case Left(CvError.NativeCall(operation, _)) => assertEquals(operation, "cvtColor")
+      case other => fail(s"expected Left(NativeCall), got $other")
 
   test("take hands the object out without freeing it, spends the handle, and makes a later release a no-op"):
     val frees = AtomicInteger(0)
@@ -241,6 +240,21 @@ class ManagedTest extends munit.FunSuite:
         own("bad")
         1
     assertEquals(e.getMessage, "release failed")
+
+  test("scopeProducing releases the produced handle when a scoped release fails after the body"):
+    val produced = Managed(Mat(2, 2, CvType.CV_8UC1))
+    given Releasable[String] = s => if s == "bad" then throw RuntimeException("release failed") else ()
+    val e = intercept[RuntimeException]:
+      Managed.scopeProducing: own =>
+        own("bad")
+        produced
+    assertEquals(e.getMessage, "release failed")
+    assert(produced.isReleased, "the produced handle must not be stranded when the scope close throws")
+
+  test("scopeProducing hands the produced handle back untouched on success"):
+    val produced = Managed.scopeProducing(own => Managed(own(Mat(2, 2, CvType.CV_8UC1)).clone()))
+    try assert(!produced.isReleased)
+    finally produced.release()
 
   test("the delete bridge refuses a type without a nativeObj field with NativesMissing, in both forms"):
     // Plain JVM objects have no nativeObj, so both forms must fail loudly rather than pretend to free.

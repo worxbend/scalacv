@@ -30,7 +30,7 @@ class VideoTest extends SuiteTempDirectories:
     * `i`. Two independent ways to identify a frame, so an assertion cannot pass on a coincidence.
     */
   private def frameFixture(i: Int): Mat =
-    val grey = (20 + i * 25).toDouble
+    val grey = expectedGrey(i)
     val m = Mat(Height, Width, CvType.CV_8UC3, CvScalar(grey, grey, grey))
     Cleanup.releasingOnFailure(m.release()):
       Imgproc.rectangle(m, CvPoint(squareX(i), 4), CvPoint(squareX(i) + 8, 12), CvScalar(255, 255, 255), -1)

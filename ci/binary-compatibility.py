@@ -141,7 +141,7 @@ def main():
                 failed.append(f"{tag}/{module}")
     if failed:
         raise SystemExit("Binary compatibility failed: " + ", ".join(failed))
-    print(f"BINARY-COMPATIBILITY-OK: all four artifacts against {len(BASELINES)} 0.4.x release tags")
+    print(f"BINARY-COMPATIBILITY-OK: all {len(MODULES)} artifacts against {len(BASELINES)} 0.4.x release tags")
 
 
 if __name__ == "__main__":

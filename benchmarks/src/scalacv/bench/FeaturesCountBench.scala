@@ -4,6 +4,7 @@ import java.lang.management.ManagementFactory
 
 import scala.util.{Random, Using}
 
+import com.sun.management.ThreadMXBean as SunThreadMXBean
 import org.opencv.core.Core
 
 import scalacv.*
@@ -32,39 +33,60 @@ object FeaturesCountBench:
   private def hash(counts: Seq[Int]): Long =
     counts.foldLeft(0xcbf29ce484222325L)((h, count) => (h ^ count.toLong) * 0x100000001b3L)
 
-  private def compare(a: Descriptors, b: Descriptors, budget: Int): Unit =
-    val thresholds = Seq(-1f, 0f, 16f, 32f, 64f, 128f, Float.PositiveInfinity, Float.NaN)
-    val baseline = thresholds.map(Features.matches(a, b, _).size)
-    val counted = thresholds.map(Features.countMatches(a, b, _))
+  /** The default ORB feature budget, timed with more iterations because each call is cheaper. */
+  private val DefaultBudget = 500
+
+  /** A larger feature budget, to show how the saving scales with descriptor count. */
+  private val LargeBudget = 2000
+
+  private val DefaultBudgetIterations = 2000
+  private val LargeBudgetIterations = 500
+
+  /** Untimed calls of each path before timing either. */
+  private val WarmupCalls = 500
+
+  /** Calls averaged per path for the JVM allocation figure. */
+  private val AllocationSamples = 100
+
+  private val Thresholds = Seq(-1f, 0f, 16f, 32f, 64f, 128f, Float.PositiveInfinity, Float.NaN)
+
+  /** Proves the count-only path agrees with `matches(...).size` at every threshold, outside timing. */
+  private def verify(a: Descriptors, b: Descriptors, budget: Int): Unit =
+    val baseline = Thresholds.map(Features.matches(a, b, _).size)
+    val counted = Thresholds.map(Features.countMatches(a, b, _))
     require(baseline == counted, s"count mismatch: $baseline != $counted")
-    require(baseline(4) > 0, "the shifted scene must have matches at the default threshold")
-    println(s"budget=$budget descriptors=${a.size}/${b.size} thresholds=${thresholds.mkString(",")}")
+    require(
+      Features.countMatches(a, b) > 0,
+      "the shifted scene must have matches at the default threshold"
+    )
+    println(s"budget=$budget descriptors=${a.size}/${b.size} thresholds=${Thresholds.mkString(",")}")
     println(s"counts=${counted.mkString(",")} equivalence=true")
     println(f"baseline-hash=0x${hash(baseline)}%016x count-hash=0x${hash(counted)}%016x")
 
+  private def elapsed(body: => Int): Long =
+    val start = System.nanoTime()
+    Bench.blackhole(body)
+    System.nanoTime() - start
+
+  /** Times both paths in alternating pairs and reports them with the paired saving. */
+  private def time(a: Descriptors, b: Descriptors, budget: Int): Unit =
     // Warm both paths together before timing either.
-    for _ <- 0 until 500 do
+    for _ <- 0 until WarmupCalls do
       Bench.blackhole(Features.matches(a, b).size)
       Bench.blackhole(Features.countMatches(a, b))
 
-    val iterations = if budget == 500 then 2000 else 500
+    val iterations = if budget == DefaultBudget then DefaultBudgetIterations else LargeBudgetIterations
     val sortedSamples = new Array[Long](iterations)
     val countSamples = new Array[Long](iterations)
-    def elapsed(body: => Int): Long =
-      val start = System.nanoTime()
-      Bench.blackhole(body)
-      System.nanoTime() - start
 
     // Alternate order within every pair, rather than running long blocks that confound host load drift.
-    var i = 0
-    while i < iterations do
+    for i <- 0 until iterations do
       if i % 2 == 0 then
         sortedSamples(i) = elapsed(Features.matches(a, b).size)
         countSamples(i) = elapsed(Features.countMatches(a, b))
       else
         countSamples(i) = elapsed(Features.countMatches(a, b))
         sortedSamples(i) = elapsed(Features.matches(a, b).size)
-      i += 1
 
     val sorted = Bench.Result.fromSamples(s"matches.size n=$budget", sortedSamples)
     val count = Bench.Result.fromSamples(s"countMatches n=$budget", countSamples)
@@ -76,8 +98,10 @@ object FeaturesCountBench:
     println(f"paired saving=${difference.meanMicros}%.2f µs ± ${difference.ci95Micros}%.2f (95%%)")
     println(f"count reduction=${100.0 * difference.meanNs / sorted.meanNs}%.2f%%")
 
+  /** Prints the mean JVM bytes each path allocates per call, when the JVM can count them. */
+  private def reportAllocation(a: Descriptors, b: Descriptors): Unit =
     ManagementFactory.getThreadMXBean match
-      case bean: com.sun.management.ThreadMXBean if bean.isThreadAllocatedMemorySupported =>
+      case bean: SunThreadMXBean if bean.isThreadAllocatedMemorySupported =>
         if !bean.isThreadAllocatedMemoryEnabled then bean.setThreadAllocatedMemoryEnabled(true)
         def allocated(body: => Int): Long =
           val before = bean.getCurrentThreadAllocatedBytes()
@@ -85,13 +109,18 @@ object FeaturesCountBench:
           bean.getCurrentThreadAllocatedBytes() - before
         var sortedBytes = 0L
         var countBytes = 0L
-        for _ <- 0 until 100 do
+        for _ <- 0 until AllocationSamples do
           sortedBytes += allocated(Features.matches(a, b).size)
           countBytes += allocated(Features.countMatches(a, b))
-        println(
-          s"JVM allocated bytes/call: matches.size=${sortedBytes / 100} countMatches=${countBytes / 100}"
-        )
+        val sortedPerCall = sortedBytes / AllocationSamples
+        val countPerCall = countBytes / AllocationSamples
+        println(s"JVM allocated bytes/call: matches.size=$sortedPerCall countMatches=$countPerCall")
       case _ => println("JVM allocation counter unavailable")
+
+  private def compare(a: Descriptors, b: Descriptors, budget: Int): Unit =
+    verify(a, b, budget)
+    time(a, b, budget)
+    reportAllocation(a, b)
 
   def main(args: Array[String]): Unit =
     OpenCv.load()
@@ -103,7 +132,7 @@ object FeaturesCountBench:
         .Manager: use =>
           val aImage = use(scene(0, 0))
           val bImage = use(scene(5, 3))
-          for budget <- Seq(500, 2000) do
+          for budget <- Seq(DefaultBudget, LargeBudget) do
             Using
               .Manager: descriptors =>
                 val a = descriptors(Features.detect(aImage, budget))

@@ -173,7 +173,7 @@ final class Image private (private val handle: Managed[Mat]) extends AutoCloseab
     // submat is an aliasing view of the parent's data; clone makes it independent, and the view Mat is
     // released before the parent so no header is stranded. Going through `transform` is what releases the
     // parent even when submat or clone throws.
-    transform(m => Managed.use(m.submat(rect.toCv))(view => Managed(view.clone())))
+    transform(m => Managed(m.submat(rect.toCv)).replacing(view => Managed(view.clone())))
 
   /** Mirrors the image — see [[Flip]]. */
   def flip(how: Flip): Image = transform(_.flip(how))
@@ -448,10 +448,9 @@ final class Image private (private val handle: Managed[Mat]) extends AutoCloseab
     */
   private[scalacv] def paint(draw: Mat => Unit): Image =
     val moved = handle.move()
-    try
+    Cleanup.releasingOnFailure(moved.release()):
       draw(moved.get)
       Image(moved)
-    catch case error: Throwable => scala.util.Using.resource(moved)(_ => throw error)
 
 object Image:
 

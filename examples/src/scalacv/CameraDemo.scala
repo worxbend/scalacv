@@ -9,29 +9,37 @@ import java.nio.file.Files
 @main def cameraDemo(): Unit =
   OpenCv.load()
 
+  val width = 160
+  val height = 120
+  val fps = 15
+  val frameCount = 15
   val dir = Files.createTempDirectory("scalacv-camera-demo")
-  val clip = dir.resolve("clip.avi").toString
-  val edges = dir.resolve("edges.avi").toString
+  val clipPath = dir.resolve("clip.avi")
+  val edgesPath = dir.resolve("edges.avi")
+  val clip = clipPath.toString
+  val edges = edgesPath.toString
 
-  // 1. Record 15 synthetic frames (a circle sweeping across the frame) with the built-in MJPG codec.
-  Recorder
-    .using(clip, Size(160, 120), fps = 15, codec = Codec.Mjpg): rec =>
-      for i <- 0 until 15 do
-        val frame = Image
-          .blank(160, 120, Scalar(30, 30, 30))
-          .drawCircle(Point(20 + i * 8, 60), 18, Scalar.White, Thickness.Filled)
-        try rec.write(frame).fold(e => println(s"write failed: ${e.getMessage}"), identity)
-        finally frame.close()
-    .fold(e => println(s"record failed: ${e.getMessage}"), _ => ())
+  try
+    // 1. Record 15 synthetic frames (a circle sweeping across the frame) with the built-in MJPG codec.
+    Recorder
+      .using(clip, Size(width, height), fps = fps, codec = Codec.Mjpg): rec =>
+        for i <- 0 until frameCount do
+          val frame = Image
+            .blank(width, height, Scalar(30, 30, 30))
+            .drawCircle(Point(20 + i * 8, height / 2), 18, Scalar.White, Thickness.Filled)
+          try rec.write(frame).fold(e => println(s"write failed: ${e.getMessage}"), identity)
+          finally frame.close()
+      .fold(e => println(s"record failed: ${e.getMessage}"), _ => ())
 
-  // 2. Read it back and pipe each frame through an edge transform into a second clip.
-  val written =
-    Camera
-      .usingFile(clip)(
-        _.recordTo(edges, codec = Codec.Mjpg)(_.gray.canny(60, 180).convert(ColorConversion.GrayToBgr))
-      )
-      .flatten
+    // 2. Read it back and pipe each frame through an edge transform into a second clip.
+    val written =
+      Camera
+        .usingFile(clip)(
+          _.recordTo(edges, codec = Codec.Mjpg)(_.gray.canny(60, 180).convert(ColorConversion.GrayToBgr))
+        )
+        .flatten
 
-  written match
-    case Right(n) => println(s"OK: wrote $n edge frames to $edges")
-    case Left(err) => println(s"pipeline failed: ${err.getMessage}")
+    written match
+      case Right(n) => println(s"OK: wrote $n edge frames to $edges")
+      case Left(err) => println(s"pipeline failed: ${err.getMessage}")
+  finally Seq(clipPath, edgesPath, dir).foreach(Files.deleteIfExists(_): Unit)

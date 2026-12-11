@@ -24,9 +24,8 @@ import scalacv.vision.*
   val seen = landmarks.map((x, y, z) => Point(focal * (x - 2.0) / z + cx, focal * y / z + cy))
   Localizer.locate(landmarks, seen, Intrinsics(focal, focal, cx, cy)) match
     case Some(pose) =>
-      println(
-        f"localized at world position (${pose.position(0)}%.2f, ${pose.position(1)}%.2f, ${pose.position(2)}%.2f)"
-      )
+      val xyz = pose.position
+      println(f"localized at world position (${xyz(0)}%.2f, ${xyz(1)}%.2f, ${xyz(2)}%.2f)")
     case None => println("could not localize")
 
   // Steer from a depth map with a near obstacle on the right.

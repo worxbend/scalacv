@@ -145,7 +145,7 @@ final class ObjectTracker private (
         ti <- tracks.indices
         di <- detections.indices
         iou = ObjectTracker.iou(tracks(ti).box, detections(di))
-        if iou >= iouThreshold
+        if iou > 0 && iou >= iouThreshold
       yield (iou, ti, di)
     val usedTracks = mutable.Set.empty[Int]
     val usedDets = mutable.Set.empty[Int]
@@ -185,7 +185,8 @@ object ObjectTracker:
     * per-track [[Kalman]] filters are released.
     *
     * @param iouThreshold
-    *   the minimum bounding-box overlap for a detection to be associated with an existing track.
+    *   the minimum bounding-box overlap for a detection to be associated with an existing track. Some overlap
+    *   is always required: at `0`, boxes that do not touch are never associated.
     * @param maxAge
     *   how many frames a track may go unseen before it is retired.
     * @param minHits

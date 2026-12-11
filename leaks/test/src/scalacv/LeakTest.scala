@@ -39,9 +39,7 @@ class LeakTest extends munit.FunSuite:
       .fold(throw _, identity)
     Image.blank(640, 480, Scalar.White).write(png).fold(throw _, identity)
 
-  override def afterAll(): Unit =
-    Seq(avi, png, reEncoded).foreach(p => Files.deleteIfExists(Path.of(p)))
-    Files.deleteIfExists(fixtures)
+  override def afterAll(): Unit = TempDirs.deleteRecursively(fixtures)
 
   test("the high-level Image pipeline holds one Mat and does not accumulate"):
     // The smallest Mat in the chain is a single-channel 640×480 intermediate (gray/blur/canny): 307,200 B.

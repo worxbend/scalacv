@@ -79,8 +79,10 @@ private[scalacv] object Pnp:
     if !wellPosed then Right(None)
     else
       Managed.scope: own =>
-        val obj = own(MatOfPoint3f(objectPoints.map(_.toCv)*))
-        val img = own(MatOfPoint2f(imagePoints.map(_.toCv)*))
+        val obj = own(MatOfPoint3f())
+        obj.fromArray(objectPoints.map(_.toCv)*)
+        val img = own(MatOfPoint2f())
+        img.fromArray(imagePoints.map(_.toCv)*)
         val camera = own(intrinsics.cameraMatrix)
         val distortion = own(intrinsics.distCoeffs)
         val rvec = own(Mat())

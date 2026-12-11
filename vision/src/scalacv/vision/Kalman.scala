@@ -19,8 +19,13 @@ final class Kalman private (private val handle: Managed[KalmanFilter]) extends A
   def predict(): Point =
     Managed.use(handle.get.predict())(position)
 
-  /** Folds `measurement` into the model and returns the corrected (smoothed) position. */
+  /** Folds `measurement` into the model and returns the corrected (smoothed) position.
+    *
+    * @throws IllegalArgumentException
+    *   if `measurement` is not finite — a NaN or infinite value would poison the filter state for good.
+    */
   def correct(measurement: Point): Point =
+    require(measurement.x.isFinite && measurement.y.isFinite, s"measurement must be finite, got $measurement")
     Managed.use(Mat(2, 1, CvType.CV_32F)): z =>
       z.put(0, 0, measurement.x, measurement.y)
       Managed.use(handle.get.correct(z))(position)
@@ -38,8 +43,20 @@ object Kalman:
   /** A filter tracking `initial`, ready to [[Kalman.predict]]. `processNoise` is how much the model is
     * allowed to drift (larger ⇒ more responsive, more jitter); `measurementNoise` is how much the
     * measurements are trusted (larger ⇒ smoother, laggier).
+    *
+    * @throws IllegalArgumentException
+    *   if `initial` is not finite, or either noise is not a finite positive number.
     */
   def point(initial: Point, processNoise: Double = 1e-2, measurementNoise: Double = 1e-1): Kalman =
+    require(initial.x.isFinite && initial.y.isFinite, s"initial must be finite, got $initial")
+    require(
+      processNoise.isFinite && processNoise > 0,
+      s"processNoise must be finite and positive, got $processNoise"
+    )
+    require(
+      measurementNoise.isFinite && measurementNoise > 0,
+      s"measurementNoise must be finite and positive, got $measurementNoise"
+    )
     // Owned from construction: if any of the get_*/put setup below throws, the filter is freed rather than
     // stranded (it holds no public release(), so a leak would need the delete bridge to reclaim).
     val handle = Managed(KalmanFilter(4, 2, 0))

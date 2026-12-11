@@ -9,12 +9,21 @@ import scalacv.*
   * Image is owned by the caller. Shape construction and geometry need no native loading.
   */
 object OpenCvRenderer:
+
+  /** OpenCV's Hershey text metrics. Native loading happens on the first measurement, not here. */
   val textMeasurer: TextMeasurer = new TextMeasurer:
     def measure(text: String, font: Font, scale: Double): TextMetrics = Draw.textSize(text, font, scale)
 
+  /** Layout with [[textMeasurer]]: the same instance as [[PictureLayout.openCv]]. */
   def layout: PictureLayout = PictureLayout.openCv
 
-  /** Consumes `image` and returns the annotated image, including for an empty picture. */
+  /** Consumes `image` and returns the annotated image, including for an empty picture. The input image is
+    * released on failure too.
+    *
+    * @throws IllegalArgumentException
+    *   if a transform maps a coordinate, radius or text scale to a non-finite value, a text scale is
+    *   negative, or the geometry exceeds the raster range or floating-point resolution.
+    */
   def renderOn(picture: Picture, image: Image): Image = image.paint(mat => Graphics.renderTo(picture, mat))
 
   /** Renders onto a fresh BGR canvas owned by the caller. */
@@ -35,7 +44,7 @@ private[graphs] object Graphics:
     import RenderPrimitive.*
     prim match
       case Circle(c, radius) =>
-        require(radius <= Int.MaxValue, "circle radius exceeds raster range")
+        require(radius <= Int.MaxValue, s"circle radius exceeds raster range, got $radius")
         val r = radius.round.toInt
         val roi = roiOf(Seq(Point(c.x - r, c.y - r), Point(c.x + r, c.y + r)), style.strokeWidth, mat)
         style.fill.foreach(col =>
@@ -156,7 +165,7 @@ private[graphs] object Graphics:
     val dx = to.x - from.x
     val dy = to.y - from.y
     val length = math.hypot(dx, dy)
-    require(length.isFinite, "dash segment length must be finite")
+    require(length.isFinite, s"dash segment length must be finite, got $length")
     val period = stroke.period
     if length > 0 then
       val ux = dx / length
@@ -168,14 +177,20 @@ private[graphs] object Graphics:
       // resolution for potentially visible edges, in either direction; proven offscreen edges still
       // skip raster work and advance phase. Checking length also protects phase on following edges.
       if end >= start then
-        require(math.ulp(length) <= 0.25, "dash clipping exceeds floating-point resolution")
+        require(
+          math.ulp(length) <= 0.25,
+          s"dash clipping exceeds floating-point resolution, got length $length"
+        )
       if end > start then
         val anchor = Point(from.x + ux * start, from.y + uy * start)
         val visible = end - start
         // A widened interval must not schedule unbounded work either.
         val maxVisible = math.hypot(mat.cols.toDouble + 2 * margin, mat.rows.toDouble + 2 * margin)
-        require(visible <= maxVisible * 1.01, "dash clipping exceeds floating-point resolution")
-        require(anchor.x.isFinite && anchor.y.isFinite, "dash clipping must produce finite coordinates")
+        require(
+          visible <= maxVisible * 1.01,
+          s"dash clipping exceeds floating-point resolution, got visible length $visible"
+        )
+        require(Rejected.finite(anchor), s"dash clipping must produce finite coordinates, got $anchor")
         emitDashes(mat, anchor, Point(ux, uy), visible, (phase + start % period) % period, stroke)
     (phase + length % period) % period
 
@@ -200,7 +215,7 @@ private[graphs] object Graphics:
       val on = localPhase < dash.on
       val remaining = if on then dash.on - localPhase else period - localPhase
       val next = math.min(visible, pos + remaining)
-      require(next > pos, "dash geometry exceeds floating-point resolution")
+      require(next > pos, s"dash geometry exceeds floating-point resolution, got position $pos")
       if on then Imgproc.line(mat, at(pos).toCv, at(next).toCv, stroke.color, stroke.width, stroke.lineType)
       pos = next
       localPhase = if on then dash.on.toDouble else 0.0
@@ -242,6 +257,11 @@ private[graphs] object Graphics:
 extension (img: Image)
 
   /** Draws a composable [[Picture]] onto the image — the high-level graphics layer (shapes, dashed strokes,
-    * text, transforms, transparency). Consumes this image and returns the annotated one.
+    * text, transforms, transparency). Consumes this image and returns the annotated one; this image is
+    * released on failure too.
+    *
+    * @throws IllegalArgumentException
+    *   if a transform maps a coordinate, radius or text scale to a non-finite value, a text scale is
+    *   negative, or the geometry exceeds the raster range or floating-point resolution.
     */
   def draw(picture: Picture): Image = OpenCvRenderer.renderOn(picture, img)

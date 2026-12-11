@@ -25,8 +25,9 @@ import scalacv.vision.*
       val b = own(scene(6, 4))
       // Optical flow: follow corners from a to b.
       val tracks = OpticalFlow.track(a, b).filter(_.found)
-      val dx = tracks.map(_.displacement.x).sum / math.max(1, tracks.size)
-      val dy = tracks.map(_.displacement.y).sum / math.max(1, tracks.size)
+      val trackCount = math.max(1, tracks.size)
+      val dx = tracks.map(_.displacement.x).sum / trackCount
+      val dy = tracks.map(_.displacement.y).sum / trackCount
       println(f"optical flow: ${tracks.size} points tracked, mean shift ($dx%.1f, $dy%.1f)")
 
       // ORB features + matching.

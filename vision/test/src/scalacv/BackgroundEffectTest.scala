@@ -125,23 +125,23 @@ class BackgroundEffectTest extends munit.FunSuite:
     // default swapRB the blob's planes are (R, G, B), decodeMask takes the LAST of c = 3, and B/255 is 1.0
     // on the painted left half and 0.0 on the right — straddling the 0.5 threshold.
     val f = Files.createTempFile("scalacv-seg-", ".onnx")
-    f.toFile.deleteOnExit() // a failed load throws before the finally below runs
-    Files.write(f, TinyOnnx.relu(Seq(1, 3, 4, 6)))
-    val net = Dnn.fromOnnx(f.toString).fold(e => fail(s"load failed: $e"), identity)
-    val img =
-      Image.blank(W, H, Scalar.Black).drawRect(Rect(0, 0, W / 2, H), Scalar(255, 0, 0), Thickness.Filled)
     try
-      val mask = img.segment(net.get, Size(6, 4))
+      Files.write(f, TinyOnnx.relu(Seq(1, 3, 4, 6)))
+      val net = Dnn.fromOnnx(f.toString).fold(e => fail(s"load failed: $e"), identity)
       try
-        assertEquals((mask.width, mask.height, mask.channels), (W, H, 1))
-        assertEquals(mask.mat.get(H / 2, 20)(0), 255.0, "the blue half is the person")
-        assertEquals(mask.mat.get(H / 2, W - 20)(0), 0.0, "the black half is background")
-        assertEquals(img.width, W, "segment only reads the image, so it must still be alive")
-      finally mask.close()
-    finally
-      img.close()
-      net.release()
-      Files.deleteIfExists(f): Unit
+        val img =
+          Image.blank(W, H, Scalar.Black).drawRect(Rect(0, 0, W / 2, H), Scalar(255, 0, 0), Thickness.Filled)
+        try
+          val mask = img.segment(net.get, Size(6, 4))
+          try
+            assertEquals((mask.width, mask.height, mask.channels), (W, H, 1))
+            assertEquals(mask.mat.get(H / 2, 20)(0), 255.0, "the blue half is the person")
+            assertEquals(mask.mat.get(H / 2, W - 20)(0), 0.0, "the black half is background")
+            assertEquals(img.width, W, "segment only reads the image, so it must still be alive")
+          finally mask.close()
+        finally img.close()
+      finally net.release()
+    finally Files.deleteIfExists(f): Unit
 
   test("decodeMask on a background/foreground 2-plane tensor thresholds the last plane, not the first"):
     val h = 8

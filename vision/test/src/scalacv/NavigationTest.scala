@@ -1,5 +1,9 @@
 package scalacv
 
+import scala.util.Using
+
+import org.opencv.core.{CvType, Mat}
+
 import scalacv.vision.*
 
 /** The SLAM/navigation front end: optical flow, ORB features, stereo obstacles, and visual odometry — all on
@@ -9,26 +13,9 @@ class NavigationTest extends munit.FunSuite:
 
   override def beforeAll(): Unit = OpenCv.load()
 
-  /** A textured scene (white blocks on dark) whose blocks are offset by (ox, oy) — a controllable "camera
-    * shift" for tracking.
-    */
-  private def scene(ox: Int, oy: Int): Image =
-    Image
-      .blank(220, 180, Scalar(30, 30, 30))
-      .drawRects(
-        Seq(
-          Rect(30 + ox, 30 + oy, 26, 26),
-          Rect(130 + ox, 40 + oy, 30, 22),
-          Rect(70 + ox, 110 + oy, 22, 34),
-          Rect(150 + ox, 120 + oy, 26, 26)
-        ),
-        Scalar.White,
-        Thickness.Filled
-      )
-
   test("optical flow follows a rigid shift"):
-    val base = scene(0, 0)
-    val shifted = scene(6, 4)
+    val base = SyntheticScenes.fourBlocks(0, 0)
+    val shifted = SyntheticScenes.fourBlocks(6, 4)
     try
       val features = OpticalFlow.goodFeatures(base)
       assert(features.nonEmpty, "the textured scene should yield trackable corners")
@@ -43,7 +30,7 @@ class NavigationTest extends munit.FunSuite:
       shifted.close()
 
   test("ORB features match an image to itself"):
-    val img = scene(0, 0)
+    val img = SyntheticScenes.fourBlocks(0, 0)
     val a = Features.detect(img)
     try
       assert(a.size > 0, "the scene should have ORB features")
@@ -73,8 +60,8 @@ class NavigationTest extends munit.FunSuite:
     finally disparity.close()
 
   test("stereo disparity returns an 8-bit single-channel map of the pair's size"):
-    val left = scene(0, 0)
-    val right = scene(3, 0) // a horizontal shift, as a stereo baseline would give
+    val left = SyntheticScenes.fourBlocks(0, 0)
+    val right = SyntheticScenes.fourBlocks(3, 0) // a horizontal shift, as a stereo baseline would give
     try
       val disp = StereoDepth.disparity(left, right, numDisparities = 32, blockSize = 7)
       try assertEquals((disp.width, disp.height, disp.channels), (220, 180, 1))
@@ -150,3 +137,32 @@ class NavigationTest extends munit.FunSuite:
       // `centerNearness` is the preferred spelling; `centreNearness` stays as the field for compatibility.
       assertEquals(g.centerNearness, g.centreNearness)
     finally clear.close()
+
+  test("goodFeatures rejects a non-positive maxPoints or quality and accepts the smallest positive ones"):
+    Using.resource(SyntheticScenes.fourBlocks(0, 0)): img =>
+      intercept[IllegalArgumentException](OpticalFlow.goodFeatures(img, maxPoints = 0)): Unit
+      intercept[IllegalArgumentException](OpticalFlow.goodFeatures(img, quality = 0)): Unit
+      assertEquals(OpticalFlow.goodFeatures(img, maxPoints = 1).size, 1)
+
+  test("track with no points returns no tracks"):
+    Using.resource(SyntheticScenes.fourBlocks(0, 0)): base =>
+      Using.resource(SyntheticScenes.fourBlocks(6, 4)): shifted =>
+        assertEquals(OpticalFlow.track(base, shifted, Seq.empty), Seq.empty)
+
+  test("track keeps input order and marks a point outside the frame as lost"):
+    Using.resource(SyntheticScenes.fourBlocks(0, 0)): base =>
+      Using.resource(SyntheticScenes.fourBlocks(6, 4)): shifted =>
+        val corner = OpticalFlow.goodFeatures(base).head
+        val result = OpticalFlow.track(base, shifted, Seq(corner, Point(-1000, -1000)))
+        assertEquals(result.size, 2)
+        assertEquals(result(0).from, corner)
+        assert(!result(1).found, s"a point far outside the frame cannot be tracked: ${result(1)}")
+
+  test("steerMeasured rejects unordered, non-positive or non-finite thresholds and accepts equal ones"):
+    val disparity = Managed.use(Mat.zeros(40, 300, CvType.CV_32FC1))(DisparityMeasurement.fromPixels)
+    try
+      val rejected = Seq((0.0, 1.0), (5.0, 4.0), (Double.NaN, 4.0))
+      for (danger, blocked) <- rejected do
+        intercept[IllegalArgumentException](Navigator.steerMeasured(disparity, danger, blocked)): Unit
+      Navigator.steerMeasured(disparity, 4.0, 4.0): Unit
+    finally disparity.close()

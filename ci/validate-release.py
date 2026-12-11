@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Require an exact release tag, changelog entry and four matching artifact versions."""
+"""Require an exact release tag, changelog entry and matching versions for every published artifact."""
 
 import json
 import os
@@ -19,7 +19,7 @@ def validate_versions(tag: str, versions: dict[str, str]) -> str:
     if expected.upper().endswith("-SNAPSHOT"):
         raise ValueError("release tags cannot publish snapshots")
     if set(versions) != set(MODULES):
-        raise ValueError("release versions must cover exactly core, vision, graphs and zio")
+        raise ValueError(f"release versions must cover exactly {', '.join(MODULES)}")
     for module, version in versions.items():
         if version != expected:
             raise ValueError(f"{module}.publishVersion {version!r} does not match {tag!r}")
@@ -52,7 +52,7 @@ def main() -> None:
     versions = {module: json.loads(mill("show", f"{module}.publishVersion")) for module in MODULES}
     validate_versions(tag, versions)
     validate_changelog(version, (ROOT / "CHANGELOG.md").read_text())
-    print(f"Validated {tag} at {head}: exactly four libraries, version {version}")
+    print(f"Validated {tag} at {head}: exactly {len(MODULES)} libraries, version {version}")
 
 
 if __name__ == "__main__":

@@ -455,8 +455,7 @@ object Video:
       if !closed then
         closed = true
         invalidateCurrent()
-        buffer.release()
-        capture.setExceptionMode(callerExceptionMode)
+        Cleanup.releasingAfter(capture.setExceptionMode(callerExceptionMode))(buffer.release())
 
   private[scalacv] object FrameSource:
 
@@ -480,8 +479,10 @@ object Video:
           "like a video with no frames in it. Open it with Video.open, which reports failure as a Left."
       )
       val callerExceptionMode = capture.getExceptionMode
-      capture.setExceptionMode(false)
-      new FrameSource(capture, attemptsPerFrame, callerExceptionMode, Mat())
+      val buffer = Mat()
+      Cleanup.releasingOnFailure(buffer.release()):
+        capture.setExceptionMode(false)
+        new FrameSource(capture, attemptsPerFrame, callerExceptionMode, buffer)
 
   /** The one-buffer frame iterator. See the [[Video]] scaladoc for why it is not a `LazyList`.
     *
