@@ -31,6 +31,17 @@ class DrawTest extends munit.FunSuite:
       // The far corner is outside too: a Rect is x/y plus extent, not two corners.
       assertEquals(pixel(m, 90, 90), Seq(0.0, 0.0, 0.0), "the far corner")
 
+  test("drawRect rejects a rect whose far edge overflows Int and leaves the canvas untouched"):
+    canvas(channels = 3): m =>
+      rejects("far edge exceeds Int range")(m.drawRect(Rect(Int.MaxValue - 5, 0, 100, 10)))
+      assertEquals(Core.norm(m, Core.NORM_INF), 0.0)
+
+  test("drawRectsInto checks every rect before drawing any, so a bad one draws nothing"):
+    canvas(): m =>
+      val rects = Seq(Rect(10, 10, 20, 20), Rect(0, Int.MaxValue - 5, 10, 100))
+      rejects("far edge exceeds Int range")(Draw.drawRectsInto(m, rects, Scalar.White, Thickness.Filled))
+      assertEquals(Core.countNonZero(m), 0)
+
   test("an outlined rectangle draws its border and not its interior"):
     canvas(): m =>
       m.drawRect(Rect(20, 20, 40, 30), Scalar.White, Thickness.Stroke(1))

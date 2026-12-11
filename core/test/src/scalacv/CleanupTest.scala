@@ -1,9 +1,15 @@
 package scalacv
 
+import java.util.concurrent.atomic.AtomicBoolean
+
+import scala.collection.mutable.ArrayBuffer
+import scala.util.control.ControlThrowable
+
 /** The [[Cleanup]] release policies: [[Cleanup.producing]], the rollback guard for an owned value a body
   * wraps before returning; [[Cleanup.releasingUnlessRight]], which hands a `Right` to its new owner;
-  * [[Cleanup.releasingAfter]], a `finally` that cannot mask the body's failure; and
-  * [[Cleanup.releasingEachAfter]], which releases every item even when one release throws.
+  * [[Cleanup.releasingOnFailure]] and [[Cleanup.releasingAfter]], a `finally` that cannot mask the body's
+  * failure; [[Cleanup.releaseEach]] and [[Cleanup.releasingEachAfter]], which release every item even when
+  * one release throws; and the [[Cleanup.preferFailure]] ranking they all share.
   */
 class CleanupTest extends munit.FunSuite:
 
@@ -51,10 +57,12 @@ class CleanupTest extends munit.FunSuite:
     assertEquals(Cleanup.releasingUnlessRight(releases.release(()))(Right(1)), Right(1))
     assertEquals(releases.count, 0)
 
-  test("releasingUnlessRight releases once and returns a Left"):
-    val releases = CountingRelease[Unit]()
-    assertEquals(Cleanup.releasingUnlessRight(releases.release(()))(Left("no")), Left("no"))
-    assertEquals(releases.count, 1)
+  test("releasingUnlessRight releases once on a Left and returns that same Left"):
+    var releases = 0
+    val left = Left("refused")
+    val outcome = Cleanup.releasingUnlessRight(releases += 1)(left)
+    assert(outcome eq left)
+    assertEquals(releases, 1)
 
   test("releasingUnlessRight releases once and rethrows the same failure"):
     val releases = CountingRelease[Unit]()
@@ -64,18 +72,41 @@ class CleanupTest extends munit.FunSuite:
     assert(thrown eq bodyFailure)
     assertEquals(releases.count, 1)
 
+  test("releasingUnlessRight keeps the body failure when the release throws too"):
+    val body = IllegalArgumentException("body")
+    val cleanup = IllegalStateException("release")
+    val observed = intercept[IllegalArgumentException]:
+      Cleanup.releasingUnlessRight[String, Int](throw cleanup)(throw body)
+    assert(observed eq body)
+    assertEquals(body.getSuppressed.toSeq, Seq(cleanup))
+
+  test("releasingAfter releases once after a successful body and returns its result"):
+    var releases = 0
+    assertEquals(Cleanup.releasingAfter(releases += 1)(42), 42)
+    assertEquals(releases, 1)
+
   test("releasingAfter propagates a release failure after a successful body"):
     val releaseFailure = IllegalStateException("release failed")
     val thrown = intercept[IllegalStateException](Cleanup.releasingAfter(throw releaseFailure)(1))
     assert(thrown eq releaseFailure)
 
-  test("releasingAfter keeps the body's failure and suppresses the release failure on it"):
-    val bodyFailure = IllegalArgumentException("body failed")
-    val releaseFailure = IllegalStateException("release failed")
-    val thrown = intercept[IllegalArgumentException]:
-      Cleanup.releasingAfter(throw releaseFailure)(throw bodyFailure)
-    assert(thrown eq bodyFailure)
-    assertEquals(thrown.getSuppressed.toSeq, Seq(releaseFailure))
+  test("releasingAfter suppresses a release failure onto the body failure, releasing once"):
+    val body = IllegalArgumentException("body")
+    val cleanup = IllegalStateException("release")
+    var releases = 0
+    val observed = intercept[IllegalArgumentException]:
+      Cleanup.releasingAfter {
+        releases += 1
+        throw cleanup
+      }(throw body)
+    assert(observed eq body)
+    assertEquals(releases, 1)
+    assertEquals(body.getSuppressed.toSeq, Seq(cleanup))
+
+  test("releasingEachAfter releases every item after a successful body"):
+    val released = ArrayBuffer.empty[Int]
+    assertEquals(Cleanup.releasingEachAfter(Seq(1, 2, 3))(released += _)("done"), "done")
+    assertEquals(released.toSeq, Seq(1, 2, 3))
 
   test("releasingEachAfter evaluates its items after the body"):
     val filled = scala.collection.mutable.ListBuffer.empty[String]
@@ -93,3 +124,135 @@ class CleanupTest extends munit.FunSuite:
       intercept[IllegalStateException](Cleanup.releasingEachAfter(List("a", "b", "c"))(release)(()))
     assert(thrown eq releaseFailure)
     assertEquals(released.toList, List("a", "b", "c"))
+
+  test("releasingEachAfter releases every item on a body failure, suppressing a release failure on it"):
+    val body = IllegalArgumentException("body")
+    val cleanup = IllegalStateException("release 2")
+    val released = ArrayBuffer.empty[Int]
+    val observed = intercept[IllegalArgumentException]:
+      Cleanup.releasingEachAfter(Seq(1, 2, 3)) { i =>
+        released += i
+        if i == 2 then throw cleanup
+      }(throw body)
+    assert(observed eq body)
+    assertEquals(released.toSeq, Seq(1, 2, 3))
+    assertEquals(body.getSuppressed.toSeq, Seq(cleanup))
+
+  test("releasingOnFailure leaves the result unreleased on success"):
+    var releases = 0
+    val result = Cleanup.releasingOnFailure(releases += 1)("owned")
+    assertEquals(result, "owned")
+    assertEquals(releases, 0)
+
+  test("releasingOnFailure releases once and rethrows the body failure"):
+    val failure = IllegalStateException("body")
+    var releases = 0
+    val observed = intercept[IllegalStateException]:
+      Cleanup.releasingOnFailure(releases += 1)(throw failure)
+    assert(observed eq failure)
+    assertEquals(releases, 1)
+    assertEquals(observed.getSuppressed.toSeq, Seq.empty)
+
+  test("releasingOnFailure suppresses a throwing release on the body failure"):
+    val body = IllegalArgumentException("body")
+    val cleanup = IllegalStateException("release")
+    var releases = 0
+    val observed = intercept[IllegalArgumentException]:
+      Cleanup.releasingOnFailure {
+        releases += 1
+        throw cleanup
+      }(throw body)
+    assert(observed eq body)
+    assertEquals(releases, 1)
+    assertEquals(body.getSuppressed.toSeq, Seq(cleanup))
+
+  test("releaseEach releases every item even when one throws, and returns the ranked failure"):
+    val released = ArrayBuffer.empty[Int]
+    val ordinary = IllegalStateException("release 1")
+    val linkage = LinkageError("release 3")
+    val winner = Cleanup.releaseEach(Seq(0, 1, 2, 3, 4)): i =>
+      released += i
+      if i == 1 then throw ordinary
+      if i == 3 then throw linkage
+    assertEquals(released.toSeq, Seq(0, 1, 2, 3, 4))
+    assert(winner.exists(_ eq linkage), s"winner $winner")
+    assertEquals(linkage.getSuppressed.toSeq, Seq(ordinary))
+
+  test("releaseEach keeps an in-flight primary over an ordinary release failure"):
+    val primary = IllegalArgumentException("body")
+    val cleanup = IllegalStateException("release")
+    val winner = Cleanup.releaseEach(Seq(()), Some(primary))(_ => throw cleanup)
+    assert(winner.exists(_ eq primary), s"winner $winner")
+    assertEquals(primary.getSuppressed.toSeq, Seq(cleanup))
+
+  test("releaseEach answers None when nothing failed, and releaseAll throws the ranked failure"):
+    assertEquals(Cleanup.releaseEach(Seq(1, 2))(_ => ()), None)
+    val failure = IllegalStateException("release")
+    var attempts = 0
+    val observed = intercept[IllegalStateException]:
+      Cleanup.releaseAll(Seq(1, 2)): _ =>
+        attempts += 1
+        throw failure
+    assert(observed eq failure)
+    assertEquals(attempts, 2)
+
+  test("rethrowAfterRelease keeps the fill failure when release throws"):
+    val primary = IllegalArgumentException("fill")
+    val cleanup = RuntimeException("release")
+    val released = new AtomicBoolean
+    val observed = intercept[IllegalArgumentException]:
+      rethrow(primary):
+        released.set(true)
+        throw cleanup
+    assert(released.get)
+    assert(observed eq primary)
+    assertEquals(observed.getSuppressed.toSeq, Seq(cleanup))
+
+  test("rethrowAfterRelease lets a fatal release replace the fill failure"):
+    val primary = IllegalArgumentException("fill")
+    val fatal = new LinkageError("release")
+    val observed =
+      try rethrow(primary)(throw fatal)
+      catch case error: LinkageError => error
+    assert(observed eq fatal)
+    assertEquals(fatal.getSuppressed.toSeq, Seq(primary))
+
+  test("preferFailure suppresses an ordinary release failure on the fill failure"):
+    val primary = IllegalArgumentException("fill")
+    val cleanup = RuntimeException("release")
+    val observed = prefer(primary, cleanup)
+    assert(observed eq primary)
+    assertEquals(observed.getSuppressed.toSeq, Seq(cleanup))
+    val same = prefer(primary, primary)
+    assert(same eq primary)
+    assertEquals(primary.getSuppressed.toSeq, Seq(cleanup))
+
+  test("preferFailure lets a LinkageError release replace an interrupted fill"):
+    val fill = new InterruptedException("fill")
+    val link = new LinkageError("release")
+    val observed = prefer(fill, link)
+    assert(observed eq link)
+    assertEquals(link.getSuppressed.toSeq, Seq(fill))
+
+  test("preferFailure lets a virtual-machine release replace a LinkageError fill"):
+    val fill = new LinkageError("fill")
+    val release = new OutOfMemoryError("release")
+    val observed = prefer(fill, release)
+    assert(observed eq release)
+    assertEquals(release.getSuppressed.toSeq, Seq(fill))
+
+  test("preferFailure lets a control-flow release replace an ordinary fill"):
+    final class ProbeControl extends ControlThrowable
+    val fill = new RuntimeException("fill")
+    val control = new ProbeControl
+    val observed = prefer(fill, control)
+    assert(observed eq control)
+    // Suppression is disabled on ControlThrowable, so Using discards the lesser failure instead of attaching it.
+    assertEquals(control.getSuppressed.toSeq, Seq.empty)
+    assertEquals(fill.getSuppressed.toSeq, Seq.empty)
+
+  private def prefer(primary: Throwable, secondary: Throwable): Throwable =
+    Cleanup.preferFailure(primary, secondary)
+
+  private def rethrow(primary: Throwable)(release: => Unit): Nothing =
+    Cleanup.rethrowAfterRelease(primary)(release)

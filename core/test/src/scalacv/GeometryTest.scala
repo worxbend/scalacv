@@ -2,6 +2,8 @@ package scalacv
 
 import org.opencv.core as cv
 
+import scalacv.Rejects.rejects
+
 /** The value types are plain data, but their `toCv`/`from` conversions are the binary boundary every detector
   * result crosses — `PublicApiTest` calls them out as surface — so the round-trips get a direct assertion
   * rather than only incidental exercise. No natives: `org.opencv.core.{Point, Size, Rect, Scalar}` are pure
@@ -38,8 +40,8 @@ class GeometryTest extends munit.FunSuite:
 
   test("Size rejects non-finite extents while retaining fractional geometry"):
     for invalid <- Seq(Double.PositiveInfinity, Double.NaN) do
-      intercept[IllegalArgumentException](Size(invalid, 10))
-      intercept[IllegalArgumentException](Size(10, invalid))
+      rejects("a Size must be finite")(Size(invalid, 10))
+      rejects("a Size must be finite")(Size(10, invalid))
     val fractional = Size(1.25, 2.75)
     assertEquals(Size.from(fractional.toCv), fractional)
     assertEquals(Size(0, 0), Size.from(Size(0, 0).toCv))
@@ -50,8 +52,8 @@ class GeometryTest extends munit.FunSuite:
     assertEquals(r.area, 40L * 30)
     assertEquals(r.topLeft, Point(10, 20))
     assertEquals(r.bottomRight, Point(50, 50))
-    intercept[IllegalArgumentException](Rect(0, 0, -1, 5))
-    intercept[IllegalArgumentException](Rect(0, 0, 5, -1))
+    rejects("a Rect cannot have negative extent")(Rect(0, 0, -1, 5))
+    rejects("a Rect cannot have negative extent")(Rect(0, 0, 5, -1))
 
   test("Point algebra: +, -, and scale are component-wise and mutually consistent"):
     val a = Point(3.0, -2.0)

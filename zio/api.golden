@@ -39,6 +39,8 @@ object scalacv.zio.package.package
   def readImage(java.lang.String, scalacv.ImreadFlags): zio.ZIO<java.lang.Object, scalacv.CvError, scalacv.Image>
   def readImage(java.nio.file.Path): zio.ZIO<java.lang.Object, scalacv.CvError, scalacv.Image>
   def readImage(java.nio.file.Path, scalacv.ImreadFlags): zio.ZIO<java.lang.Object, scalacv.CvError, scalacv.Image>
+  def releaseManaged<A>(scalacv.Managed<A>): zio.ZIO<java.lang.Object, scala.runtime.Nothing$, scala.runtime.BoxedUnit>
+  def releaseNative<A>(A, scalacv.Releasable<A>): zio.ZIO<java.lang.Object, scala.runtime.Nothing$, scala.runtime.BoxedUnit>
   def requireOpen(org.opencv.videoio.VideoCapture): zio.stream.ZStream<java.lang.Object, scalacv.CvError, scala.runtime.Nothing$>
   def scoped(org.opencv.core.Mat, scalacv.Releasable<org.opencv.core.Mat>): zio.ZIO<zio.Scope, scala.runtime.Nothing$, org.opencv.core.Mat>
   def scopedImage(zio.ZIO<java.lang.Object, scalacv.CvError, scalacv.Image>): zio.ZIO<zio.Scope, scalacv.CvError, scalacv.Image>

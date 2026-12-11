@@ -29,9 +29,10 @@ import scalacv.vision.*
     val dy = tracks.map(_.displacement.y).sum / trackCount
     println(f"optical flow: ${tracks.size} points tracked, mean shift ($dx%.1f, $dy%.1f)")
 
-    // ORB features + matching. Descriptors are AutoCloseable, not Releasable, so they close through Using.
-    Using.resources(Features.detect(a), Features.detect(b)): (fa, fb) =>
-      println(s"features: ${fa.size} vs ${fb.size}, ${Features.matches(fa, fb).size} matches")
+    // ORB features + matching.
+    val fa = own.closing(Features.detect(a))
+    val fb = own.closing(Features.detect(b))
+    println(s"features: ${fa.size} vs ${fb.size}, ${Features.matches(fa, fb).size} matches")
 
   // Obstacles from a synthetic disparity map (bright = near).
   val disparity = Image

@@ -20,11 +20,10 @@ object GraphicsCachingBench:
 
     /** Repeated pairwise layout: the baseline. */
     def fold(layout: PictureLayout, items: Seq[Picture]): Picture =
-      items.foldLeft(Picture.empty) { (a, b) =>
-        this match
-          case Row => layout.beside(a, b)
-          case Column => layout.above(a, b)
-      }
+      val pair: (Picture, Picture) => Picture = this match
+        case Row => layout.beside(_, _)
+        case Column => layout.above(_, _)
+      items.foldLeft(Picture.empty)(pair)
 
     /** One batch layout call: the optimized form. */
     def batch(layout: PictureLayout, items: Seq[Picture]): Picture =
@@ -87,6 +86,10 @@ object GraphicsCachingBench:
     require(pixelHash(cached, memoized) == hash, s"$kind $label cached pixels differ")
     println(s"$kind $label n=${items.size}: equal bounds=${plain.bounds(reference)}, pixel hash=$hash")
 
+  /** [[Bench.measure]] with the layout warmup and iteration counts. */
+  private def measureLayout(name: String)(body: => Unit): Bench.Result =
+    Bench.measure(name, warmup = LayoutWarmup, iterations = LayoutIterations)(body)
+
   /** Times fold versus batch layout, and cached batch layout when the scene measures the metric cache. */
   private def timeLayout(
       plain: PictureLayout,
@@ -97,21 +100,14 @@ object GraphicsCachingBench:
     val kind = scene.kind
     val items = scene.items
     val label = axis.label
-    val baseline =
-      Bench.measure(s"$kind $label fold + bounds", warmup = LayoutWarmup, iterations = LayoutIterations):
-        Bench.blackhole(plain.bounds(axis.fold(plain, items)).hashCode)
-    val batched =
-      Bench.measure(s"$kind $label batch + bounds", warmup = LayoutWarmup, iterations = LayoutIterations):
-        Bench.blackhole(plain.bounds(axis.batch(plain, items)).hashCode)
+    val baseline = measureLayout(s"$kind $label fold + bounds"):
+      Bench.blackhole(plain.bounds(axis.fold(plain, items)).hashCode)
+    val batched = measureLayout(s"$kind $label batch + bounds"):
+      Bench.blackhole(plain.bounds(axis.batch(plain, items)).hashCode)
     reportDelta(baseline, batched)
     val reused = Option.when(scene.measuresMetricCache):
-      val result =
-        Bench.measure(
-          s"$kind $label batch cached + bounds",
-          warmup = LayoutWarmup,
-          iterations = LayoutIterations
-        ):
-          Bench.blackhole(cached.bounds(axis.batch(cached, items)).hashCode)
+      val result = measureLayout(s"$kind $label batch cached + bounds"):
+        Bench.blackhole(cached.bounds(axis.batch(cached, items)).hashCode)
       reportDelta(batched, result)
       result
     Seq(baseline, batched) ++ reused

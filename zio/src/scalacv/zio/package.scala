@@ -39,7 +39,7 @@ import scalacv.*
   * }}}
   */
 def acquireRelease[A](make: => A)(using r: Releasable[A]): ZIO[Scope, Throwable, A] =
-  ZIO.acquireRelease(ZIO.attemptBlocking(make))(a => nativeFinalizer(r.release(a)))
+  ZIO.acquireRelease(ZIO.attemptBlocking(make))(a => releaseNative(a))
 
 /** Native cleanup is blocking, uninterruptible, and failures remain visible as defects. */
 private[zio] def nativeFinalizer(close: => Unit): UIO[Unit] =
@@ -48,13 +48,19 @@ private[zio] def nativeFinalizer(close: => Unit): UIO[Unit] =
   // and the finalizer itself are masked. Daemon scope avoids inheriting the interrupted parent's scope.
   ZIO.attemptBlocking(close).orDie.uninterruptible.forkDaemon.flatMap(_.join).uninterruptible
 
+/** Releases `a` through its [[Releasable]] as a [[nativeFinalizer]]. */
+private def releaseNative[A](a: A)(using r: Releasable[A]): UIO[Unit] = nativeFinalizer(r.release(a))
+
+/** Releases `m` through its original strategy as a [[nativeFinalizer]]. */
+private def releaseManaged[A](m: Managed[A]): UIO[Unit] = nativeFinalizer(m.release())
+
 /** Acquires an existing ownership handle and registers its original release strategy atomically with respect
   * to fiber interruption. Put resource production INSIDE `acquire`; adopting a handle previously emitted by
   * an interruptible producer cannot repair that earlier ownership gap. Acquisition is masked; a native call
   * must return before cancellation can finish. The acquired value must not escape its scope.
   */
 def managedScoped[R, E, A](acquire: ZIO[R, E, Managed[A]]): ZIO[R & Scope, E, A] =
-  ZIO.acquireRelease(acquire)(m => nativeFinalizer(m.release())).map(_.get)
+  ZIO.acquireRelease(acquire)(releaseManaged).map(_.get)
 
 /** Effect-aware bracket: keeps the handle live until the callback effect finishes, fails or is interrupted.
   * Acquisition and finalization are uninterruptible; callback execution retains caller interruptibility.
@@ -63,7 +69,7 @@ def managedScoped[R, E, A](acquire: ZIO[R, E, Managed[A]]): ZIO[R & Scope, E, A]
   * or an alias of it, and do not let background fibers outlive the callback.
   */
 def useManaged[R, E, A, B](acquire: ZIO[R, E, Managed[A]])(use: A => ZIO[R, E, B]): ZIO[R, E, B] =
-  ZIO.acquireReleaseWith(acquire)(m => nativeFinalizer(m.release()))(m => use(m.get))
+  ZIO.acquireReleaseWith(acquire)(releaseManaged)(m => use(m.get))
 
 extension [A](self: Managed[A])
   /** Adopts this handle when the effect RUNS, not when it is constructed. The caller remains responsible
@@ -158,7 +164,7 @@ extension (self: Mat)
     * and interruption — exactly as [[acquireRelease]] would.
     */
   def scoped(using r: Releasable[Mat]): ZIO[Scope, Nothing, Mat] =
-    ZIO.acquireRelease(ZIO.succeed(self))(m => nativeFinalizer(r.release(m)))
+    ZIO.acquireRelease(ZIO.succeed(self))(m => releaseNative(m))
 
 /** Opens a video source into the current `Scope`: opened on acquire, released when the scope ends — on
   * success, on failure, and on interruption. The ZIO face of [[Video.open]], and the way to get a capture to

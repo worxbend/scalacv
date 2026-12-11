@@ -6,6 +6,8 @@ import scala.util.Using
 import org.opencv.core as cv
 import org.opencv.core.{Core, CvType, Mat}
 
+import scalacv.Rejects.rejects
+
 /** B6's ops, and — more importantly — B6's ownership contract.
   *
   * The dimension and type assertions are the cheap half. The half that matters is that every op leaves its
@@ -122,7 +124,7 @@ class OpsTest extends munit.FunSuite:
 
   test("canny rejects an aperture OpenCV would abort on"):
     withImages: (_, grey) =>
-      intercept[IllegalArgumentException](grey.canny(50, 150, apertureSize = 4))
+      rejects("canny apertureSize must be 3, 5 or 7")(grey.canny(50, 150, apertureSize = 4))
 
   test("sobel honours the requested output depth"):
     withImages: (_, grey) =>
@@ -137,7 +139,34 @@ class OpsTest extends munit.FunSuite:
 
   test("sobel requires a derivative order"):
     withImages: (_, grey) =>
-      intercept[IllegalArgumentException](grey.sobel(dx = 0, dy = 0))
+      rejects("sobel needs a derivative order")(grey.sobel(dx = 0, dy = 0))
+
+  test("sobel rejects the kernel sizes and derivative orders OpenCV asserts on, naming the argument"):
+    withImages: (_, grey) =>
+      rejects("kernelSize must be at most 31")(grey.sobel(dx = 1, dy = 0, kernelSize = 33))
+      rejects("Scharr) needs dx + dy == 1")(grey.sobel(dx = 1, dy = 1, kernelSize = -1))
+      rejects("below max(kernelSize, 3)")(grey.sobel(dx = 3, dy = 0, kernelSize = 3))
+      rejects("below max(kernelSize, 3)")(grey.sobel(dx = 0, dy = 3, kernelSize = 1))
+
+  test("sobel still accepts every boundary OpenCV accepts"):
+    withImages: (_, grey) =>
+      for (dx, dy, kernelSize) <- Seq((2, 0, 1), (1, 0, 31), (0, 1, -1)) do
+        scoped(use => assertOwnership(grey, use(grey.sobel(dx, dy, kernelSize))))
+
+  test("laplacian rejects a kernelSize past 31 and accepts 31"):
+    withImages: (_, grey) =>
+      rejects("laplacian kernelSize must be at most 31")(grey.laplacian(kernelSize = 33))
+      scoped(use => assertOwnership(grey, use(grey.laplacian(kernelSize = 31))))
+
+  test("boxBlur rejects an anchor outside the kernel, naming it"):
+    withImages: (colour, _) =>
+      rejects("boxBlur anchor")(colour.boxBlur(Size(3, 3), anchor = Point(3, 0)))
+      rejects("boxBlur anchor")(colour.boxBlur(Size(3, 3), anchor = Point(0, -2)))
+
+  test("boxBlur accepts the centre sentinel per axis and every cell inside the kernel"):
+    withImages: (colour, _) =>
+      for anchor <- Seq(Point(-1, 0), Point(2, -1), Point(0, 0), Point(2, 2)) do
+        scoped(use => assertOwnership(colour, use(colour.boxBlur(Size(3, 3), anchor))))
 
   test("laplacian honours the requested output depth"):
     withImages: (_, grey) =>
@@ -235,6 +264,64 @@ class OpsTest extends munit.FunSuite:
       assert(e.getMessage.contains("2 channels"), e.getMessage)
     finally twoChannel.release()
 
+  test("Mats.grayscale hands back an owned clone for an already-grey input, never an alias of the receiver"):
+    val grey = Mat(8, 8, CvType.CV_8UC1, cv.Scalar(7))
+    try
+      val outAddr = Mats.grayscale(grey).use(_.dataAddr())
+      assertNotEquals(outAddr, grey.dataAddr(), "the result must not share the borrowed buffer")
+      assertNotEquals(grey.dataAddr(), 0L, "releasing the result must leave the borrowed receiver intact")
+      assertEquals(grey.get(0, 0)(0), 7.0)
+    finally grey.release()
+
+  test("Mats.grayscale reduces a 4-channel input to CV_8UC1"):
+    val bgra = Mat(8, 8, CvType.CV_8UC4, cv.Scalar(1, 2, 3, 4))
+    try Mats.grayscale(bgra).use(m => assertEquals(m.`type`(), CvType.CV_8UC1))
+    finally bgra.release()
+
+  test("Mats.withGrayscale lends a 1-channel Mat as itself"):
+    Managed.use(Mat(4, 4, CvType.CV_8UC1, cv.Scalar(5))): grey =>
+      assert(Mats.withGrayscale(grey)(lent => lent eq grey), "a grey input must be lent, not copied")
+      assertNotEquals(grey.dataAddr(), 0L, "lending must leave the borrowed receiver intact")
+
+  test("Mats.withGrayscale lends a CV_8UC1 temporary for a 3-channel Mat and frees it on return"):
+    Managed.use(Mat(4, 4, CvType.CV_8UC3, cv.Scalar(1, 2, 3))): bgr =>
+      val temporary = Mats.withGrayscale(bgr): lent =>
+        assertEquals(lent.`type`(), CvType.CV_8UC1)
+        lent
+      assertEquals(temporary.dataAddr(), 0L, "the temporary must be released once f returns")
+
+  test("Mats.withGrayscale frees the temporary and rethrows the original failure when f throws"):
+    Managed.use(Mat(4, 4, CvType.CV_8UC3, cv.Scalar(1, 2, 3))): bgr =>
+      var temporary: Option[Mat] = None
+      val boom = RuntimeException("boom")
+      val thrown = intercept[RuntimeException]:
+        Mats.withGrayscale(bgr): lent =>
+          temporary = Some(lent)
+          throw boom
+      assert(thrown eq boom, "the original failure must propagate unchanged")
+      assertEquals(temporary.map(_.dataAddr()), Some(0L), "the temporary must be released when f throws")
+
+  test("Mats.withGrayscale rejects a 2-channel Mat"):
+    Managed.use(Mat(4, 4, CvType.CV_8UC2)): twoChannel =>
+      rejects("2-channel")(Mats.withGrayscale(twoChannel)(identity))
+
+  test("Mats.fill writes every pixel and leaves the owner as the only handle to release"):
+    val m = Mat(4, 4, CvType.CV_8UC3)
+    try
+      Mats.fill(m, cv.Scalar(11, 22, 33))
+      assertEquals(m.get(3, 3).toSeq, Seq(11.0, 22.0, 33.0))
+      assertEquals(m.get(0, 0).toSeq, Seq(11.0, 22.0, 33.0))
+    finally m.release()
+    assertEquals(m.dataAddr(), 0L, "releasing the owner must empty it")
+
+  test("Mats.fill with a mask writes only the masked pixels"):
+    Managed.use(Mat(2, 2, CvType.CV_8UC1, cv.Scalar(0))): m =>
+      Managed.use(Mat(2, 2, CvType.CV_8UC1, cv.Scalar(0))): mask =>
+        mask.put(1, 1, 1.0): Unit
+        Mats.fill(m, cv.Scalar(9), mask)
+        assertEquals(m.get(1, 1)(0), 9.0)
+        assertEquals(m.get(0, 0)(0), 0.0)
+
   test("resize hits the exact requested size"):
     withImages: (colour, _) =>
       scoped: use =>
@@ -247,7 +334,7 @@ class OpsTest extends munit.FunSuite:
 
   test("resize rejects an empty target"):
     withImages: (colour, _) =>
-      intercept[IllegalArgumentException](colour.resize(Size(0, 0)))
+      rejects("resize needs a target of at least 1x1 pixel")(colour.resize(Size(0, 0)))
 
   test("resize rejects a target that is positive as a Double but empty once truncated"):
     withImages: (colour, _) =>
@@ -285,7 +372,7 @@ class OpsTest extends munit.FunSuite:
       for bad <- Seq(Double.PositiveInfinity, Double.NaN) do
         val e = intercept[IllegalArgumentException](colour.scaled(bad, 1.0))
         assert(e.getMessage.contains("scaled"), e.getMessage)
-        intercept[IllegalArgumentException](colour.scaled(1.0, bad))
+        rejects("scaled needs finite, positive factors")(colour.scaled(1.0, bad))
 
   test("rotated rejects a non-finite scale"):
     withImages: (colour, _) =>
@@ -463,7 +550,7 @@ class OpsTest extends munit.FunSuite:
 
   test("chain with no stages is a programmer error, not a silently borrowed Mat"):
     withImages: (colour, _) =>
-      intercept[IllegalArgumentException](Mats.chain(colour)())
+      rejects("chain needs at least one stage")(Mats.chain(colour)())
 
   /** True if any pixel differs — cheap, and enough to prove an op wrote something. */
   private def differs(a: Mat, b: Mat): Boolean =

@@ -11,7 +11,8 @@ import scalacv.vision.internal.InFlightGate
   * @param moving
   *   `true` when [[ratio]] crosses the detector's `motionRatio` threshold.
   * @param ratio
-  *   the fraction of the frame that changed, in `[0, 1]`.
+  *   the fraction of the frame covered by the change mask after its cleanup morphology (the merge dilation
+  *   for frame differencing, the speckle opening for background subtraction), in `[0, 1]`.
   * @param regions
   *   bounding boxes of the moving blobs, **largest first**, already filtered by the detector's `minArea`.
   */
@@ -132,7 +133,7 @@ object MotionDetector:
     * @param threshold
     *   per-pixel intensity delta (0–255) that counts as changed. Lower is more sensitive.
     * @param minArea
-    *   moving blobs smaller than this many pixels are ignored — the noise gate.
+    *   moving blobs whose bounding box covers fewer than this many pixels are ignored — the noise gate.
     * @param blurRadius
     *   pre-blur applied before differencing, to suppress sensor noise; `0` disables it.
     * @param motionRatio
@@ -164,7 +165,8 @@ object MotionDetector:
     * @param detectShadows
     *   detect and drop cast shadows (they are marked, then removed here). Costs a little.
     * @param minArea
-    *   noise gate, as in [[frameDifference]].
+    *   moving blobs whose bounding box covers fewer than this many pixels are ignored — the noise gate, as in
+    *   [[frameDifference]].
     * @param motionRatio
     *   frame-fraction threshold for [[Motion.moving]].
     * @param learningRate

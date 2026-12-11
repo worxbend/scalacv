@@ -77,7 +77,7 @@ object ArenaReuseBench:
         val frame = own(BenchImages.scene(w, h))
         // Fresh-allocation path (current pure API).
         val alloc = Bench.measureFrame(f"chain(alloc) ${w}x$h", w, Iterations):
-          chainOut(frame).release()
+          Bench.consume(chainOut(frame))
         // Reused-destination path (what an arena would do): allocate the three dsts once, reuse them.
         val (g, b, e) = scratchTriple(own)
         val reuse = Bench.measureFrame(f"reuse(arena) ${w}x$h", w, Iterations):

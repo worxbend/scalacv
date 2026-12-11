@@ -46,5 +46,5 @@ object ConfigProbeBench:
             warmup = 30,
             iterations = 120
           ):
-            src.bilateralFilter(BilateralDiameter, BilateralSigma, BilateralSigma).release()
+            Bench.consume(src.bilateralFilter(BilateralDiameter, BilateralSigma, BilateralSigma))
         Bench.report("thread scaling (bilateralFilter)", results)

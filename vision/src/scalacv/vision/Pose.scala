@@ -89,14 +89,20 @@ object PoseTopology:
 
   /** The joint two landmarks below the tip of `finger` in [[Hand21]]: the thumb's MCP, or a finger's PIP,
     * e.g. `6` for [[Hand21Finger.Index]]. A finger whose tip lies farther from the wrist than this joint is
-    * extended — the test [[GestureRecognizer]] uses.
+    * extended — the test [[GestureRecognizer]] uses. Its landmark is named `<finger>_mcp` in [[Hand21]]'s
+    * uniform naming, whatever the anatomical joint.
     */
   def hand21Pip(finger: Hand21Finger): Int = hand21FingerBase(finger) + 1
 
   /** Each finger's four landmarks follow the wrist, base joint first. */
   private def hand21FingerBase(finger: Hand21Finger): Int = 1 + finger.ordinal * 4
 
-  /** The 21-landmark hand layout used by MediaPipe Hands: wrist, then thumb→pinky, four points each. */
+  /** The 21-landmark hand layout used by MediaPipe Hands: wrist, then thumb→pinky, four points each.
+    *
+    * The indices follow MediaPipe, but the names use `<finger>_cmc`, `_mcp`, `_ip` and `_tip` for every
+    * finger, not MediaPipe's per-finger anatomical names. Look joints up by index ([[hand21Tip]],
+    * [[hand21Pip]]), not by name.
+    */
   val Hand21: PoseTopology =
     val fingers = Hand21Finger.values.toSeq
     // Thumb naming; the other fingers read mcp/pip/dip/tip, but the count is what matters for the skeleton,

@@ -7,7 +7,8 @@ import scala.concurrent.duration.DurationInt
 import org.opencv.core.{CvType, Mat, Scalar as CvScalar, Size as CvSize}
 import org.opencv.videoio.{VideoCapture, VideoWriter}
 
-import scalacv.TestEither.orFail
+import scalacv.Rejects.rejects
+import scalacv.TestEither.{leftOrFail, orFail}
 
 /** The video under test is written here, frame by frame, so that every assertion can name the exact content
   * the round trip has to preserve. No asset ships with this repository and none may.
@@ -225,21 +226,19 @@ class VideoTest extends SuiteTempDirectories:
 
   test("opening a nonexistent path is a Left, not a capture that yields no frames"):
     val missing = suiteTempDirectory("scalacv-video").resolve("no-such-video.avi").toString
-    Video.open(missing) match
-      case Right(c) => c.release(); fail("a missing file must not produce an open capture")
-      case Left(e) => assert(e.getMessage.contains(missing), s"the error should name the source: $e")
+    val e = Video.open(missing).leftOrFail
+    assert(e.getMessage.contains(missing), s"the error should name the source: $e")
 
   test("opening an existing file that is not a video is a Left"):
     val dir = suiteTempDirectory("scalacv-video")
     val junk = dir.resolve("not-a-video.avi")
     Files.write(junk, Array.fill[Byte](512)(0x41))
-    Video.open(junk.toString) match
-      case Right(c) => c.release(); fail("garbage bytes must not produce an open capture")
-      case Left(e) => assert(e.getMessage.contains(junk.toString), s"the error should name the source: $e")
+    val e = Video.open(junk.toString).leftOrFail
+    assert(e.getMessage.contains(junk.toString), s"the error should name the source: $e")
 
   test("an empty source is rejected before it reaches OpenCV"):
-    intercept[IllegalArgumentException](Video.open(""))
-    intercept[IllegalArgumentException](Video.open(-1))
+    rejects("a capture source cannot be empty")(Video.open(""))
+    rejects("a camera index cannot be negative")(Video.open(-1))
 
   test("timeout options do not break opening a local file"):
     // The backend that reads this file rejects the timeout parameters outright (measured: the
@@ -281,7 +280,7 @@ class VideoTest extends SuiteTempDirectories:
       .use(c => assertEquals(Video.frames(c)(_.size), 0))
 
   test("a negative warmupFrames is a programmer error"):
-    intercept[IllegalArgumentException](CaptureOptions(warmupFrames = Some(-1)))
+    rejects("warmupFrames cannot be negative")(CaptureOptions(warmupFrames = Some(-1)))
 
   test("info reports the geometry the file was written with"):
     val file = writeFixtureVideo()
@@ -342,7 +341,7 @@ class VideoTest extends SuiteTempDirectories:
       intercept[IllegalArgumentException](Video.frames(capture, 0)(_.size))
 
   test("a nonsensical timeout is a programmer error"):
-    intercept[IllegalArgumentException](CaptureOptions(openTimeout = Some(0.millis)))
+    rejects("openTimeout must be between 1ms and")(CaptureOptions(openTimeout = Some(0.millis)))
 
   test("every CaptureBackend maps to a distinct videoio constant"):
     val values = CaptureBackend.values.map(_.cvValue)

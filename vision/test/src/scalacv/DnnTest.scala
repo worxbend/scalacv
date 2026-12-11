@@ -48,10 +48,9 @@ class DnnTest extends munit.FunSuite:
 
   test("fromOnnx on a path that does not exist is a Left, not a throw"):
     val missing = "/nonexistent/scalacv/definitely-not-here.onnx"
-    Dnn.fromOnnx(missing) match
-      case Left(CvError.LoadFailed(resource, _)) => assertEquals(resource, missing)
-      case Left(e) => fail(s"expected a LoadFailed naming the path, got $e", e)
-      case Right(net) => net.release(); fail("a missing model must not load")
+    Dnn.fromOnnx(missing).leftOrFail match
+      case CvError.LoadFailed(resource, _) => assertEquals(resource, missing)
+      case e => fail(s"expected a LoadFailed naming the path, got $e", e)
 
   test("fromOnnx on a directory is a Left"):
     TempDirs.withTempDirectory("scalacv-dnn-dir"): dir =>
@@ -63,9 +62,8 @@ class DnnTest extends munit.FunSuite:
     val junk = new Array[Byte](4096)
     scala.util.Random(42).nextBytes(junk)
     TempDirs.withTempFile("scalacv-dnn-", "junk.onnx", junk): f =>
-      Dnn.fromOnnx(f.toString) match
-        case Left(_) => // OpenCV throws from the ONNX importer; the point is that we are still alive.
-        case Right(net) => net.release(); fail("4096 random bytes are not an ONNX model")
+      // OpenCV throws from the ONNX importer; the point is that we are still alive.
+      val _ = Dnn.fromOnnx(f.toString).leftOrFail
       // Asserted after the fact: the JVM survived the native failure and can still do work.
       Managed.use(bgrFixture())(m => assertEquals(m.rows, Height))
 

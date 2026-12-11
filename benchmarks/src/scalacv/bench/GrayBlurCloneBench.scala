@@ -16,10 +16,6 @@ import scalacv.*
   */
 object GrayBlurCloneBench:
 
-  /** Consumes a timed run's output and frees it, so each shape pays the same blackhole and release. */
-  private def consume(out: Managed[Mat]): Unit =
-    out.use(m => Bench.blackhole(m.rows))
-
   private val Side = Size(5, 5) // blurRadius = 2
 
   private val Iterations = Bench.FrameIterations(uhd = 3000, fhd = 3000, vga = 8000)
@@ -67,6 +63,6 @@ object GrayBlurCloneBench:
         FrameSize(w, h) <- sizes
         (label, run) <- Shapes
       yield Managed.use(BenchImages.gray(w, h)): g =>
-        Bench.measureFrame(f"grayblur ${w}x$h $label", w, Iterations)(consume(run(g)))
+        Bench.measureFrame(f"grayblur ${w}x$h $label", w, Iterations)(Bench.consume(run(g)))
 
     Bench.report("gray+blur clone elimination", results)

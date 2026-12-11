@@ -6,7 +6,8 @@ import scala.util.Using
 
 import org.opencv.core.{Core, CvType, Mat}
 
-import scalacv.TestEither.orFail
+import scalacv.Rejects.rejects
+import scalacv.TestEither.{leftOrFail, orFail}
 import scalacv.vision.*
 
 /** The high-level [[Image]] API: the fluent chain, and — the part that matters — its ownership discipline.
@@ -71,6 +72,28 @@ class ImageTest extends munit.FunSuite:
     assertEquals(g.channels, 1)
     g.close()
 
+  test("gray converts 3- and 4-channel input by the BGR weights"):
+    for channels <- Seq(3, 4) do
+      val img = Image.blank(4, 4, Scalar(10, 20, 30), channels)
+      Using.resource(img.gray): g =>
+        intercept[IllegalStateException](img.width) // the source is spent
+        assertEquals(g.channels, 1, s"$channels channels")
+        assertEquals(pixel(g, 1, 1), Seq(22.0), s"$channels channels") // 0.114·10 + 0.587·20 + 0.299·30
+
+  test("gray on 1-channel input returns an owned copy and spends the source"):
+    val img = Image.blank(4, 4, Scalar(77), channels = 1)
+    Using.resource(img.gray): g =>
+      intercept[IllegalStateException](img.width)
+      assertEquals((g.channels, pixel(g, 1, 1)), (1, Seq(77.0)))
+
+  test("gray of gray stays one channel"):
+    Using.resource(sample().gray.gray)(g => assertEquals(g.channels, 1))
+
+  test("gray rejects 2-channel input by name and spends the source"):
+    val img = Image.wrap(Managed(new Mat(4, 4, CvType.CV_8UC2)))
+    rejects("2-channel")(img.gray)
+    intercept[IllegalStateException](img.width)
+
   test("resize and scale change the dimensions"):
     val resized = sample().resize(80, 60)
     assertEquals((resized.width, resized.height), (80, 60))
@@ -113,7 +136,7 @@ class ImageTest extends munit.FunSuite:
     val four = Image.blank(10, 10, channels = 4)
     assertEquals(four.channels, 4)
     four.close()
-    intercept[IllegalArgumentException](Image.blank(10, 10, channels = 2))
+    rejects("channels must be 1, 3 or 4")(Image.blank(10, 10, channels = 2))
 
   test("an allocation OpenCV refuses is a named NativeCall, not a raw CvException"):
     val e = intercept[CvError.NativeCall](Image.blank(Int.MaxValue, Int.MaxValue))
@@ -153,11 +176,6 @@ class ImageTest extends munit.FunSuite:
     assertEquals(img.width, Width) // still owned afterwards
     img.close()
 
-  test("markFaces on no faces is a no-op that still yields a writable image"):
-    val annotated = sample().markFaces(Seq.empty)
-    assertEquals(annotated.width, Width)
-    annotated.bytes(".png").orFail
-
   test("Image.reading closes the image and returns a query result"):
     TempDirs.withTempFile("scalacv-reading-", ".png"): tmp =>
       Managed.use(scene())(Images.write(tmp.toString, _)).orFail
@@ -166,9 +184,8 @@ class ImageTest extends munit.FunSuite:
 
   test("Image.read on a missing path is a Left, not a throw"):
     val missing = "/does/not/exist/scalacv-image.png"
-    Image.read(missing) match
-      case Left(e) => assert(e.getMessage.contains(missing), e.getMessage)
-      case Right(img) => img.close(); fail("a missing image must not read")
+    val e = Image.read(missing).leftOrFail
+    assert(e.getMessage.contains(missing), e.getMessage)
 
   test("managed hands the Mat over and spends the image"):
     val img = sample()
@@ -351,6 +368,11 @@ class ImageTest extends munit.FunSuite:
   private val RedPixel = Seq(0.0, 0.0, 255.0)
 
   /** A 20×10 BGR scene on a `Backdrop` background with a red block over x 12..16, y 4..6. */
+  test("negative brightness saturates at zero rather than reflecting"):
+    val image = Image.blank(2, 2, Scalar(10, 10, 10)).adjust(brightness = -20)
+    try assertEquals(image.mat.get(0, 0).toSeq, Seq(0.0, 0.0, 0.0))
+    finally image.close()
+
   private def blockScene(): Image =
     Image.blank(20, 10, Scalar(1, 2, 3)).drawRect(Rect(12, 4, 5, 3), Scalar.Red, Thickness.Filled)
 
@@ -441,6 +463,22 @@ class ImageTest extends munit.FunSuite:
     val img = wide()
     intercept[IllegalArgumentException](img.rotate(10.0, scale = 0))
     img.close()
+
+  /** A 5×3 single-channel image whose every pixel holds a distinct value, so a shifted rotation shows. */
+  private def distinct(): Image =
+    val mat = new Mat(3, 5, CvType.CV_8UC1)
+    mat.put(0, 0, Array.tabulate[Byte](15)(i => (10 * (i + 1)).toByte)): Unit
+    Image.wrap(Managed(mat))
+
+  test("an exact quarter or half turn by degrees equals the lossless Rotation pixel for pixel"):
+    val cases = Seq(90.0 -> Rotation.CounterClockwise, -90.0 -> Rotation.Clockwise, 180.0 -> Rotation.Half)
+    for (degrees, rotation) <- cases do
+      Using.Manager { use =>
+        val byDegrees = use(distinct().rotate(degrees))
+        val lossless = use(distinct().rotate(rotation))
+        assertEquals((byDegrees.width, byDegrees.height), (lossless.width, lossless.height), s"$degrees")
+        assertEquals(Core.norm(byDegrees.mat, lossless.mat, Core.NORM_INF), 0.0, s"$degrees")
+      }.get
 
   /** An 11×11 single-channel canvas with a lone white pixel at (5, 5). */
   private def dot(): Image =

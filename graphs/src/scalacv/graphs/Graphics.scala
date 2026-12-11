@@ -47,7 +47,9 @@ private[graphs] object Graphics:
   def renderTo(picture: Picture, mat: Mat): Unit =
     Cv.orThrow("draw picture")(new OpenCvDrawing(mat).render(picture))
 
-  /** Draws onto `mat`: every helper that reads the canvas lives here, pure geometry stays in [[Graphics]]. */
+  /** The [[Renderer]] bound to `mat`: dispatches primitives and computes canvas-clipped ROIs. Raster helpers
+    * that take the Mat explicitly, and pure geometry, live in [[Graphics]].
+    */
   private final class OpenCvDrawing(mat: Mat) extends Renderer:
     def textMeasurer: TextMeasurer = TextMeasurer.openCv
     protected def draw(primitive: RenderPrimitive, style: PictureStyle): Unit =
@@ -207,7 +209,7 @@ private[graphs] object Graphics:
     */
   private def alpha(mat: Mat, color: Color, roi: => Rect)(paint: Mat => Unit): Unit =
     if color.opaque then paint(mat)
-    else blendWithin(mat, color.alpha / Color.MaxChannel.toDouble, roi)(paint)
+    else blendWithin(mat, Color.toUnit(color.alpha), roi)(paint)
 
   /** The translucent half of [[alpha]]: `region` is evaluated once, by the caller, only when blending. */
   private def blendWithin(mat: Mat, t: Double, region: Rect)(paint: Mat => Unit): Unit =

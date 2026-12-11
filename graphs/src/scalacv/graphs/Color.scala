@@ -97,9 +97,9 @@ final case class Color(red: Int, green: Int, blue: Int, alpha: Int = 255):
 
   /** This colour's hue (degrees), saturation and lightness (`[0, 1]`). */
   def hsl: (Double, Double, Double) =
-    val r = red / 255.0
-    val g = green / 255.0
-    val b = blue / 255.0
+    val r = Color.toUnit(red)
+    val g = Color.toUnit(green)
+    val b = Color.toUnit(blue)
     val max = math.max(r, math.max(g, b))
     val min = math.min(r, math.min(g, b))
     val l = (max + min) / 2
@@ -138,6 +138,12 @@ object Color:
 
   /** The largest channel value: fully saturated, or fully opaque for alpha. */
   private[graphs] val MaxChannel = 255
+
+  /** A channel value as a fraction of [[MaxChannel]], in `[0, 1]` for a valid channel. */
+  private[graphs] def toUnit(channel: Int): Double = channel / MaxChannel.toDouble
+
+  /** A `[0, 1]` fraction scaled to the nearest channel value; the caller clamps or validates the result. */
+  private def fromUnit(v: Double): Int = (v * MaxChannel).round.toInt
 
   /** True when `v` is a valid channel value in `[0, 255]`. */
   private def isChannelValue(v: Int): Boolean = v >= 0 && v <= MaxChannel
@@ -182,7 +188,7 @@ object Color:
     val h = ((hue % 360) + 360) % 360 / 360.0
     val s = clampUnitChecked("saturation", saturation)
     val l = clampUnitChecked("lightness", lightness)
-    if s == 0 then gray((l * 255).round.toInt).withAlpha(alpha)
+    if s == 0 then gray(fromUnit(l)).withAlpha(alpha)
     else
       val q = if l < 0.5 then l * (1 + s) else l + s - l * s
       val p = 2 * l - q
@@ -193,7 +199,7 @@ object Color:
           else if t < 1.0 / 2 then q
           else if t < 2.0 / 3 then p + (q - p) * (2.0 / 3 - t) * 6
           else p
-        (v * 255).round.toInt
+        fromUnit(v)
       Color(channel(h + 1.0 / 3), channel(h), channel(h - 1.0 / 3), alpha)
 
   /** A categorical palette: `n` colours spaced evenly around the hue wheel — distinct labels for distinct

@@ -73,7 +73,7 @@ class LeakTest extends SuiteTempDirectories:
     // the 3× floor; the 640×480×3 input (921,600 B) would be 439.5 MiB.
     LeakAssertions.assertBounded("Image pipeline", n = 500, leakBytesPerIteration = FullGrayBytes): () =>
       Image
-        .blank(640, 480, Scalar.White)
+        .blank(FullWidth, FullHeight, Scalar.White)
         .gray
         .blur(2)
         .canny(80, 160)
@@ -93,7 +93,7 @@ class LeakTest extends SuiteTempDirectories:
       Using.resource(Image.blank(2, 2, Scalar.Black, channels = 1)): badMask =>
         // Deliberately unowned here: closing it would hide the very leak this gate measures. Expected to
         // throw; the fix already freed img on that path.
-        val img = Image.blank(640, 480, Scalar(0, 0, 255))
+        val img = Image.blank(FullWidth, FullHeight, Scalar(0, 0, 255))
         intercept[IllegalArgumentException](img.blurBackground(badMask).close())
 
   test("undistort with a fresh Intrinsics per call does not leak the frame"):
@@ -103,17 +103,17 @@ class LeakTest extends SuiteTempDirectories:
     // here.
     val intr = Intrinsics(fx = 500, fy = 500, cx = 320, cy = 240, distortion = Seq(0.1, -0.05, 0, 0))
     LeakAssertions.assertBounded("undistort", n = 300, leakBytesPerIteration = FullFrameBytes): () =>
-      Image.blank(640, 480, Scalar.White).undistort(intr).close()
+      Image.blank(FullWidth, FullHeight, Scalar.White).undistort(intr).close()
 
   test("prepared undistortion releases cached maps and per-frame results"):
     val intr = Intrinsics(500, 500, 320, 240, Seq(0.1, -0.05, 0, 0))
-    Managed.use(Mat(480, 640, CvType.CV_8UC3, Scalar.White.toCv)): source =>
+    Managed.use(Mat(FullHeight, FullWidth, CvType.CV_8UC3, Scalar.White.toCv)): source =>
       // Each preparation holds two 640×480 maps: CV_16SC2 (4 B/px = 1,228,800 B) and CV_16UC1 (2 B/px =
       // 614,400 B); each remap result is 640×480×3 = 921,600 B. The smallest single leak is the CV_16UC1 map:
       // 614,400 × 250 = 153.6 MB = 146.5 MiB, past the 48 MiB tolerance.
       LeakAssertions.assertBounded("prepared undistort", n = 250, leakBytesPerIteration = FullShortMapBytes):
         () =>
-          Using.resource(Undistorter.prepare(intr, Size(640, 480))): prepared =>
+          Using.resource(Undistorter.prepare(intr, Size(FullWidth, FullHeight))): prepared =>
             prepared(source).release()
             prepared(source).release()
 
@@ -122,7 +122,7 @@ class LeakTest extends SuiteTempDirectories:
     // Scope mapping would leak a 640×480×3 Mat (921,600 B) per scope: 921,600 × 200 = 184.3 MB = 175.8 MiB.
     import scalacv.zio.acquireRelease
     LeakAssertions.assertBounded("zio scoped Mats", n = 200, leakBytesPerIteration = FullFrameBytes): () =>
-      runZio(ZIO.scoped(acquireRelease(Mat(640, 480, CvType.CV_8UC3)))): Unit
+      runZio(ZIO.scoped(acquireRelease(Mat(FullHeight, FullWidth, CvType.CV_8UC3)))): Unit
 
   test("Video.frames borrows one buffer across a whole file"):
     // The frame source decodes every frame into one reused buffer. If it instead retained a 320×240×3 frame
@@ -137,7 +137,7 @@ class LeakTest extends SuiteTempDirectories:
         .open(avi)
         .orFail
         .use: capture =>
-          val decoded = Video.frames(capture)(_.count(frame => frame.rows == 240))
+          val decoded = Video.frames(capture)(_.count(frame => frame.rows == ClipHeight))
           assertEquals(decoded, frameCount)
 
   test("Image.reading with sequential copies and transforms releases through the scope registry"):
@@ -193,12 +193,15 @@ class LeakTest extends SuiteTempDirectories:
       n = 200,
       leakBytesPerIteration = FullFrameBytes
     ): () =>
-      intercept[IllegalStateException](Animation.frames(5, 640, 480)(throwingAtFrame3)): Unit
+      intercept[IllegalStateException](Animation.frames(5, FullWidth, FullHeight)(throwingAtFrame3)): Unit
 
   test("Animation.gif closes the canvases it already rendered when a later frame throws"):
     // The gif twin of the frames workload: same three rendered canvases, same 175.8 MiB for one leaked canvas.
     LeakAssertions.assertBounded("Animation.gif error path", n = 200, leakBytesPerIteration = FullFrameBytes):
-      () => intercept[IllegalStateException](Animation.gif(gifOut, 5, 640, 480)(throwingAtFrame3)): Unit
+      () =>
+        intercept[IllegalStateException](
+          Animation.gif(gifOut, 5, FullWidth, FullHeight)(throwingAtFrame3)
+        ): Unit
 
   test("Animation.record closes every canvas it streams through the recorder"):
     // record renders one 640×480×3 canvas (921,600 B) per frame and closes it after the write. A retained
@@ -206,6 +209,6 @@ class LeakTest extends SuiteTempDirectories:
     LeakAssertions.assertBounded("Animation.record", n = 100, leakBytesPerIteration = 3 * FullFrameBytes):
       () =>
         assertEquals(
-          Animation.record(recorded, 3, 640, 480)(i => Picture.dot(Point(10 + i * 10, 10))),
+          Animation.record(recorded, 3, FullWidth, FullHeight)(i => Picture.dot(Point(10 + i * 10, 10))),
           Right(3L)
         )

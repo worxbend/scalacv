@@ -604,6 +604,7 @@ object scalacv.graphs.Color
   def scalacv$graphs$Color$$$clampChannel(int): int
   def scalacv$graphs$Color$$$clampUnitChecked(java.lang.String, double): double
   def scalacv$graphs$Color$$$isChannelValue(int): boolean
+  def toUnit(int): double
   def unapply(scalacv.graphs.Color): scalacv.graphs.Color
   def wheel$default$2(): double
   def wheel$default$3(): double
@@ -897,6 +898,8 @@ object scalacv.graphs.TextMetricCache
   implements java.io.Serializable
   def <init>$default$2(): int
   def <init>$default$3(): int
+  def DefaultMaxChars(): int
+  def DefaultMaxEntries(): int
   static final val scalacv$graphs$TextMetricCache$$$AccessOrder: boolean
   static final val scalacv$graphs$TextMetricCache$$$InitialCapacity: int
   static final val scalacv$graphs$TextMetricCache$$$LoadFactor: float

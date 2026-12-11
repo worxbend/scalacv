@@ -10,6 +10,7 @@ import org.opencv.imgproc.Imgproc
 import org.scalacheck.Gen
 import org.scalacheck.Prop.forAll
 
+import scalacv.Rejects.rejects
 import scalacv.TestEither.orFail
 import scalacv.vision.*
 
@@ -62,18 +63,19 @@ class TrackingTest extends munit.ScalaCheckSuite:
   test("Kalman.correct rejects a non-finite measurement before it can poison the filter"):
     val k = Kalman.point(Point(0, 0))
     try
-      intercept[IllegalArgumentException](k.correct(Point(Double.NaN, 0))): Unit
-      intercept[IllegalArgumentException](k.correct(Point(0, Double.PositiveInfinity))): Unit
+      rejects("measurement must be finite")(k.correct(Point(Double.NaN, 0)))
+      rejects("measurement must be finite")(k.correct(Point(0, Double.PositiveInfinity)))
       val p = k.correct(Point(0, 0))
       assert(p.x.isFinite && p.y.isFinite, s"the filter should be untouched by the rejected input, got $p")
     finally k.close()
 
   test("Kalman.point rejects a non-finite initial point and non-finite or non-positive noise"):
-    intercept[IllegalArgumentException](Kalman.point(Point(Double.NaN, 0))): Unit
-    intercept[IllegalArgumentException](Kalman.point(Point(0, 0), processNoise = Double.NaN)): Unit
-    intercept[IllegalArgumentException](Kalman.point(Point(0, 0), measurementNoise = Double.NaN)): Unit
-    intercept[IllegalArgumentException](Kalman.point(Point(0, 0), processNoise = 0)): Unit
-    intercept[IllegalArgumentException](Kalman.point(Point(0, 0), measurementNoise = -1)): Unit
+    rejects("initial must be finite")(Kalman.point(Point(Double.NaN, 0)))
+    rejects("processNoise must be finite and positive")(Kalman.point(Point(0, 0), processNoise = Double.NaN))
+    rejects("measurementNoise must be finite and positive"):
+      Kalman.point(Point(0, 0), measurementNoise = Double.NaN)
+    rejects("processNoise must be finite and positive")(Kalman.point(Point(0, 0), processNoise = 0))
+    rejects("measurementNoise must be finite and positive")(Kalman.point(Point(0, 0), measurementNoise = -1))
 
   test("a CSRT tracker follows an object across frames"):
     Using
@@ -241,12 +243,12 @@ class TrackingTest extends munit.ScalaCheckSuite:
     finally t.close()
 
   test("ObjectTracker.create rejects an IoU threshold outside [0, 1] and a negative maxAge"):
-    intercept[IllegalArgumentException](ObjectTracker.create(iouThreshold = 1.5)): Unit
-    intercept[IllegalArgumentException](ObjectTracker.create(maxAge = -1)): Unit
+    rejects("iouThreshold must be in [0, 1]")(ObjectTracker.create(iouThreshold = 1.5))
+    rejects("maxAge cannot be negative")(ObjectTracker.create(maxAge = -1))
 
   test("ObjectTracker.create rejects a minHits below 1 — a track must be hit before it confirms"):
-    intercept[IllegalArgumentException](ObjectTracker.create(minHits = 0)): Unit
-    intercept[IllegalArgumentException](ObjectTracker.create(minHits = -1)): Unit
+    rejects("minHits must be at least 1")(ObjectTracker.create(minHits = 0))
+    rejects("minHits must be at least 1")(ObjectTracker.create(minHits = -1))
 
   test("ObjectTracker.update after close is an IllegalStateException, not a native leak"):
     val t = ObjectTracker.create()

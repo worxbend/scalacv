@@ -21,6 +21,11 @@ private[scalacv] object Preconditions:
   /** The largest radius whose odd kernel side `radius * 2 + 1` still fits an `Int`. */
   val MaxKernelRadius: Int = (Int.MaxValue - 1) / 2
 
+  /** The largest Sobel aperture OpenCV builds; `getSobelKernels` asserts `ksize <= 31` in native code, and
+    * `Laplacian` builds its larger apertures from the same kernels.
+    */
+  val MaxSobelKernel: Int = 31
+
   /** `op` needs a `radius` whose kernel side `radius * 2 + 1` does not wrap negative. `name` is the parameter
     * as the caller spelled it, so the message names what they actually passed.
     */
@@ -118,6 +123,16 @@ private[scalacv] object Preconditions:
   def requireRasterPoints(op: String, points: Seq[Point]): Unit =
     val firstBad = points.indexWhere(p => !inRasterRange(p))
     if firstBad >= 0 then requireRasterPoint(op, s"points($firstBad)", points(firstBad))
+
+  /** `op` needs `rect`'s far edge, `x + width` and `y + height`, to survive the JNI `int` math: OpenCV
+    * computes it as an `int`, so a sum past `Int.MaxValue` wraps negative and draws somewhere else. The sums
+    * widen to `Long` before the comparison for the same reason as in [[requireInside]].
+    */
+  def requireRasterRect(op: String, rect: Rect): Unit =
+    require(
+      rect.x.toLong + rect.width <= Int.MaxValue && rect.y.toLong + rect.height <= Int.MaxValue,
+      s"$op $rect: far edge exceeds Int range"
+    )
 
   /** The channel counts an 8-bit image can be built, encoded or shown with: grey, BGR and BGRA. */
   private val ImageChannelCounts: Set[Int] = Set(1, 3, 4)

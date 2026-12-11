@@ -180,6 +180,26 @@ final class Camera private[scalacv] (private val handle: Managed[VideoCapture], 
           Cleanup.releasingAfter(processed.close())(sink.write(processed))
         sink.count
 
+  /** The `String` `recordTo` for a `java.nio.file.Path`, with the default fps, codec and attempts; OpenCV
+    * writes video by native path string, so the `Path` must be on the default filesystem.
+    *
+    * @throws IllegalArgumentException
+    *   as the `String` `recordTo`.
+    */
+  def recordTo(path: Path)(transform: Image => Image): Either[CvError, Long] =
+    recordTo(path.toString)(transform)
+
+  /** The `String` `recordTo` for a `java.nio.file.Path`; OpenCV writes video by native path string, so the
+    * `Path` must be on the default filesystem.
+    *
+    * @throws IllegalArgumentException
+    *   as the `String` `recordTo`.
+    */
+  def recordTo(path: Path, fps: Double, codec: Codec, attemptsPerFrame: Int)(
+      transform: Image => Image
+  ): Either[CvError, Long] =
+    recordTo(path.toString, fps, codec, attemptsPerFrame)(transform)
+
   /** Releases the capture. Idempotent; called for you by [[Camera.using]] / [[Camera.usingFile]] and `Using`.
     */
   def close(): Unit = handle.release()

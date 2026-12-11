@@ -1,6 +1,7 @@
 package scalacv
 
 import java.io.RandomAccessFile
+import java.nio.file.attribute.{PosixFileAttributeView, PosixFilePermissions}
 import java.nio.file.{FileSystems, Files, Path}
 
 import scala.util.Using
@@ -78,17 +79,15 @@ class ImagesTest extends SuiteTempDirectories:
 
   test("read of a nonexistent path is a Left, not an empty Mat"):
     val missing = suiteTempDirectory("scalacv-images").resolve("definitely-not-here.png").toString
-    Images.read(missing) match
-      case Right(m) => m.release(); fail("a missing file must not produce a usable Mat")
-      case Left(CvError.DecodeFailed(path, _)) => assertEquals(path, missing)
-      case Left(other) => fail(s"expected DecodeFailed, got $other", other)
+    Images.read(missing).leftOrFail match
+      case CvError.DecodeFailed(path, _) => assertEquals(path, missing)
+      case other => fail(s"expected DecodeFailed, got $other", other)
 
   test("read of a directory is a Left"):
     val dir = suiteTempDirectory("scalacv-images").toString
-    Images.read(dir) match
-      case Right(m) => m.release(); fail("a directory must not produce a usable Mat")
-      case Left(CvError.DecodeFailed(path, _)) => assertEquals(path, dir)
-      case Left(other) => fail(s"expected DecodeFailed, got $other", other)
+    Images.read(dir).leftOrFail match
+      case CvError.DecodeFailed(path, _) => assertEquals(path, dir)
+      case other => fail(s"expected DecodeFailed, got $other", other)
 
   test("read of a file that is not an image is a Left"):
     val junk = suiteTempDirectory("scalacv-images").resolve("not-an-image.png")
@@ -107,23 +106,21 @@ class ImagesTest extends SuiteTempDirectories:
     val junk = dir.resolve("not-an-image.png")
     Files.write(junk, "this is text, not a PNG".getBytes("UTF-8"))
     val details = Seq(missing.toString, dir.toString, junk.toString).map: p =>
-      Images.read(p) match
-        case Right(m) => m.release(); fail(s"'$p' must not produce a usable Mat")
-        case Left(e: CvError.DecodeFailed) =>
+      Images.read(p).leftOrFail(s"a Left for '$p'") match
+        case e: CvError.DecodeFailed =>
           assert(e.getMessage.contains(p), e.getMessage)
           e.details
-        case Left(other) => fail(s"expected DecodeFailed, got $other", other)
+        case other => fail(s"expected DecodeFailed, got $other", other)
     assertEquals(details.distinct.size, 3, s"the three causes must not share one message: $details")
 
   test("read of an empty file says the file is empty"):
     val empty = suiteTempDirectory("scalacv-images").resolve("empty.png")
     Files.createFile(empty)
-    Images.read(empty.toString) match
-      case Right(m) => m.release(); fail("a zero-byte file must not produce a usable Mat")
-      case Left(e: CvError.DecodeFailed) =>
+    Images.read(empty.toString).leftOrFail match
+      case e: CvError.DecodeFailed =>
         assert(e.details.contains("empty"), e.getMessage)
         assert(e.getMessage.contains(empty.toString), e.getMessage)
-      case Left(other) => fail(s"expected DecodeFailed, got $other", other)
+      case other => fail(s"expected DecodeFailed, got $other", other)
 
   test("write/read round-trips through a path containing non-ASCII characters"):
     // The JNI narrows a Java String to modified UTF-8, and OpenCV's imgcodecs passes those bytes to fopen.
@@ -156,14 +153,12 @@ class ImagesTest extends SuiteTempDirectories:
       .toString
       .replace("nulbyte", s"nul${0.toChar}byte")
     Managed.use(fixture()): src =>
-      Images.write(bad, src) match
-        case Right(_) => fail("a path containing a NUL byte must not report a successful write")
-        case Left(CvError.EncodeFailed(path, _)) => assertEquals(path, bad)
-        case Left(other) => fail(s"expected EncodeFailed, got $other", other)
-    Images.read(bad) match
-      case Right(m) => m.release(); fail("a path containing a NUL byte must not produce a usable Mat")
-      case Left(CvError.DecodeFailed(path, _)) => assertEquals(path, bad)
-      case Left(other) => fail(s"expected DecodeFailed, got $other", other)
+      Images.write(bad, src).leftOrFail match
+        case CvError.EncodeFailed(path, _) => assertEquals(path, bad)
+        case other => fail(s"expected EncodeFailed, got $other", other)
+    Images.read(bad).leftOrFail match
+      case CvError.DecodeFailed(path, _) => assertEquals(path, bad)
+      case other => fail(s"expected DecodeFailed, got $other", other)
 
   test("encode with an extension OpenCV has no encoder for is EncodeFailed, not a throw"):
     Managed.use(fixture()): src =>
@@ -181,13 +176,35 @@ class ImagesTest extends SuiteTempDirectories:
       assertEquals(without.map(_.toSeq), withDot.map(_.toSeq))
 
   test("write to an unwritable path is a Left"):
-    // A parent directory that does not exist: imwrite signals this by returning false rather than
-    // throwing, which is the half of write() that Cv.attempt alone would miss.
+    // A parent directory that does not exist: Files.write throws NoSuchFileException, which write() must
+    // report as its own cause rather than as the generic I/O failure or the not-writable one.
     val bad = suiteTempDirectory("scalacv-images").resolve("no-such-subdir").resolve("out.png").toString
     Managed.use(fixture()): src =>
-      Images.write(bad, src) match
-        case Right(_) => fail("writing under a missing directory must not report success")
-        case Left(e) => assert(e.getMessage.contains(bad), e.getMessage)
+      Images.write(bad, src).leftOrFail match
+        case CvError.EncodeFailed(path, details) =>
+          assertEquals(path, bad)
+          assertEquals(details, "the parent directory does not exist")
+        case other => fail(s"expected EncodeFailed, got $other", other)
+
+  test("write into a read-only directory says the destination is not writable"):
+    val dir = suiteTempDirectory("scalacv-images")
+    assume(
+      Files.getFileStore(dir).supportsFileAttributeView(classOf[PosixFileAttributeView]),
+      "this filesystem has no POSIX permissions"
+    )
+    val bad = dir.resolve("out.png").toString
+    // Restored before the suite deletes the tree, so the cleanup is not refused by the test's own lock-out.
+    Cleanup.releasingAfter(
+      Files.setPosixFilePermissions(dir, PosixFilePermissions.fromString("rwx------")): Unit
+    ):
+      Files.setPosixFilePermissions(dir, PosixFilePermissions.fromString("r-x------"))
+      assume(!Files.isWritable(dir), "this account can write into a read-only directory (root?)")
+      Managed.use(fixture()): src =>
+        Images.write(bad, src).leftOrFail match
+          case CvError.EncodeFailed(path, details) =>
+            assertEquals(path, bad)
+            assertEquals(details, "the destination is not writable")
+          case other => fail(s"expected EncodeFailed, got $other", other)
 
   test("write with an unknown extension is EncodeFailed — the throwing failure mode"):
     val bad = suiteTempDirectory("scalacv-images").resolve("out.notaformat").toString
@@ -222,17 +239,15 @@ class ImagesTest extends SuiteTempDirectories:
     Cleanup.releasingAfter(Files.deleteIfExists(huge): Unit):
       Using.resource(RandomAccessFile(huge.toFile, "rw"))(_.setLength(3L << 30))
       assume(Files.size(huge) == (3L << 30), "this filesystem did not produce a 3 GB sparse file")
-      Images.read(huge.toString) match
-        case Left(e: CvError.DecodeFailed) => assert(e.getMessage.contains("2 GB"), e.getMessage)
-        case Left(other) => fail(s"expected DecodeFailed, got $other", other)
-        case Right(m) => m.release(); fail("a 3 GB file must not decode to a usable Mat")
+      Images.read(huge.toString).leftOrFail match
+        case e: CvError.DecodeFailed => assert(e.getMessage.contains("2 GB"), e.getMessage)
+        case other => fail(s"expected DecodeFailed, got $other", other)
 
   test("decode of garbage is a Left"):
     val garbage = Array.tabulate(64)(i => (i * 7).toByte)
-    Images.decode(garbage) match
-      case Right(m) => m.release(); fail("garbage must not decode to a usable Mat")
-      case Left(_: CvError.DecodeFailed) => ()
-      case Left(other) => fail(s"expected DecodeFailed, got $other", other)
+    Images.decode(garbage).leftOrFail match
+      case _: CvError.DecodeFailed => ()
+      case other => fail(s"expected DecodeFailed, got $other", other)
 
   test("decode of an empty array is a Left"):
     Images.decode(Array.empty[Byte]).leftOrFail match

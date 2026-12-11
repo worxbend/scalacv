@@ -113,8 +113,13 @@ final class Image private (private val handle: Managed[Mat]) extends AutoCloseab
 
   // -- Transforms: consume this Image, return a fresh one ------------------------------------------
 
-  /** Converts to single-channel greyscale (from BGR). */
-  def gray: Image = convert(ColorConversion.BgrToGray)
+  /** Converts to single-channel greyscale: BGR or BGRA input is converted, single-channel input comes back as
+    * an owned copy.
+    *
+    * @throws IllegalArgumentException
+    *   if the image has 2 channels, which have no greyscale conversion.
+    */
+  def gray: Image = transform(Mats.grayscale)
 
   /** Converts between colour spaces; the channel count follows the conversion. */
   def convert(conversion: ColorConversion): Image = transform(_.cvtColor(conversion))
@@ -487,6 +492,9 @@ final class Image private (private val handle: Managed[Mat]) extends AutoCloseab
 
   /** Draws an axis-aligned rectangle. Pass [[Thickness.Filled]] for a solid block. `color` defaults to
     * `Scalar.White` like the other geometry primitives.
+    *
+    * @throws IllegalArgumentException
+    *   as the mid-level `drawRect`: if the image is empty, or `rect`'s far edge exceeds `Int` range.
     */
   def drawRect(rect: Rect, color: Scalar = Scalar.White, thickness: Thickness = Thickness.Default): Image =
     paint(_.drawRect(rect, color, thickness))
@@ -530,6 +538,10 @@ final class Image private (private val handle: Managed[Mat]) extends AutoCloseab
   /** Draws every rectangle in one pass — detector bounding boxes, motion regions, ROIs. `color` defaults to
     * `Scalar.Green`, the detector-overlay colour used by `markFaces`/`drawTracks` — note the difference from
     * [[drawRect]].
+    *
+    * @throws IllegalArgumentException
+    *   if `rects` is non-empty and the image is empty, or any rect's far edge exceeds `Int` range; every rect
+    *   is checked before the first is drawn.
     */
   def drawRects(
       rects: Seq[Rect],

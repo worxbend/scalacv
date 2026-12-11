@@ -82,15 +82,17 @@ object Draw:
     TextMetrics(Size.from(s), baseline(0))
 
   /** Draws every rect into `mat` with one emptiness check and one set of argument conversions, instead of
-    * repeating both per rect as a `drawRect` loop would. Pixels, messages and errors match that loop exactly;
-    * with no rects the Mat is never touched, as before. **Mutates `mat`.**
+    * repeating both per rect as a `drawRect` loop would. Pixels and messages match that loop; every rect is
+    * checked before the first is drawn, so a bad rect fails the batch without drawing part of it. With no
+    * rects the Mat is never touched. **Mutates `mat`.**
     *
     * @throws IllegalArgumentException
-    *   if `rects` is non-empty and `mat` is empty.
+    *   if `rects` is non-empty and `mat` is empty, or any rect's far edge exceeds `Int` range.
     */
   private[scalacv] def drawRectsInto(mat: Mat, rects: Seq[Rect], color: Scalar, thickness: Thickness): Unit =
     if rects.nonEmpty then
       Preconditions.requireNonEmpty("drawRect", mat)
+      rects.foreach(Preconditions.requireRasterRect("drawRect", _))
       val cvColor = color.toCv
       val cvThickness = thickness.cvValue
       val cvLineType = LineType.Connected8.cvValue
@@ -161,7 +163,7 @@ extension (mat: Mat)
     * Pass [[Thickness.Filled]] for a solid block — useful as a label background or for building a mask.
     *
     * @throws IllegalArgumentException
-    *   if the receiver Mat is empty.
+    *   if the receiver Mat is empty, or `rect`'s far edge (`x + width` or `y + height`) exceeds `Int` range.
     */
   def drawRect(
       rect: Rect,
@@ -170,6 +172,7 @@ extension (mat: Mat)
       lineType: LineType = LineType.Connected8
   ): Unit =
     Preconditions.requireNonEmpty("drawRect", mat)
+    Preconditions.requireRasterRect("drawRect", rect)
     Cv.orThrow("rectangle")(
       Imgproc.rectangle(mat, rect.toCv, color.toCv, thickness.cvValue, lineType.cvValue)
     )
@@ -231,12 +234,12 @@ extension (mat: Mat)
 
   /** Draws a connected run of line segments through `points`. **Mutates the receiver.**
     *
+    * An empty `points` draws nothing rather than failing: a polyline is frequently the result of a filter,
+    * and filtering everything out is a legitimate outcome, not a programming error.
+    *
     * @param closed
     *   whether to draw the closing edge from the last point back to the first. Defaults to `true`, matching
     *   what [[Contour]] and polygon data mean.
-    *
-    * An empty `points` draws nothing rather than failing: a polyline is frequently the result of a filter,
-    * and filtering everything out is a legitimate outcome, not a programming error.
     *
     * @throws IllegalArgumentException
     *   if the receiver Mat is empty, or any point is not finite or exceeds `Int` range.

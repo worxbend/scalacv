@@ -110,6 +110,11 @@ object Calibration:
     * result, not a failure — the same reason [[Tracker.update]] and the detectors return `Option`/`Seq`. It
     * is [[fromChessboard]], where too few boards or a non-converging solver *is* a failure, that returns
     * `Either[`[[CvError.CalibrationFailed]]`, _]`.
+    *
+    * @throws IllegalArgumentException
+    *   if `image` has 2 channels (neither grey nor convertible to grey).
+    * @throws CvError.NativeCall
+    *   if the grey conversion of `image` fails natively.
     */
   def findCorners(image: Image, pattern: ChessboardPattern): Option[Seq[Point]] =
     detectIn(image.mat, pattern).map: corners =>
@@ -130,7 +135,9 @@ object Calibration:
     *   how many good views to require. Three is the practical floor; ten-plus from varied angles is where the
     *   numbers get trustworthy.
     * @throws IllegalArgumentException
-    *   if `minViews` is below 1.
+    *   if `minViews` is below 1, or a view has 2 channels (neither grey nor convertible to grey).
+    * @throws CvError.NativeCall
+    *   if a view's grey conversion or the staging of the board's object points fails natively.
     */
   def fromChessboard(
       views: Seq[Image],

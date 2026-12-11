@@ -5,6 +5,7 @@ import scala.util.Using
 import org.opencv.core.{CvType, Mat, Point as CvPoint, Scalar as CvScalar}
 import org.opencv.imgproc.Imgproc
 
+import scalacv.Rejects.rejects
 import scalacv.TestEither.orFail
 
 /** Fixtures are drawn, not loaded. There is no test image in this repo by design, and a synthetic one is also
@@ -215,7 +216,7 @@ class ContoursTest extends munit.FunSuite:
       val full = canvas.get.findContours(approximation = ContourApproximation.None).head
       assert(full.points.size > 4, s"expected the full chain, got ${full.points.size}")
       assertEquals(full.approx(epsilon = 2.0).points.size, 4)
-      intercept[IllegalArgumentException](full.approx(epsilon = -1))
+      rejects("approx epsilon cannot be negative")(full.approx(epsilon = -1))
 
   test("Mats.blobs matches the findContours bounding boxes, filtered by area and sorted largest first"):
     Using.resource(Managed(blackCanvas())): canvas =>

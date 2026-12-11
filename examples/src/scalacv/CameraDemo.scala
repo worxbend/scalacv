@@ -6,7 +6,7 @@ import scala.util.Using
 
 /** The high-level [[Camera]] / [[Recorder]] API end to end, headless: synthesise a short clip, then read it
   * back and pipe every frame through an edge transform into a new video. A real webcam is the same code with
-  * `Camera.using(0)` in place of `Camera.usingFile(clip)`.
+  * `Camera.using(0)` in place of `Camera.usingFile(clipPath)`.
   */
 @main def cameraDemo(): Unit =
   OpenCv.load()
@@ -18,14 +18,12 @@ import scala.util.Using
   val dir = Files.createTempDirectory("scalacv-camera-demo")
   val clipPath = dir.resolve("clip.avi")
   val edgesPath = dir.resolve("edges.avi")
-  val clip = clipPath.toString
-  val edges = edgesPath.toString
 
   Cleanup.releasingEachAfter(Seq(clipPath, edgesPath, dir))(Files.deleteIfExists(_): Unit):
     // 1. Record `frameCount` synthetic frames (a circle sweeping across the frame) with the built-in MJPG
     //    codec. A failed write throws inside `Recorder.using`, which folds it into the `Left` that skips step 2.
     val recorded =
-      Recorder.using(clip, Size(width, height), fps = fps, codec = Codec.Mjpg): rec =>
+      Recorder.using(clipPath, Size(width, height), fps = fps, codec = Codec.Mjpg, color = true): rec =>
         for i <- 0 until frameCount do
           val frame = Image
             .blank(width, height, Scalar(30, 30, 30))
@@ -35,11 +33,11 @@ import scala.util.Using
     // 2. Read it back and pipe each frame through an edge transform into a second clip.
     val written = recorded.flatMap: _ =>
       Camera
-        .usingFile(clip)(
-          _.recordTo(edges, codec = Codec.Mjpg)(_.gray.canny(60, 180).convert(ColorConversion.GrayToBgr))
+        .usingFile(clipPath)(
+          _.recordTo(edgesPath)(_.gray.canny(60, 180).convert(ColorConversion.GrayToBgr))
         )
         .flatten
 
     written match
-      case Right(n) => println(s"OK: wrote $n edge frames to $edges")
+      case Right(n) => println(s"OK: wrote $n edge frames to $edgesPath")
       case Left(err) => println(s"pipeline failed: ${err.getMessage}")

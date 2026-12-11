@@ -13,7 +13,7 @@ from pathlib import Path
 import subprocess
 import tempfile
 
-from release_modules import MODULES, ROOT, pathref
+from release_modules import CENTRAL, MODULES, ROOT, pathref
 BASELINES = {
     "v0.4.0": "3714fc10c1272fa29c23de22b35f2cf004c64d10",
     "v0.4.1": "ce99927559701a72702cd887a90821fb847fdb73",
@@ -32,7 +32,7 @@ def run(*args, cwd=ROOT, **kwargs):
 def checker(work):
     jar = work / "japicmp.jar"
     run("curl", "--fail", "--location", "--retry", "3", "--output", jar,
-        f"https://repo.maven.apache.org/maven2/com/github/siom79/japicmp/japicmp/{VERSION}/"
+        f"{CENTRAL}/com/github/siom79/japicmp/japicmp/{VERSION}/"
         f"japicmp-{VERSION}-jar-with-dependencies.jar")
     if hashlib.sha256(jar.read_bytes()).hexdigest() != SHA256:
         raise RuntimeError("japicmp checksum mismatch")
@@ -112,6 +112,32 @@ def cached_outputs(checkout):
     return result
 
 
+def checkout_baseline(tag, expected, work):
+    """A fresh local clone of `tag` at its pinned commit `expected`, under `work`."""
+    actual = run("git", "rev-parse", f"{tag}^{{commit}}", capture_output=True, text=True).stdout.strip()
+    if actual != expected:
+        raise RuntimeError(f"baseline {tag}: expected {expected}, got {actual}")
+    checkout = work / tag
+    # A separate local clone preserves VcsVersion's required Git metadata without
+    # changing the user's checkout, refs, index or worktree registration.
+    run("git", "clone", "--shared", "--no-checkout", ROOT, checkout)
+    run("git", "checkout", "--detach", expected, cwd=checkout)
+    return checkout
+
+
+def compare_module(tool, tag, module, baseline, current, work):
+    """Run japicmp on one module's `tag` jar against its current jar; True when it is compatible."""
+    old, old_cp = baseline[module]
+    new, new_cp = current[module]
+    report = work / f"{tag}-{module}.log"
+    with report.open("w") as log:
+        result = subprocess.run(command(tool, old, new, old_cp, new_cp), stdout=log, stderr=subprocess.STDOUT)
+    print(f"{tag} -> current {module}: exit {result.returncode}; {report}", flush=True)
+    if result.returncode:
+        print(report.read_text(), flush=True)
+    return result.returncode == 0
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--self-test", action="store_true")
@@ -125,24 +151,9 @@ def main():
     current = outputs(ROOT)
     failed = []
     for tag, expected in BASELINES.items():
-        actual = run("git", "rev-parse", f"{tag}^{{commit}}", capture_output=True, text=True).stdout.strip()
-        if actual != expected:
-            raise RuntimeError(f"baseline {tag}: expected {expected}, got {actual}")
-        checkout = work / tag
-        # A separate local clone preserves VcsVersion's required Git metadata without
-        # changing the user's checkout, refs, index or worktree registration.
-        run("git", "clone", "--shared", "--no-checkout", ROOT, checkout)
-        run("git", "checkout", "--detach", expected, cwd=checkout)
-        baseline = outputs(checkout)
+        baseline = outputs(checkout_baseline(tag, expected, work))
         for module in MODULES:
-            old, old_cp = baseline[module]
-            new, new_cp = current[module]
-            report = work / f"{tag}-{module}.log"
-            with report.open("w") as log:
-                result = subprocess.run(command(tool, old, new, old_cp, new_cp), stdout=log, stderr=subprocess.STDOUT)
-            print(f"{tag} -> current {module}: exit {result.returncode}; {report}", flush=True)
-            if result.returncode:
-                print(report.read_text(), flush=True)
+            if not compare_module(tool, tag, module, baseline, current, work):
                 failed.append(f"{tag}/{module}")
     if failed:
         raise SystemExit("Binary compatibility failed: " + ", ".join(failed))

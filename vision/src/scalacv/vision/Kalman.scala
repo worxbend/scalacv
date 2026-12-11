@@ -24,7 +24,7 @@ final class Kalman private (private val handle: Managed[KalmanFilter]) extends A
     */
   def predict(): Point =
     val filter = handle.get
-    Managed.use(Cv.orThrow("KalmanFilter.predict")(filter.predict()))(position)
+    Cv.orThrow("KalmanFilter.predict")(Managed.use(filter.predict())(position))
 
   /** Folds `measurement` into the model and returns the corrected (smoothed) position.
     *

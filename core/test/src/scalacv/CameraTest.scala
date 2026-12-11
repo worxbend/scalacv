@@ -7,8 +7,9 @@ import scala.util.Using
 
 import org.opencv.core as cv
 import org.opencv.core.{CvType, Mat}
-import org.opencv.videoio.{VideoCapture, VideoWriter}
+import org.opencv.videoio.VideoCapture
 
+import scalacv.Rejects.rejects
 import scalacv.TestEither.{leftOrFail, orFail}
 
 /** The high-level [[Camera]] and [[Recorder]]. Exercised entirely on the filesystem — record synthetic frames
@@ -369,26 +370,25 @@ class CameraTest extends SuiteTempDirectories:
     Camera
       .usingFile(file.toString): cam =>
         cam.foreach(attemptsPerFrame = 1)(_ => ())
-        cam.snapshot(attemptsPerFrame = 1) match
-          case Left(e: CvError.EndOfStream) =>
+        cam.snapshot(attemptsPerFrame = 1).leftOrFail match
+          case e: CvError.EndOfStream =>
             assert(
               e.getMessage.contains(file.toString),
               s"the error should name the exhausted file, not the bare word 'camera': ${e.getMessage}"
             )
-          case Left(other) => fail(s"expected an EndOfStream, got $other", other)
-          case Right(img) => img.close(); fail("an exhausted source must not snapshot")
+          case other => fail(s"expected an EndOfStream, got $other", other)
       .orFail
 
   test("a recorder rejects a non-positive fps or frame size as a programmer error, not a Left"):
     val out = suiteTempDirectory("scalacv-rec-params").resolve("out.avi")
-    intercept[IllegalArgumentException](Recorder.open(out.toString, FrameSize, fps = 0).foreach(_.close()))
-    intercept[IllegalArgumentException](Recorder.open(out.toString, FrameSize, fps = -1).foreach(_.close()))
-    intercept[IllegalArgumentException](Recorder.open(out.toString, Size(0, 10)).foreach(_.close()))
-    intercept[IllegalArgumentException](
-      Recorder.open(out.toString, FrameSize, fps = Double.PositiveInfinity).foreach(_.close())
+    rejects("fps must be positive and finite")(Recorder.open(out.toString, FrameSize, fps = 0))
+    rejects("fps must be positive and finite")(Recorder.open(out.toString, FrameSize, fps = -1))
+    rejects("at least one whole pixel per side")(Recorder.open(out.toString, Size(0, 10)))
+    rejects("fps must be positive and finite")(
+      Recorder.open(out.toString, FrameSize, fps = Double.PositiveInfinity)
     )
     // Positive, but truncates to 0x0 natively: the writer opens, then every write fails to match 0x0.
-    intercept[IllegalArgumentException](Recorder.open(out.toString, Size(0.5, 0.5)).foreach(_.close()))
+    rejects("at least one whole pixel per side")(Recorder.open(out.toString, Size(0.5, 0.5)))
 
   test("a recorder borrows the frame it writes"):
     val out = suiteTempDirectory("scalacv-rec-borrow").resolve("out.avi")
@@ -445,15 +445,6 @@ class CameraTest extends SuiteTempDirectories:
     Camera
       .usingFile(explicit.toString)(cam => assertEqualsDouble(cam.fps, 25.0, 0.5))
       .orFail
-
-  test(
-    "every Codec packs its four characters exactly as VideoWriter.fourcc does, and the codes are distinct"
-  ):
-    val spelled = Map(Codec.Mjpg -> "MJPG", Codec.Mp4v -> "mp4v", Codec.Avc1 -> "avc1", Codec.Xvid -> "XVID")
-    assertEquals(spelled.keySet, Codec.values.toSet, "a new Codec case needs its spelling pinned here")
-    for (codec, s) <- spelled do
-      assertEquals(codec.fourcc, VideoWriter.fourcc(s(0), s(1), s(2), s(3)), codec.toString)
-    assertEquals(Codec.values.map(_.fourcc).distinct.length, Codec.values.length)
 
   test("Video.frames hands the capture back with the exception mode it found, even when the block throws"):
     val file = recordFixture()

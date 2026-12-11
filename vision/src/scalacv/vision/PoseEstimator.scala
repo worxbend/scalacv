@@ -191,8 +191,8 @@ extension (img: Image)
     * @param swapRB
     *   whether to swap the first and third channels — `true` feeds this BGR image to an RGB-trained model.
     * @throws IllegalArgumentException
-    *   if this image is empty, or the output tensor is malformed in a way [[PoseEstimator.decode]] treats as
-    *   a caller error.
+    *   if this image is empty, `inputSize` truncates to a zero extent, `net` has no layers, or the output
+    *   tensor is malformed in a way [[PoseEstimator.decode]] treats as a caller error.
     * @throws CvError.NativeCall
     *   if inference fails, or the output does not match `layout` and `topology` (see
     *   [[PoseEstimator.decode]]).

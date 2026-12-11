@@ -24,8 +24,8 @@ import scalacv.*
   */
 final class TextMetricCache(
     backend: TextMeasurer,
-    val maxEntries: Int = 256,
-    val maxChars: Int = 16384
+    val maxEntries: Int = TextMetricCache.DefaultMaxEntries,
+    val maxChars: Int = TextMetricCache.DefaultMaxChars
 ) extends TextMeasurer:
   require(maxEntries >= 0, s"maxEntries must be non-negative, got $maxEntries")
   require(maxChars >= 0, s"maxChars must be non-negative, got $maxChars")
@@ -65,6 +65,12 @@ final class TextMetricCache(
   }
 
 object TextMetricCache:
+
+  /** The default limit on retained metric keys. */
+  val DefaultMaxEntries: Int = 256
+
+  /** The default limit on retained text, in UTF-16 code units. */
+  val DefaultMaxChars: Int = 16384
 
   /** `LinkedHashMap`'s default sizing: the cache grows on demand up to its limits. */
   private val InitialCapacity = 16

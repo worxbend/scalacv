@@ -149,7 +149,8 @@ class GraphicsCachingTest extends munit.FunSuite:
       val tasks = (1 to 32).map { _ =>
         executor.submit(new Callable[TextMetrics]:
           def call(): TextMetrics =
-            assert(start.await(5, TimeUnit.SECONDS))
+            // No munit assert on a worker: munit locks the suite to evaluate one, serializing this race.
+            if !start.await(5, TimeUnit.SECONDS) then throw IllegalStateException("start gate timed out")
             cache.measure("same", Font.Simplex, 1))
       }
       start.countDown()

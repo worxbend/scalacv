@@ -38,12 +38,22 @@ object Animation:
     try Files.deleteIfExists(Path.of(path)): Unit
     catch case NonFatal(e) => cause.addSuppressed(e)
 
-  /** Frame `i` as the picture `frame(i)` drawn on a fresh `width`×`height` `background` canvas, owned by the
-    * caller.
-    */
+  /** OpenCV's GIF loop count that repeats the animation forever. */
+  private val GifLoopForever = 0
+
+  /** GIF loop count that plays the animation once. */
+  private val GifPlayOnce = 1
+
+  /** Converts a frame rate in frames per second to a per-frame duration in milliseconds. */
+  private val MillisPerSecond = 1000.0
+
+  /** Rejects a negative frame count, naming the parameter `name`. */
   private def requireFrameCount(name: String, n: Int): Unit =
     require(n >= 0, s"$name cannot be negative, got $n")
 
+  /** Frame `i` as the picture `frame(i)` drawn on a fresh `width`×`height` `background` canvas, owned by the
+    * caller.
+    */
   private def renderer(width: Int, height: Int, background: Color)(frame: Int => Picture): Int => Image =
     i => frame(i).render(width, height, background)
 
@@ -266,9 +276,9 @@ object Animation:
   ): Either[CvError, Long] =
     Cv.attempt(s"imwriteanimation('$path')") {
       Managed(CvAnimation()).use: anim =>
-        anim.set_loop_count(if loop then 0 else 1)
+        anim.set_loop_count(if loop then GifLoopForever else GifPlayOnce)
         anim.set_frames(ArrayList[Mat](images.map(_.mat).asJava))
-        val durationMs = math.max(1L, math.min(Int.MaxValue.toLong, math.round(1000.0 / fps))).toInt
+        val durationMs = math.max(1L, math.min(Int.MaxValue.toLong, math.round(MillisPerSecond / fps))).toInt
         Managed.use(MatOfInt()): durations =>
           durations.fromArray(Array.fill(images.size)(durationMs)*)
           anim.set_durations(durations)

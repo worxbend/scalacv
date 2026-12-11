@@ -151,6 +151,8 @@ final class scalacv.Camera
   def recordTo$default$3(): scalacv.Codec
   def recordTo$default$4(): int
   def recordTo(java.lang.String, double, scalacv.Codec, int, scala.Function1<scalacv.Image, scalacv.Image>): scala.util.Either<scalacv.CvError, java.lang.Object>
+  def recordTo(java.nio.file.Path, double, scalacv.Codec, int, scala.Function1<scalacv.Image, scalacv.Image>): scala.util.Either<scalacv.CvError, java.lang.Object>
+  def recordTo(java.nio.file.Path, scala.Function1<scalacv.Image, scalacv.Image>): scala.util.Either<scalacv.CvError, java.lang.Object>
   def size(): scalacv.Size
   def snapshot$default$1(): int
   def snapshot(int): scala.util.Either<scalacv.CvError, scalacv.Image>
@@ -571,6 +573,7 @@ final class scalacv.Managed.Scope
   def <init>(scala.util.Using$Manager): void
   def adopt<A>(scalacv.Managed<A>): A
   def apply<A>(A, scalacv.Releasable<A>): A
+  def closing<A extends java.lang.AutoCloseable>(A): A
 final class scalacv.Managed<A>
   extends java.lang.Object
   implements java.lang.AutoCloseable
@@ -1771,6 +1774,7 @@ object scalacv.Preconditions
   extends java.lang.Object
   implements java.io.Serializable
   def MaxKernelRadius(): int
+  def MaxSobelKernel(): int
   def inRasterRange(scalacv.Point): boolean
   def isImageChannelCount(int): boolean
   def kernelSide$default$3(): java.lang.String
@@ -1786,6 +1790,7 @@ object scalacv.Preconditions
   def requireNonEmpty(java.lang.String, org.opencv.core.Mat): void
   def requireRasterPoint(java.lang.String, java.lang.String, scalacv.Point): void
   def requireRasterPoints(java.lang.String, scala.collection.immutable.Seq<scalacv.Point>): void
+  def requireRasterRect(java.lang.String, scalacv.Rect): void
 object scalacv.Recorder
   extends java.lang.Object
   implements java.io.Serializable

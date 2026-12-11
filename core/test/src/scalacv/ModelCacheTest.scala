@@ -43,7 +43,12 @@ class ModelCacheTest extends munit.FunSuite:
     val release = new CountDownLatch(1)
     val executor = Executors.newCachedThreadPool()
     val server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0)
-    try
+    def stopServer(): Unit =
+      release.countDown()
+      server.stop(0)
+      executor.shutdownNow()
+      assert(executor.awaitTermination(TimeoutSeconds, TimeUnit.SECONDS))
+    Cleanup.releasingAfter(stopServer()):
       require(firstChunkBytes >= 0 && firstChunkBytes < bytes.length)
       server.setExecutor(executor)
       val serveModel =
@@ -67,11 +72,6 @@ class ModelCacheTest extends munit.FunSuite:
       )
       server.start()
       body(GatedServer(s"http://127.0.0.1:${server.getAddress.getPort}/model", requests, entered, release))
-    finally
-      release.countDown()
-      server.stop(0)
-      executor.shutdownNow()
-      assert(executor.awaitTermination(TimeoutSeconds, TimeUnit.SECONDS))
 
   private def modelAfterGate(bytes: Array[Byte], entered: CountDownLatch, release: CountDownLatch)(
       exchange: HttpExchange
@@ -112,7 +112,12 @@ class ModelCacheTest extends munit.FunSuite:
         val ready = new CountDownLatch(12)
         val start = new CountDownLatch(1)
         val spec = ModelSpec("model.bin", Seq(url), hash(bytes))
-        try
+        def stopPool(): Unit =
+          start.countDown()
+          release.countDown()
+          pool.shutdownNow()
+          assert(pool.awaitTermination(TimeoutSeconds, TimeUnit.SECONDS))
+        Cleanup.releasingAfter(stopPool()):
           val jobs = (0 until 12).map: _ =>
             pool.submit(new Callable[Either[CvError, Path]]:
               def call(): Either[CvError, Path] =
@@ -133,11 +138,6 @@ class ModelCacheTest extends munit.FunSuite:
           assertEquals(requests.get(), 1)
           assertEquals(Models.fetchCached(spec, dir.resolve("cache")), results.head)
           assertEquals(requests.get(), 1)
-        finally
-          start.countDown()
-          release.countDown()
-          pool.shutdownNow()
-          assert(pool.awaitTermination(TimeoutSeconds, TimeUnit.SECONDS))
 
   private def contendingFetches(
       first: ModelSpec,
@@ -152,7 +152,14 @@ class ModelCacheTest extends munit.FunSuite:
     val owner = new Thread(ownerJob, "model-cache-owner")
     val waiter = new Thread(waiterJob, "model-cache-waiter")
     owner.start()
-    try
+    def stopCallers(): Unit =
+      release.countDown()
+      owner.interrupt()
+      waiter.interrupt()
+      owner.join(TimeoutMillis)
+      waiter.join(TimeoutMillis)
+      assert(!owner.isAlive && !waiter.isAlive, "cache callers did not terminate")
+    Cleanup.releasingAfter(stopCallers()):
       val downloading = entered.await(TimeoutSeconds, TimeUnit.SECONDS)
       assert(downloading, "first download did not reach the response gate")
       waiter.start()
@@ -167,13 +174,6 @@ class ModelCacheTest extends munit.FunSuite:
       val a = ownerJob.get(15, TimeUnit.SECONDS)
       val b = waiterJob.get(15, TimeUnit.SECONDS)
       (a.orFail, b.orFail)
-    finally
-      release.countDown()
-      owner.interrupt()
-      waiter.interrupt()
-      owner.join(TimeoutMillis)
-      waiter.join(TimeoutMillis)
-      assert(!owner.isAlive && !waiter.isAlive, "cache callers did not terminate")
 
   test("distinct digests sharing a persistent lock stripe both succeed under contention"):
     withDirectory: dir =>
@@ -339,7 +339,10 @@ class ModelCacheTest extends munit.FunSuite:
         val processes = ready.map(path =>
           child(dir, "fetch", root.toString, url, hash(bytes), path.toString, gate.toString)
         )
-        try
+        def stopProcesses(): Unit =
+          release.countDown()
+          Cleanup.releaseAll(processes)(stop)
+        Cleanup.releasingAfter(stopProcesses()):
           awaitCondition(ready.forall(Files.exists(_)))
           Files.createFile(gate)
           assert(entered.await(TimeoutSeconds, TimeUnit.SECONDS))
@@ -350,9 +353,6 @@ class ModelCacheTest extends munit.FunSuite:
             assertEquals(process.exitValue(), 0)
           assertEquals(requests.get(), 1)
           assertEquals(lockFileCount(root), 1L)
-        finally
-          release.countDown()
-          processes.foreach(stop)
 
   test("interruption while waiting on another process's file lock propagates with the flag restored"):
     withDirectory: dir =>
@@ -363,22 +363,23 @@ class ModelCacheTest extends munit.FunSuite:
       val ready = dir.resolve("ready")
       val process = child(dir, "lock", lock.toString, ready.toString)
       var worker: Option[Thread] = None
-      try
-        awaitCondition(Files.exists(ready))
-        val (thread, outcome) = cancelling { Models.fetchCached(spec, root); () }
-        worker = Some(thread)
-        awaitCondition(
-          thread.getStackTrace.exists(frame =>
-            frame.getClassName.contains("FileChannelImpl") && frame.getMethodName == "lock"
-          )
-        )
-        interrupted(thread, outcome)
-        assert(Files.exists(lock))
-        assert(!Files.exists(root.resolve("sha256")))
-      finally
+      def stopProcess(): Unit =
         worker.foreach(_.interrupt())
         stop(process)
-        worker.foreach(_.join(TimeoutMillis))
+      // Nested so the worker is joined even when stopping the lock-holding process fails.
+      Cleanup.releasingAfter(worker.foreach(_.join(TimeoutMillis))):
+        Cleanup.releasingAfter(stopProcess()):
+          awaitCondition(Files.exists(ready))
+          val (thread, outcome) = cancelling { Models.fetchCached(spec, root); () }
+          worker = Some(thread)
+          awaitCondition(
+            thread.getStackTrace.exists(frame =>
+              frame.getClassName.contains("FileChannelImpl") && frame.getMethodName == "lock"
+            )
+          )
+          interrupted(thread, outcome)
+          assert(Files.exists(lock))
+          assert(!Files.exists(root.resolve("sha256")))
       Models.fetchCached(spec, root).orFail
 
   test("interruption cleans a download and a JVM lock waiter without trying a second mirror"):
@@ -422,7 +423,12 @@ class ModelCacheTest extends munit.FunSuite:
         val target = Files.writeString(entry.resolve(spec.fileName), "existing corrupt target")
         def parts: List[Path] = partFiles(root)
         val (caller, outcome) = cancelling { Models.fetchCached(spec, root); () }
-        try
+        def stopCaller(): Unit =
+          caller.interrupt()
+          release.countDown()
+          caller.join(TimeoutMillis)
+          assert(!caller.isAlive, "cancelled download caller did not terminate")
+        Cleanup.releasingAfter(stopCaller()):
           val flushed = entered.await(TimeoutSeconds, TimeUnit.SECONDS)
           assert(flushed, "server did not flush the first body chunk")
           awaitCondition(parts.exists(path => Files.size(path) > 0) || !caller.isAlive)
@@ -444,11 +450,6 @@ class ModelCacheTest extends munit.FunSuite:
           assertEquals(requests.get(), 2)
           assertEquals(mirrors.get(), 0)
           assertEquals(parts, Nil)
-        finally
-          caller.interrupt()
-          release.countDown()
-          caller.join(TimeoutMillis)
-          assert(!caller.isAlive, "cancelled download caller did not terminate")
 
   test("every hit rehashes even same-size same-mtime tampering; roots remain separate namespaces"):
     withDirectory: dir =>
@@ -538,7 +539,11 @@ class ModelCacheTest extends munit.FunSuite:
   private def withRawServer[A](handle: HttpExchange => Unit)(body: Int => A): A =
     val executor = Executors.newCachedThreadPool()
     val server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0)
-    try
+    def stopServer(): Unit =
+      server.stop(0)
+      executor.shutdownNow()
+      assert(executor.awaitTermination(TimeoutSeconds, TimeUnit.SECONDS))
+    Cleanup.releasingAfter(stopServer()):
       server.setExecutor(executor)
       server.createContext(
         "/",
@@ -548,10 +553,6 @@ class ModelCacheTest extends munit.FunSuite:
       )
       server.start()
       body(server.getAddress.getPort)
-    finally
-      server.stop(0)
-      executor.shutdownNow()
-      assert(executor.awaitTermination(TimeoutSeconds, TimeUnit.SECONDS))
 
   test("legacy fetch rejects escaping, absolute and nested file names before touching the filesystem"):
     withDirectory: dir =>

@@ -9,7 +9,16 @@ import scalacv.*
  * canonical 3D face model — no extra model file, reusing what [[FaceDetect]] already gives you.
  */
 
-/** Head orientation in degrees — the classic yaw / pitch / roll. */
+/** Head orientation in degrees — the classic yaw / pitch / roll, read by `RQDecomp3x3` from the
+  * face-to-camera rotation.
+  *
+  * @param yaw
+  *   rotation about the camera's vertical axis (Y, image-down), in degrees.
+  * @param pitch
+  *   rotation about the camera's horizontal axis (X, image-right), in degrees.
+  * @param roll
+  *   rotation about the camera's optical axis (Z), in degrees.
+  */
 final case class HeadPose(yaw: Double, pitch: Double, roll: Double)
 
 /** Head-pose estimation from a detected [[Face]]'s five landmarks, via `solvePnP` against a canonical 3D face
@@ -59,6 +68,9 @@ object HeadPose:
     * centre, no lens distortion. That is the library's one uncalibrated guess, shared with `Ar` and
     * `Localizer`, so the angles agree with anything else built on `approx`. Enough for "looking left / up /
     * tilted"; pass real [[Intrinsics]] when you have them.
+    *
+    * @throws IllegalArgumentException
+    *   if `imageSize` is not positive in both extents.
     */
   def estimate(face: Face, imageSize: Size): Option[HeadPose] =
     estimate(face, Intrinsics.approx(imageSize))

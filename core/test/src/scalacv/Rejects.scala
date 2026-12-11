@@ -8,8 +8,11 @@ package scalacv
   */
 object Rejects:
 
+  import TestResources.closeIfCloseable
+
   /** Runs `body`, failing the test at the caller's location unless it throws an `IllegalArgumentException`
-    * whose message contains `fragment`.
+    * whose message contains `fragment`. A value `body` returns instead is closed when it holds a resource, so
+    * the unexpected success does not leak it.
     */
   def rejects(fragment: String)(body: => Any)(using loc: munit.Location): Unit =
     val outcome =
@@ -17,7 +20,8 @@ object Rejects:
       catch case rejection: IllegalArgumentException => Left(String.valueOf(rejection.getMessage))
     outcome match
       case Right(value) =>
-        throw new munit.FailException(s"expected a rejection mentioning '$fragment', got $value", loc)
+        Cleanup.releasingAfter(closeIfCloseable(value)):
+          throw new munit.FailException(s"expected a rejection mentioning '$fragment', got $value", loc)
       case Left(message) if !message.contains(fragment) =>
         throw new munit.FailException(s"expected a rejection mentioning '$fragment', got '$message'", loc)
       case Left(_) => ()

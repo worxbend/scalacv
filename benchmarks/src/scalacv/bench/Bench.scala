@@ -5,9 +5,9 @@ import java.util.Arrays
 
 import scala.jdk.CollectionConverters.*
 
-import org.opencv.core.Core
+import org.opencv.core.{Core, Mat}
 
-import scalacv.Cleanup
+import scalacv.{Cleanup, Managed}
 
 /** A small, honest micro-benchmark harness.
   *
@@ -47,6 +47,11 @@ object Bench:
       case a: Array[Int] => Arrays.hashCode(a).toLong
       case other => other.hashCode.toLong
     sink ^= h
+
+  /** Consumes a timed run's output and frees it exactly once, so every compared shape pays the same blackhole
+    * and release.
+    */
+  def consume(out: Managed[Mat]): Unit = out.use(m => blackhole(m.rows))
 
   final case class Result(name: String, meanNs: Double, stdDevNs: Double, n: Int):
     /** 95% confidence half-width on the mean (normal approximation). */
@@ -108,10 +113,6 @@ object Bench:
     /** The count for a frame `width` wide. */
     def at(width: Int): Int =
       if width >= BenchImages.Uhd.width then uhd else if width >= BenchImages.FullHd.width then fhd else vga
-
-  /** The iteration count for a frame `width` wide; see [[FrameIterations]]. */
-  def iterationsFor(width: Int, uhd: Int, fhd: Int, vga: Int): Int =
-    FrameIterations(uhd, fhd, vga).at(width)
 
   /** [[measure]] for a frame `width` wide: `counts.at(width)` timed iterations after a third as many warmup
     * ones.

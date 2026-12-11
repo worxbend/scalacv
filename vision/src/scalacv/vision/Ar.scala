@@ -177,6 +177,8 @@ extension (img: Image)
     * `markerLength` is the tag's real side length (metres, conventionally); `intrinsics` is the camera model
     * ([[Intrinsics.approx]] if you have not calibrated). Markers the solver declines are dropped.
     *
+    * @throws IllegalArgumentException
+    *   if a marker is found and `markerLength` is not finite and positive.
     * @throws CvError.NativeCall
     *   if `solvePnP` fails natively for any marker (see [[Ar.estimatePose]]).
     */

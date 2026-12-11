@@ -16,7 +16,7 @@ private[vision] object NativeFactory:
   def create[A <: AnyRef](operation: String, missing: => String)(make: => A): Either[CvError, A] =
     Cv.attempt(operation)(make)
       .flatMap: native =>
-        if native == null then Left(ModelOutput.mismatch(operation, missing))
+        if native == null then Left(CvError.NativeCall(operation, IllegalStateException(missing)))
         else Right(native)
 
   /** [[create]] for a caller whose contract is value-or-throw: the `Left` is thrown as its [[CvError]]. */

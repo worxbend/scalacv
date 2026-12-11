@@ -143,10 +143,11 @@ class FaceRecognizerTest extends munit.FunSuite:
 
   /** Explicit landmarks keep inference independent of detector availability and synthetic-face recall. */
   private def drawFaceScene(): Image =
-    val img = Image.blank(320, 320, Scalar(200, 200, 200))
-    img.mat.drawCircle(Point(160, 160), 70, Scalar(180, 160, 150), Thickness.Filled)
-    img.mat.drawCircle(Point(135, 140), 10, Scalar.Black, Thickness.Filled)
-    img.mat.drawCircle(Point(185, 140), 10, Scalar.Black, Thickness.Filled)
-    img.mat.drawCircle(Point(160, 165), 8, Scalar(120, 100, 90), Thickness.Filled)
-    img.mat.drawLine(Point(140, 190), Point(180, 190), Scalar.Black, Thickness.Stroke(3))
-    img
+    Image
+      .blank(320, 320, Scalar(200, 200, 200))
+      .paint: m =>
+        m.drawCircle(Point(160, 160), 70, Scalar(180, 160, 150), Thickness.Filled)
+        m.drawCircle(Point(135, 140), 10, Scalar.Black, Thickness.Filled)
+        m.drawCircle(Point(185, 140), 10, Scalar.Black, Thickness.Filled)
+        m.drawCircle(Point(160, 165), 8, Scalar(120, 100, 90), Thickness.Filled)
+        m.drawLine(Point(140, 190), Point(180, 190), Scalar.Black, Thickness.Stroke(3))

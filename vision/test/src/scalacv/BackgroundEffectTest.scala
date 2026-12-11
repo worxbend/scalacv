@@ -229,15 +229,12 @@ class BackgroundEffectTest extends munit.FunSuite:
   /** A deterministic textured BGR frame, so every blend weight meets a distinct pixel value. */
   private def texturedScene(seed: Int): Image =
     val bytes = Array.tabulate(W * H * 3)(i => ((i * 37 + seed) ^ (i / 3 * 11)).toByte)
-    val img = Image.blank(W, H)
-    img.mat.put(0, 0, bytes): Unit
-    img
+    Image.blank(W, H).paint(_.put(0, 0, bytes): Unit)
 
   /** A horizontal-ramp mask, so the hard (feather 0) blend also sees fractional alphas. */
   private def rampMask(): Image =
-    val mask = Image.blank(W, H, Scalar.Black, channels = 1)
-    mask.mat.put(0, 0, Array.tabulate(W * H)(i => (i % W * 255 / (W - 1)).toByte)): Unit
-    mask
+    val ramp = Array.tabulate(W * H)(i => (i % W * 255 / (W - 1)).toByte)
+    Image.blank(W, H, Scalar.Black, channels = 1).paint(_.put(0, 0, ramp): Unit)
 
   private def pixelSha256(img: Image): String =
     val bytes = new Array[Byte](img.width * img.height * img.channels)

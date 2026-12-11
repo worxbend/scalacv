@@ -69,7 +69,7 @@ class VerifyPublishedTest(unittest.TestCase):
             request = call.args[0]
             self.assertEqual(f"{published.CENTRAL}/com/worxbend/scalacv_3/0.4.4/{name}", request.full_url)
             self.assertEqual({}, request.headers)
-            self.assertEqual({"timeout": 30}, call.kwargs)
+            self.assertEqual({"timeout": published.REQUEST_TIMEOUT_SECONDS}, call.kwargs)
         self.assertEqual(4, len(self.output.getvalue().splitlines()))
         self.sleep.assert_not_called()
 
@@ -85,7 +85,7 @@ class VerifyPublishedTest(unittest.TestCase):
         for code in (404, 429, 500, 502, 503, 504):
             with self.subTest(code=code):
                 self.verify([self.http_error(code)] + [self.response() for _ in self.names], times=(0, 1))
-                self.sleep.assert_called_once_with(5)
+                self.sleep.assert_called_once_with(published.RETRY_INTERVAL_SECONDS)
                 self.assertEqual(5, self.open.call_count)
 
     def test_permanent_http_error_propagates_without_sleep(self):
@@ -97,33 +97,34 @@ class VerifyPublishedTest(unittest.TestCase):
 
     def test_transport_failure_retries_then_verifies(self):
         self.verify([URLError("unavailable")] + [self.response() for _ in self.names], times=(0, 1))
-        self.sleep.assert_called_once_with(5)
+        self.sleep.assert_called_once_with(published.RETRY_INTERVAL_SECONDS)
 
     def test_mid_body_timeout_retries_then_verifies(self):
         self.verify([TimeoutError("read timed out")] + [self.response() for _ in self.names], times=(0, 1))
-        self.sleep.assert_called_once_with(5)
+        self.sleep.assert_called_once_with(published.RETRY_INTERVAL_SECONDS)
         self.assertEqual(5, self.open.call_count)
 
     def test_deadline_exhaustion_names_the_url_and_chains_http_and_transport_errors(self):
         for error in (self.http_error(503), URLError("unavailable"), TimeoutError("read timed out")):
             with self.subTest(error=error), self.assertRaisesRegex(
                     RuntimeError, r"could not fetch \S+/scalacv_3-0\.4\.4\.pom before the deadline") as caught:
-                self.verify([error], times=(10, 910))
+                self.verify([error], times=(10, 10 + published.CENTRAL_PROPAGATION_SECONDS))
             self.assertIs(error, caught.exception.__cause__)
             self.sleep.assert_not_called()
 
     def test_propagation_deadline_is_shared_across_files(self):
         error = self.http_error(404)
         with self.assertRaises(RuntimeError) as caught:
-            self.verify([self.http_error(404), self.response(), error], times=(0, 899, 901))
+            deadline = published.CENTRAL_PROPAGATION_SECONDS
+            self.verify([self.http_error(404), self.response(), error], times=(0, deadline - 1, deadline + 1))
         self.assertIs(error, caught.exception.__cause__)
         self.assertEqual(3, self.open.call_count)
-        self.sleep.assert_called_once_with(5)
+        self.sleep.assert_called_once_with(published.RETRY_INTERVAL_SECONDS)
         self.assertEqual(1, len(self.output.getvalue().splitlines()))
 
     def test_github_uses_the_shorter_deadline_and_authorized_request(self):
         with self.assertRaises(RuntimeError):
-            self.verify([self.http_error(404)], times=(0, 120),
+            self.verify([self.http_error(404)], times=(0, published.PACKAGES_PROPAGATION_SECONDS),
                         repository="https://maven.pkg.github.com/worxbend/scalacv/")
         request = self.open.call_args.args[0]
         self.assertTrue(request.headers["Authorization"].startswith("Basic "))

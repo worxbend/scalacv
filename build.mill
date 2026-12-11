@@ -268,7 +268,8 @@ trait SharedPixelHash extends JavaModule {
   def sources = Task(super.sources() :+ sharedPixelHash())
 }
 
-/** Compiles core.test's `TempDirs.scala`, `ChildJvm.scala`, `TestEither.scala` and `TestPlatform.scala` into
+/** Compiles core.test's `TempDirs.scala`, `ChildJvm.scala`, `TestEither.scala` (with the `TestResources.scala`
+  * it closes leftovers through) and `TestPlatform.scala` into
   * a test module that does not depend on core.test, so every suite deletes temp trees, starts probe JVMs,
   * unwraps results and reads platform facts one way. Same source-only sharing as [[SharedPixelHash]];
   * `TempDirs.scala` holds a munit trait, so the module must be a munit test module.
@@ -278,7 +279,10 @@ trait SharedTestSupport extends JavaModule {
     core.test.moduleDir / "src" / "scalacv" / "TempDirs.scala",
     core.test.moduleDir / "src" / "scalacv" / "ChildJvm.scala",
     core.test.moduleDir / "src" / "scalacv" / "TestEither.scala",
-    core.test.moduleDir / "src" / "scalacv" / "TestPlatform.scala"
+    core.test.moduleDir / "src" / "scalacv" / "TestResources.scala",
+    core.test.moduleDir / "src" / "scalacv" / "TestPlatform.scala",
+    core.test.moduleDir / "src" / "scalacv" / "Rejects.scala",
+    core.test.moduleDir / "src" / "scalacv" / "Rects.scala"
   )
   def sources = Task(super.sources() ++ sharedTestSupport())
 }
@@ -311,7 +315,9 @@ trait ScalacvPublishModule extends ScalacvModule with PublishModule {
   def versionScheme = Task(Some(VersionScheme.EarlySemVer))
 
   /* Project name/version, GitHub source-links and social-links on every doc jar in
-   * [[publishedModules]], so none ships to Central with an unlabelled, source-link-less Scaladoc. */
+   * [[publishedModules]], so none ships to Central with an unlabelled, source-link-less Scaladoc.
+   * scalacOptions are deliberately not appended: scaladoc 3.3.8 skips -Werror (and -Xfatal-warnings,
+   * -Wconf) as "unused scalacOptions", so they would not make doc warnings fatal. */
   def scalaDocOptions = Task(Deps.workspaceScaladocOptions(publishVersion()))
 
   // Historical JVM compatibility is gated by ci/binary-compatibility.py (japicmp 0.23.1).
@@ -405,7 +411,10 @@ object vision extends ScalacvPublishModule {
   def moduleDeps = Seq(core)
   def mvnDeps = Seq(Deps.opencvApi)
 
-  object test extends ScalaTests with ScalacvTests with SharedTestSupport
+  object test extends ScalaTests with ScalacvTests with SharedTestSupport {
+    // munit-scalacheck powers TrackingTest's IoU property, as it does core.test's invariant suite.
+    def mvnDeps = super.mvnDeps() ++ Seq(mvn"org.scalameta::munit-scalacheck:${Deps.munitScalacheck}")
+  }
 }
 
 /** The 2D graphics layer: the `Picture` scene graph, charts, GIF animation and the RGBA `Color` palette.

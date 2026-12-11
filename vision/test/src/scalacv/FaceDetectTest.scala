@@ -235,6 +235,11 @@ class FaceDetectTest extends munit.FunSuite:
         assertEquals(FaceDetect.detect(det, noise), Seq.empty)
     }
 
+  test("markFaces on no faces is a no-op that still yields a writable image"):
+    val annotated = Image.blank(160, 120, Scalar(200, 200, 200)).markFaces(Seq.empty)
+    assertEquals(annotated.width, 160)
+    annotated.bytes(".png").orFail
+
   test("scoreThreshold reaches the detector"):
     // The drawn face scores ~0.89, so it survives 0.5 (asserted above) and must not survive 0.99. Were
     // the threshold dropped on the floor between here and the constructor, both would report a face.

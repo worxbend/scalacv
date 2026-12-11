@@ -13,8 +13,7 @@ import time
 import urllib.error
 import urllib.request
 
-from release_modules import ARTIFACTS, mill, pathref, release_tag_from_env
-CENTRAL = "https://repo.maven.apache.org/maven2"
+from release_modules import ARTIFACTS, CENTRAL, mill, pathref, release_tag_from_env, release_version
 GROUP = "com.worxbend"
 # The POM, binary, source and javadoc jar every published module must carry, as file-name suffixes.
 RELEASE_SUFFIXES = (".pom", ".jar", "-sources.jar", "-javadoc.jar")
@@ -41,6 +40,11 @@ def artifact_files(data: dict, artifact: str, version: str) -> list[tuple[Path, 
             for ref, name in payload]
 
 
+# How long a just-published file may take to appear: Central mirrors slowly, GitHub Packages almost at once.
+CENTRAL_PROPAGATION_SECONDS = 900
+PACKAGES_PROPAGATION_SECONDS = 120
+REQUEST_TIMEOUT_SECONDS = 30
+RETRY_INTERVAL_SECONDS = 5
 TRANSIENT_HTTP_STATUSES = (404, 429, 500, 502, 503, 504)
 # Failures worth retrying, including ones raised mid-body by response.read() rather than by the open.
 TRANSIENT_TRANSPORT_ERRORS = (urllib.error.URLError, TimeoutError, ConnectionError, http.client.IncompleteRead)
@@ -49,7 +53,7 @@ TRANSIENT_TRANSPORT_ERRORS = (urllib.error.URLError, TimeoutError, ConnectionErr
 def fetch_bytes(request, deadline, *, open_url, clock, sleep) -> bytes:
     while True:
         try:
-            with open_url(request, timeout=30) as response:
+            with open_url(request, timeout=REQUEST_TIMEOUT_SECONDS) as response:
                 return response.read()
         except urllib.error.HTTPError as error:
             if error.code not in TRANSIENT_HTTP_STATUSES:
@@ -59,12 +63,13 @@ def fetch_bytes(request, deadline, *, open_url, clock, sleep) -> bytes:
             failure = error
         if clock() >= deadline:
             raise RuntimeError(f"could not fetch {request.full_url} before the deadline") from failure
-        sleep(5)
+        sleep(RETRY_INTERVAL_SECONDS)
 
 
 def verify_files(files, repository, headers, *, open_url, clock, sleep) -> None:
     # One shared propagation deadline, not fifteen minutes per missing file.
-    deadline = clock() + (900 if repository == CENTRAL else 120)
+    propagation = CENTRAL_PROPAGATION_SECONDS if repository == CENTRAL else PACKAGES_PROPAGATION_SECONDS
+    deadline = clock() + propagation
     for local, relative in files:
         request = urllib.request.Request(f"{repository}/{relative}", headers=headers)
         downloaded = fetch_bytes(request, deadline, open_url=open_url, clock=clock, sleep=sleep)
@@ -80,7 +85,7 @@ def main() -> None:
     repository = args.repository.rstrip("/")
     headers = request_headers(repository)
     tag = release_tag_from_env("remote verification requires a release tag")
-    version = tag[1:]
+    version = release_version(tag)
     files = []
     for module, artifact in ARTIFACTS.items():
         manifest = json.loads(mill("show", f"{module}.publishArtifacts"))

@@ -76,16 +76,16 @@ final class ObjectTracker private (
   /** Advances every track, associates `detections` to them, and returns the tracks confirmed this frame (seen
     * at least `minHits` times and matched to a detection this frame), each with its stable id.
     *
+    * An update is not atomic. If it throws, the frame is partly applied: tracks already predicted, corrected
+    * or spawned keep those changes, and stale tracks are not retired this frame. Every native filter stays
+    * owned by the tracker and is freed by [[close]]; the tracker stays usable for the next frame.
+    *
     * @throws IllegalArgumentException
     *   if a new track is needed after `Int.MaxValue` ids were issued; create a fresh tracker instead.
     * @throws java.lang.IllegalStateException
     *   after [[close]].
     * @throws CvError.NativeCall
     *   if a per-track Kalman filter fails to be created, predict or correct.
-    *
-    * An update is not atomic. If it throws, the frame is partly applied: tracks already predicted, corrected
-    * or spawned keep those changes, and stale tracks are not retired this frame. Every native filter stays
-    * owned by the tracker and is freed by [[close]]; the tracker stays usable for the next frame.
     */
   def update(detections: Seq[Rect]): Seq[ObjectTrack] =
     gate.enter:

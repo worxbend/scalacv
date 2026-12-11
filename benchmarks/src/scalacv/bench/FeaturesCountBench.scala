@@ -95,6 +95,12 @@ object FeaturesCountBench:
     println(s"counts=${counted.mkString(",")} equivalence=true")
     println(f"baseline-hash=0x${fnv1a(baseline)}%016x count-hash=0x${fnv1a(counted)}%016x")
 
+  /** The baseline path: the full sorted correspondence list, reduced to its size. */
+  private def sortedPath(a: Descriptors, b: Descriptors): Int = Features.matches(a, b).size
+
+  /** The optimized path: the count-only scorer. */
+  private def countPath(a: Descriptors, b: Descriptors): Int = Features.countMatches(a, b)
+
   private def elapsed(body: => Int): Long =
     val start = System.nanoTime()
     Bench.blackhole(body)
@@ -104,8 +110,8 @@ object FeaturesCountBench:
   private def time(a: Descriptors, b: Descriptors, budget: Budget): Unit =
     // Warm both paths together before timing either.
     for _ <- 0 until WarmupCalls do
-      Bench.blackhole(Features.matches(a, b).size)
-      Bench.blackhole(Features.countMatches(a, b))
+      Bench.blackhole(sortedPath(a, b))
+      Bench.blackhole(countPath(a, b))
 
     val iterations = budget.iterations
     val sortedSamples = new Array[Long](iterations)
@@ -114,11 +120,11 @@ object FeaturesCountBench:
     // Alternate order within every pair, rather than running long blocks that confound host load drift.
     for i <- 0 until iterations do
       if i % 2 == 0 then
-        sortedSamples(i) = elapsed(Features.matches(a, b).size)
-        countSamples(i) = elapsed(Features.countMatches(a, b))
+        sortedSamples(i) = elapsed(sortedPath(a, b))
+        countSamples(i) = elapsed(countPath(a, b))
       else
-        countSamples(i) = elapsed(Features.countMatches(a, b))
-        sortedSamples(i) = elapsed(Features.matches(a, b).size)
+        countSamples(i) = elapsed(countPath(a, b))
+        sortedSamples(i) = elapsed(sortedPath(a, b))
 
     val sorted = Bench.Result.fromSamples(s"matches.size n=${budget.features}", sortedSamples)
     val count = Bench.Result.fromSamples(s"countMatches n=${budget.features}", countSamples)
@@ -131,7 +137,7 @@ object FeaturesCountBench:
       Seq(sorted, count)
     )
     println(f"paired saving=${difference.meanMicros}%.2f µs ± ${difference.ci95Micros}%.2f (95%%)")
-    println(f"count reduction=${100.0 * difference.meanNs / sorted.meanNs}%.2f%%")
+    println(f"count reduction=${count.reductionPercentFrom(sorted)}%.2f%%")
 
   /** Prints the mean JVM bytes each path allocates per call, when the JVM can count them. */
   private def reportAllocation(a: Descriptors, b: Descriptors): Unit =
@@ -145,8 +151,8 @@ object FeaturesCountBench:
         // Interleaved, sorted then count, so both paths see the same JIT and GC state on every sample.
         val (sortedBytes, countBytes) = (0 until AllocationSamples).foldLeft((0L, 0L)) {
           case ((sortedSum, countSum), _) =>
-            val sorted = allocated(Features.matches(a, b).size)
-            (sortedSum + sorted, countSum + allocated(Features.countMatches(a, b)))
+            val sorted = allocated(sortedPath(a, b))
+            (sortedSum + sorted, countSum + allocated(countPath(a, b)))
         }
         val sortedPerCall = sortedBytes / AllocationSamples
         val countPerCall = countBytes / AllocationSamples

@@ -6,6 +6,7 @@ import scala.util.Using
 
 import org.opencv.core.Mat
 
+import scalacv.Rejects.rejects
 import scalacv.TestEither.leftOrFail
 
 /** The ownership promises [[Image]] makes on its *failure* paths.
@@ -41,16 +42,16 @@ class ImageOwnershipTest extends SuiteTempDirectories:
   ):
     val other = Image.blank(16, 16)
     try
-      val rejected: Seq[(String, Image => Image)] = Seq(
-        "blur(-1)" -> (_.blur(-1)),
-        "scale(0)" -> (_.scale(0)),
-        "crop off-image" -> (_.crop(Rect(0, 0, 99, 99))),
-        "medianBlur(0)" -> (_.medianBlur(0)),
-        "blend weight 1.5" -> (_.blend(other, 1.5))
+      val rejected: Seq[(String, String, Image => Image)] = Seq(
+        ("blur(-1)", "blur radius cannot be negative", _.blur(-1)),
+        ("scale(0)", "scale factor must be positive and finite", _.scale(0)),
+        ("crop off-image", "does not fit inside 16x16", _.crop(Rect(0, 0, 99, 99))),
+        ("medianBlur(0)", "medianBlur radius must be ≥ 1", _.medianBlur(0)),
+        ("blend weight 1.5", "blend weight must be in [0, 1]", _.blend(other, 1.5))
       )
-      for (label, call) <- rejected do
+      for (label, fragment, call) <- rejected do
         Using.resource(Image.blank(16, 16)): img =>
-          intercept[IllegalArgumentException](call(img).close())
+          rejects(fragment)(call(img))
           assertEquals(img.width, 16, s"$label must not spend the image")
     finally other.close()
     val zeroWidth = intercept[IllegalArgumentException](Image.blank(0, 5))
@@ -121,7 +122,9 @@ class ImageOwnershipTest extends SuiteTempDirectories:
     assertEquals((img.width, img.height), (0, 0))
     assertEquals(img.size, Size(0, 0))
     assert(img.toString.startsWith("Image(0x0"), img.toString)
-    intercept[CvError.NativeCall](img.gray) // cvtColor asserts on an empty source
+    intercept[CvError.NativeCall](
+      img.convert(ColorConversion.BgrToGray)
+    ) // cvtColor asserts on an empty source
     intercept[IllegalStateException](img.width)
     assertEquals(img.toString, "Image(<closed>)")
 

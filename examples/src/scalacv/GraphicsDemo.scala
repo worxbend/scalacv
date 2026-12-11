@@ -51,7 +51,15 @@ import scalacv.graphs.*
   val clip = Files.createTempFile("scalacv-anim-", ".avi")
   Cleanup.releasingAfter(Files.deleteIfExists(clip): Unit):
     Animation
-      .record(clip.toString, frames = 20, width = 160, height = 160, fps = 15, codec = Codec.Mjpg) { i =>
+      .record(
+        clip,
+        frames = 20,
+        width = 160,
+        height = 160,
+        fps = 15,
+        background = Color.Black,
+        codec = Codec.Mjpg
+      ) { i =>
         Picture
           .star(Point(80, 80), points = 5, outer = 60, inner = 26, rotation = i * 9)
           .strokeColor(Color.Yellow)

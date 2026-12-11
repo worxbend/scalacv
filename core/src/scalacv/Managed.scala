@@ -228,6 +228,15 @@ object Managed:
       */
     def adopt[A](handle: Managed[A]): A = manager(handle).get
 
+    /** Takes ownership of one of the library's own `AutoCloseable` resources — a feature set, a recorder, an
+      * [[Image]] — and returns it for use. It is closed in the same reverse-acquisition order as everything
+      * else the scope holds.
+      *
+      * A separate name rather than an overload of [[apply]], for the reason given on [[adopt]]: the
+      * candidates would be picked between before the implicit search that distinguishes them.
+      */
+    def closing[A <: AutoCloseable](resource: A): A = manager(resource)
+
   // Managed is AutoCloseable, so scala.util.Using — including Using.Manager — already accepts it
   // through Using.Releasable.AutoCloseableIsReleasable. Defining our own given here as well made
   // every `use(Managed(...))` call ambiguous.

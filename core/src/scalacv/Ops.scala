@@ -13,8 +13,14 @@ import org.opencv.photo.Photo
  * the same contract and the same `scalacv` package.
  */
 
+/** OpenCV's per-axis anchor-at-kernel-centre sentinel. `inline` keeps it off the JVM-visible API surface. */
+private inline def KernelCenterCoordinate: Int = -1
+
 /** OpenCV's anchor-at-kernel-centre sentinel. `inline` keeps it off the JVM-visible API surface. */
-private inline def KernelCenter: Point = Point(-1, -1)
+private inline def KernelCenter: Point = Point(KernelCenterCoordinate, KernelCenterCoordinate)
+
+/** The `Sobel` kernel size that selects the 3x3 Scharr kernel. `inline` keeps it off the JVM-visible API. */
+private inline def ScharrKernel: Int = -1
 
 /** The destination depth for the operators that can change it — the derivative operators, and [[normalize]].
   *
@@ -82,7 +88,8 @@ extension (self: Mat)
     * `border` may not be `BorderType.Wrap` — see [[BorderType.requireFilterSupport]].
     *
     * @throws IllegalArgumentException
-    *   if `kernel` is not positive and odd in both extents, or if `border` is `BorderType.Wrap`.
+    *   if `kernel` is not positive and odd in both extents, if `anchor` is not finite or, on either axis, is
+    *   neither -1 nor inside the kernel, or if `border` is `BorderType.Wrap`.
     */
   def boxBlur(
       kernel: Size,
@@ -90,6 +97,14 @@ extension (self: Mat)
       border: BorderType = BorderType.Reflect101
   ): Managed[Mat] =
     Preconditions.requireKernel("boxBlur", kernel, allowZero = false)
+    // Per axis, as OpenCV's normalizeAnchor checks it, and on the int the JNI cast truncates each double to.
+    def isAnchorCell(coordinate: Double, extent: Double): Boolean =
+      val cell = coordinate.toInt
+      cell == KernelCenterCoordinate || (cell >= 0 && cell < extent.toInt)
+    require(
+      anchor.isFinite && isAnchorCell(anchor.x, kernel.width) && isAnchorCell(anchor.y, kernel.height),
+      s"boxBlur anchor must be -1 (the kernel centre) or inside the $kernel kernel on each axis, got $anchor"
+    )
     BorderType.requireFilterSupport("boxBlur", border)
     Mats.produce("boxBlur")(Imgproc.blur(self, _, kernel.toCv, anchor.toCv, border.cvValue))
 
@@ -120,8 +135,9 @@ extension (self: Mat)
     * `BorderType.Wrap` — see [[BorderType.requireFilterSupport]].
     *
     * @throws IllegalArgumentException
-    *   if `dx` or `dy` is negative or both are zero, if `kernelSize` is neither -1 nor odd and positive, or
-    *   if `border` is `BorderType.Wrap`.
+    *   if `dx` or `dy` is negative or both are zero, if `kernelSize` is neither -1 nor odd, positive and at
+    *   most 31, if `kernelSize` is -1 (Scharr) and `dx + dy` is not 1, if `dx` or `dy` is not below
+    *   `max(kernelSize, 3)`, or if `border` is `BorderType.Wrap`.
     */
   def sobel(
       dx: Int,
@@ -134,9 +150,20 @@ extension (self: Mat)
   ): Managed[Mat] =
     require(dx >= 0 && dy >= 0 && (dx + dy) > 0, s"sobel needs a derivative order: dx=$dx dy=$dy")
     require(
-      kernelSize == -1 || (kernelSize > 0 && kernelSize % 2 == 1),
+      kernelSize == ScharrKernel || (kernelSize > 0 && kernelSize % 2 == 1),
       s"sobel kernelSize must be odd and positive, or -1 for the 3x3 Scharr kernel, not $kernelSize"
     )
+    require(
+      kernelSize <= Preconditions.MaxSobelKernel,
+      s"sobel kernelSize must be at most ${Preconditions.MaxSobelKernel}, not $kernelSize"
+    )
+    if kernelSize == ScharrKernel then
+      require(dx + dy == 1, s"sobel kernelSize=-1 (Scharr) needs dx + dy == 1: dx=$dx dy=$dy")
+    else
+      require(
+        math.max(dx, dy) < math.max(kernelSize, 3),
+        s"sobel derivative order must be below max(kernelSize, 3): dx=$dx dy=$dy kernelSize=$kernelSize"
+      )
     BorderType.requireFilterSupport("sobel", border)
     Mats.produce("sobel"):
       Imgproc.Sobel(self, _, depth.cvValue, dx, dy, kernelSize, scale, delta, border.cvValue)
@@ -146,7 +173,7 @@ extension (self: Mat)
     * `border` may not be `BorderType.Wrap` — see [[BorderType.requireFilterSupport]].
     *
     * @throws IllegalArgumentException
-    *   if `kernelSize` is not odd and positive, or if `border` is `BorderType.Wrap`.
+    *   if `kernelSize` is not odd, positive and at most 31, or if `border` is `BorderType.Wrap`.
     */
   def laplacian(
       kernelSize: Int = 1,
@@ -158,6 +185,10 @@ extension (self: Mat)
     require(
       kernelSize > 0 && kernelSize % 2 == 1,
       s"laplacian kernelSize must be odd and positive, not $kernelSize"
+    )
+    require(
+      kernelSize <= Preconditions.MaxSobelKernel,
+      s"laplacian kernelSize must be at most ${Preconditions.MaxSobelKernel}, not $kernelSize"
     )
     BorderType.requireFilterSupport("laplacian", border)
     Mats.produce("laplacian"):
@@ -549,9 +580,11 @@ private[scalacv] enum Canvas:
 /** The one place a `getRotationMatrix2D` + `warpAffine` rotation about the image centre is assembled — shared
   * by [[rotated]] here and `deskew` in Deskew.scala, which differ only in [[Canvas]] policy.
   *
-  * getRotationMatrix2D gives a 2x3 affine about the centre; with an expanded canvas the translation column is
-  * shifted so the whole rotated image lands inside it. The rotation matrix is scoped by `Managed.replacing`
-  * and freed before this returns; only the produced destination escapes.
+  * getRotationMatrix2D gives a 2x3 affine about the pixel-grid centre `((w - 1) / 2, (h - 1) / 2)` — not
+  * `(w / 2, h / 2)`, which would shift an exact quarter turn by one pixel off the canvas and break its match
+  * with the lossless `rotate(Rotation)`; with an expanded canvas the translation column is shifted so the
+  * whole rotated image lands inside it. The rotation matrix is scoped by `Managed.replacing` and freed before
+  * this returns; only the produced destination escapes.
   *
   * A plain function rather than an extension member because it never touches the receiver — the source Mat
   * arrives as `src` — and `private[scalacv]` rather than `private` so Deskew.scala can call it; the cohesion
@@ -571,7 +604,7 @@ private[scalacv] def warpAboutCenter(
   val w = src.cols
   val h = src.rows
   val rotation = Cv.orThrow("getRotationMatrix2D")(
-    Imgproc.getRotationMatrix2D(Point(w / 2.0, h / 2.0).toCv, degrees, scale)
+    Imgproc.getRotationMatrix2D(Point((w - 1) / 2.0, (h - 1) / 2.0).toCv, degrees, scale)
   )
   // Rejects a rotated bounding box that rounds to zero or overflows an Int: warpAffine reads a zero dsize as
   // "use the source size", so a vanishing scale would silently come back at the source's size, and an

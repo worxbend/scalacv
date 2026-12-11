@@ -1,7 +1,8 @@
 package scalacv.graphs
 
-/** Message fragments that name the value a sequence precondition rejected. A `require` message is by-name, so
-  * the scan runs only after the check has already failed.
+/** Shared graphics preconditions: element-wise sequence checks whose message names the first rejected
+  * element, and the finite/non-negative magnitude rules for radii and scales. A `require` message is by-name,
+  * so the scan for the rejected element runs only after the check has already failed.
   */
 private[graphs] object Rejected:
 

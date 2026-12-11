@@ -53,9 +53,12 @@ class BenchTest extends munit.FunSuite:
     assert(!result(105.0).distinguishableFrom(base), "overlapping intervals")
     assert(result(121.0).distinguishableFrom(base) == base.distinguishableFrom(result(121.0)), "symmetric")
 
-  test("iterationsFor picks the tier at each width boundary"):
-    def tier(width: Int) = Bench.iterationsFor(width, uhd = 1, fhd = 2, vga = 3)
-    assertEquals(Seq(1919, 1920, 3839, 3840).map(tier), Seq(3, 2, 2, 1))
+  test("consume folds the output's row count into the sink and releases the Mat"):
+    val mat = BenchImages.filled(3, 4, CvType.CV_8UC1)
+    val before = Bench.sink
+    Bench.consume(Managed(mat))
+    assertEquals(Bench.sink ^ before, 4L)
+    assert(mat.empty(), "consume must release the Mat it consumed")
 
   test("FrameIterations.at picks the tier at each width boundary"):
     val counts = Bench.FrameIterations(uhd = 1, fhd = 2, vga = 3)

@@ -6,14 +6,14 @@ import os
 import re
 import subprocess
 
-from release_modules import MODULES, ROOT, is_release_tag, mill, release_tag_from_env
+from release_modules import MODULES, ROOT, is_release_tag, mill, release_tag_from_env, release_version
 
 
 def validate_tag(tag: str) -> str:
     """The version a well-formed, non-snapshot release tag publishes: the tag without its leading `v`."""
     if not is_release_tag(tag):
         raise ValueError(f"invalid release tag: {tag!r}")
-    version = tag[1:]
+    version = release_version(tag)
     if version.upper().endswith("-SNAPSHOT"):
         raise ValueError("release tags cannot publish snapshots")
     return version

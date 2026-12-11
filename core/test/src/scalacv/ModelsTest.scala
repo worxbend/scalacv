@@ -6,6 +6,7 @@ import java.security.MessageDigest
 import scala.jdk.CollectionConverters.*
 import scala.util.Using
 
+import scalacv.Rejects.rejects
 import scalacv.TestEither.{leftOrFail, orFail}
 import scalacv.vision.*
 
@@ -178,10 +179,12 @@ class ModelsTest extends munit.FunSuite:
   test(
     "ModelSpec rejects an empty file name, an empty mirror list and a non-positive pinned size; unverified pins nothing"
   ):
-    intercept[IllegalArgumentException](ModelSpec("", Seq("file:///x"), "00" * 32))
-    intercept[IllegalArgumentException](ModelSpec("m.bin", Seq.empty, "00" * 32))
-    intercept[IllegalArgumentException](ModelSpec("m.bin", Seq("file:///x"), "00" * 32, sizeBytes = Some(0L)))
-    intercept[IllegalArgumentException](ModelSpec.unverified("m.bin", Seq.empty))
+    rejects("a model needs a file name")(ModelSpec("", Seq("file:///x"), "00" * 32))
+    rejects("a model needs at least one URL")(ModelSpec("m.bin", Seq.empty, "00" * 32))
+    rejects("a model's pinned size must be positive")(
+      ModelSpec("m.bin", Seq("file:///x"), "00" * 32, sizeBytes = Some(0L))
+    )
+    rejects("a model needs at least one URL")(ModelSpec.unverified("m.bin", Seq.empty))
     val u = ModelSpec.unverified("m.bin", Seq("file:///x"))
     assertEquals(u.sha256, None)
     assertEquals(u.sizeBytes, None)

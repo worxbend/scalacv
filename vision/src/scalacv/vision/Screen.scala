@@ -105,7 +105,7 @@ object Screen:
     * @param threshold
     *   per-pixel intensity delta that counts as changed.
     * @param minArea
-    *   changed blobs smaller than this are ignored.
+    *   changed blobs whose bounding box covers fewer than this many pixels are ignored.
     * @throws IllegalArgumentException
     *   if `threshold` is outside `[0, 255]`, `minArea` is negative, the two captures differ in size, channel
     *   count or depth, or they have 2 channels (neither grey nor convertible to grey).
