@@ -275,7 +275,7 @@ object Picture:
     *   if `radius` is negative or not finite, or `center` is not finite.
     */
   def circle(center: Point, radius: Double): Picture =
-    require(radius.isFinite && radius >= 0, s"radius must be finite and non-negative, got $radius")
+    Rejected.requireRadius(radius)
     require(Rejected.finite(center), s"circle center must be finite, got $center")
     Leaf(Prim.Circle(center, radius))
 
@@ -295,10 +295,7 @@ object Picture:
     *   if any point is not finite.
     */
   def polyline(points: Seq[Point], closed: Boolean = false): Picture =
-    require(
-      points.forall(Rejected.finite),
-      s"path coordinates must be finite, ${Rejected.firstInvalid(points)(Rejected.finite)}"
-    )
+    Rejected.requireAll(points, "path coordinates must be finite")(Rejected.finite)
     Leaf(Prim.Path(points, closed))
 
   /** A closed path through `points`, which fills.
@@ -364,7 +361,7 @@ object Picture:
     *   if `radius` is negative or not finite.
     */
   def roundedRectangle(rect: Rect, radius: Double): Picture =
-    require(radius.isFinite && radius >= 0, s"radius must be finite and non-negative, got $radius")
+    Rejected.requireRadius(radius)
     val r = math.min(radius, math.min(rect.width, rect.height) / 2.0)
     val l = rect.x.toDouble
     val t = rect.y.toDouble
@@ -460,19 +457,34 @@ object Picture:
 
   /** A white filled dot. The white fill is set at the leaf, so an outer `.fillColor` does not override it;
     * use [[marker]] for a coloured dot.
+    *
+    * @throws IllegalArgumentException
+    *   if `radius` is negative or not finite, or `at` is not finite.
     */
   def dot(at: Point, radius: Double = 3): Picture = marker(at, Color.White, radius)
 
-  /** A keypoint marker — a filled dot in `color`. */
+  /** A keypoint marker — a filled dot in `color`.
+    *
+    * @throws IllegalArgumentException
+    *   if `radius` is negative or not finite, or `at` is not finite.
+    */
   def marker(at: Point, color: Color, radius: Double = 3): Picture =
     circle(at, radius).fillColor(color).noStroke
 
-  /** An X cross marker. */
+  /** An X cross marker.
+    *
+    * @throws IllegalArgumentException
+    *   if `at` or `size` gives a non-finite end.
+    */
   def cross(at: Point, size: Double = 5): Picture =
     line(Point(at.x - size, at.y - size), Point(at.x + size, at.y + size))
       .on(line(Point(at.x - size, at.y + size), Point(at.x + size, at.y - size)))
 
-  /** A line with an arrowhead at `to`. */
+  /** A line with an arrowhead at `to`.
+    *
+    * @throws IllegalArgumentException
+    *   if an end, `headLength` or `headAngle` gives a non-finite point.
+    */
   def arrow(from: Point, to: Point, headLength: Double = 12, headAngle: Double = 28): Picture =
     val angle = math.atan2(to.y - from.y, to.x - from.x)
     def wing(sign: Double): Point =

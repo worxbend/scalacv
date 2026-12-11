@@ -504,10 +504,10 @@ invents information that the sensor never recorded.
 ### Read → process → write, scoped {#read-process-write-scoped}
 
 `Image.reading` closes the source for you even if the body already consumed it (release is idempotent), and
-folds any transform failure in the chain into the `Either`:
+folds any transform failure in the chain into the `Either`. The body returns an `Either` of its own, so `.flatten` merges its failure with the read's.
 
 ```scala mdoc:compile-only
-Image.reading("photo.jpg")(_.gray.equalizeHist.threshold(128).write("mask.png"))
+Image.reading("photo.jpg")(_.gray.equalizeHist.threshold(128).write("mask.png")).flatten
 ```
 
 ## Masks, colour and compositing
@@ -2383,10 +2383,10 @@ the rest of the JVM.
 
 ### Straighten and clean a scanned page (OCR prep)
 
-Deskew the text, then adaptive-threshold so uneven lighting doesn't swallow the letters:
+Deskew the text, then adaptive-threshold so uneven lighting doesn't swallow the letters. The body returns an `Either` of its own, so `.flatten` merges its failure with the read's.
 
 ```scala mdoc:compile-only
-Image.reading("scan.jpg")(_.gray.deskew().adaptiveThreshold(blockSize = 25, c = 10).write("clean.png"))
+Image.reading("scan.jpg")(_.gray.deskew().adaptiveThreshold(blockSize = 25, c = 10).write("clean.png")).flatten
 ```
 
 See [OCR](/ocr) to hand the cleaned page to Tesseract.

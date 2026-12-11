@@ -28,7 +28,7 @@ object GestureRecognizer:
     * @throws IllegalArgumentException
     *   if `pose` does not have the 21 landmarks of [[PoseTopology.Hand21]].
     */
-  def recognize(pose: Pose, minScore: Float = 0.3f): HandGesture =
+  def recognize(pose: Pose, minScore: Float = DefaultPoseMinScore): HandGesture =
     require(
       pose.topology.size == PoseTopology.Hand21.size,
       s"gesture recognition needs a Hand21 pose (21 landmarks), got ${pose.topology.size}"

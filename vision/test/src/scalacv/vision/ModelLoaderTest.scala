@@ -122,3 +122,22 @@ class ModelLoaderTest extends munit.FunSuite:
         )(Mat())(using recording)
       assert(thrown eq failure, s"the validator's own exception should propagate, got $thrown")
       assert(released, "a handle whose validation threw must be released, not leaked")
+
+  test("a validate that throws a CvException is a NativeCall Left and releases the handle"):
+    withTempModel: f =>
+      val handle = Mat(2, 2, CvType.CV_8UC1)
+      var releases = 0
+      val recording: Releasable[Mat] = m => { releases += 1; m.release() }
+      val original = CvException("validation failed in OpenCV")
+      internal.ModelLoader.loadNative[Mat](
+        f.toString,
+        describe = "validating a test model",
+        missingDetails = "no file here",
+        validate = _ => throw original
+      )(handle)(using recording) match
+        case Left(error: CvError.NativeCall) =>
+          assertEquals(error.operation, "validating a test model")
+          assert(error.getCause eq original, "the native cause must remain available")
+        case other => fail(s"expected a typed native error, got $other")
+      assertEquals(releases, 1, "a handle whose native validation threw must be released exactly once")
+      assert(handle.empty(), "the model buffer must be released before the Left is returned")

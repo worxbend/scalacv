@@ -388,6 +388,25 @@ final class scalacv.vision.LoopDetector
   def detect(scalacv.Image): scala.Option<scalacv.vision.LoopClosure>
   def keyframeCount(): int
   def process(scalacv.Image): scala.Option<scalacv.vision.LoopClosure>
+final class scalacv.vision.LoopDetector.Keyframe
+  extends java.lang.Object
+  implements java.io.Serializable, scala.Product
+  def <init>(scalacv.vision.LoopDetector, int, scalacv.vision.Descriptors): void
+  def _1(): int
+  def _2(): scalacv.vision.Descriptors
+  def canEqual(java.lang.Object): boolean
+  def copy$default$1(): int
+  def copy$default$2(): scalacv.vision.Descriptors
+  def copy(int, scalacv.vision.Descriptors): scalacv.vision.LoopDetector$Keyframe
+  def descriptors(): scalacv.vision.Descriptors
+  def equals(java.lang.Object): boolean
+  def hashCode(): int
+  def id(): int
+  def productArity(): int
+  def productElement(int): java.lang.Object
+  def productElementName(int): java.lang.String
+  def productPrefix(): java.lang.String
+  def toString(): java.lang.String
 final class scalacv.vision.MarkerPose
   extends java.lang.Object
   implements java.io.Serializable, scala.Product
@@ -525,6 +544,53 @@ final class scalacv.vision.OccupancyGrid
   def resolution(): double
   def rows(): int
   def toImage(): scalacv.Image
+final class scalacv.vision.OccupancyGrid.ClippedRay
+  extends java.lang.Object
+  implements java.io.Serializable, scala.Product
+  def <init>(scalacv.vision.OccupancyGrid, int, int, int, int, boolean): void
+  def _1(): int
+  def _2(): int
+  def _3(): int
+  def _4(): int
+  def _5(): boolean
+  def canEqual(java.lang.Object): boolean
+  def copy$default$1(): int
+  def copy$default$2(): int
+  def copy$default$3(): int
+  def copy$default$4(): int
+  def copy$default$5(): boolean
+  def copy(int, int, int, int, boolean): scalacv.vision.OccupancyGrid$ClippedRay
+  def enterX(): int
+  def enterY(): int
+  def equals(java.lang.Object): boolean
+  def hashCode(): int
+  def hitInside(): boolean
+  def leaveX(): int
+  def leaveY(): int
+  def productArity(): int
+  def productElement(int): java.lang.Object
+  def productElementName(int): java.lang.String
+  def productPrefix(): java.lang.String
+  def toString(): java.lang.String
+final class scalacv.vision.OccupancyGrid.Fraction
+  extends java.lang.Object
+  implements java.io.Serializable, scala.Product
+  def <init>(scalacv.vision.OccupancyGrid, java.math.BigDecimal, java.math.BigDecimal): void
+  def _1(): java.math.BigDecimal
+  def _2(): java.math.BigDecimal
+  def canEqual(java.lang.Object): boolean
+  def copy$default$1(): java.math.BigDecimal
+  def copy$default$2(): java.math.BigDecimal
+  def copy(java.math.BigDecimal, java.math.BigDecimal): scalacv.vision.OccupancyGrid$Fraction
+  def denominator(): java.math.BigDecimal
+  def equals(java.lang.Object): boolean
+  def hashCode(): int
+  def numerator(): java.math.BigDecimal
+  def productArity(): int
+  def productElement(int): java.lang.Object
+  def productElementName(int): java.lang.String
+  def productPrefix(): java.lang.String
+  def toString(): java.lang.String
 final class scalacv.vision.OcrResult
   extends java.lang.Object
   implements java.io.Serializable, scala.Product
@@ -718,6 +784,13 @@ final class scalacv.vision.VisualOdometry.Correspondences
   def fromMat(): org.opencv.core.MatOfPoint2f
   def to(): org.opencv.core.Point[]
   def toMat(): org.opencv.core.MatOfPoint2f
+final class scalacv.vision.internal.InFlightGate
+  extends java.lang.Object
+  def <init>(): void
+  def drain<A>(scala.Function0<A>): A
+  def enter<A>(scala.Function0<A>): A
+  def exit(): void
+  def locked<A>(scala.Function0<A>): A
 object scalacv.vision.Ar
   extends java.lang.Object
   implements java.io.Serializable
@@ -870,6 +943,8 @@ object scalacv.vision.ChangeMask
   extends java.lang.Object
   implements java.io.Serializable
   def MergeRadius(): int
+  def requireMinArea(int): void
+  def requireThreshold(int): void
   def use<A>(org.opencv.core.Mat, int, scala.Function1<org.opencv.core.Mat, A>): A
 object scalacv.vision.ChessboardPattern
   extends java.lang.Object
@@ -906,6 +981,7 @@ object scalacv.vision.Dnn
   def forward$default$3(): scala.Option<java.lang.String>
   def forward(org.opencv.dnn.Net, org.opencv.core.Mat, scala.Option<java.lang.String>): scalacv.Managed<org.opencv.core.Mat>
   def fromOnnx(java.lang.String): scala.util.Either<scalacv.CvError, scalacv.Managed<org.opencv.dnn.Net>>
+  def infer<A>(org.opencv.dnn.Net, org.opencv.core.Mat, scalacv.Size, double, scalacv.Scalar, boolean, scala.Function1<org.opencv.core.Mat, A>): A
   final def given_Releasable_Net(): scalacv.Releasable<org.opencv.dnn.Net>
 object scalacv.vision.Face
   extends java.lang.Object
@@ -1069,6 +1145,14 @@ object scalacv.vision.LoopDetector
   def apply$default$3(): int
   def apply$default$4(): int
   def apply(int, int, int, int): scalacv.vision.LoopDetector
+object scalacv.vision.LoopDetector.Keyframe
+  extends java.lang.Object
+  implements java.io.Serializable, scala.deriving.Mirror$Product
+  def <init>(scalacv.vision.LoopDetector): void
+  def apply(int, scalacv.vision.Descriptors): scalacv.vision.LoopDetector$Keyframe
+  def fromProduct(scala.Product): scalacv.vision.LoopDetector$Keyframe
+  def toString(): java.lang.String
+  def unapply(scalacv.vision.LoopDetector$Keyframe): scalacv.vision.LoopDetector$Keyframe
 object scalacv.vision.MarkerPose
   extends java.lang.Object
   implements java.io.Serializable, scala.deriving.Mirror$Product
@@ -1101,6 +1185,8 @@ object scalacv.vision.MotionDetector
   def scalacv$vision$MotionDetector$$$closedDetector(): java.lang.IllegalStateException
   def scalacv$vision$MotionDetector$$$measure(org.opencv.core.Mat, int, double): scalacv.vision.Motion
   final def scalacv$vision$MotionDetector$$$given_Releasable_BackgroundSubtractorMOG2(): scalacv.Releasable<org.opencv.video.BackgroundSubtractorMOG2>
+  static final val scalacv$vision$MotionDetector$$$ForegroundCut: double
+  static final val scalacv$vision$MotionDetector$$$NoiseOpenRadius: int
 object scalacv.vision.Navigator
   extends java.lang.Object
   implements java.io.Serializable
@@ -1151,6 +1237,22 @@ object scalacv.vision.OccupancyGrid
   static final val scalacv$vision$OccupancyGrid$$$Clamp: double
   static final val scalacv$vision$OccupancyGrid$$$LogHit: double
   static final val scalacv$vision$OccupancyGrid$$$LogMiss: double
+object scalacv.vision.OccupancyGrid.ClippedRay
+  extends java.lang.Object
+  implements java.io.Serializable, scala.deriving.Mirror$Product
+  def <init>(scalacv.vision.OccupancyGrid): void
+  def apply(int, int, int, int, boolean): scalacv.vision.OccupancyGrid$ClippedRay
+  def fromProduct(scala.Product): scalacv.vision.OccupancyGrid$ClippedRay
+  def toString(): java.lang.String
+  def unapply(scalacv.vision.OccupancyGrid$ClippedRay): scalacv.vision.OccupancyGrid$ClippedRay
+object scalacv.vision.OccupancyGrid.Fraction
+  extends java.lang.Object
+  implements java.io.Serializable, scala.deriving.Mirror$Product
+  def <init>(scalacv.vision.OccupancyGrid): void
+  def apply(java.math.BigDecimal, java.math.BigDecimal): scalacv.vision.OccupancyGrid$Fraction
+  def fromProduct(scala.Product): scalacv.vision.OccupancyGrid$Fraction
+  def toString(): java.lang.String
+  def unapply(scalacv.vision.OccupancyGrid$Fraction): scalacv.vision.OccupancyGrid$Fraction
 object scalacv.vision.Ocr
   extends java.lang.Object
   implements java.io.Serializable
@@ -1207,6 +1309,7 @@ object scalacv.vision.Pose
 object scalacv.vision.Pose.package
   extends java.lang.Object
   implements java.io.Serializable
+  def DefaultPoseMinScore(): float
   def drawSkeleton$default$3(scalacv.Image): float
   def drawSkeleton$default$4(scalacv.Image): scalacv.Scalar
   def drawSkeleton$default$5(scalacv.Image): scalacv.Scalar
@@ -1344,6 +1447,10 @@ object scalacv.vision.internal.NativeFactory
   extends java.lang.Object
   implements java.io.Serializable
   def create<A>(java.lang.String, scala.Function0<java.lang.String>, scala.Function0<A>): scala.util.Either<scalacv.CvError, A>
+object scalacv.vision.internal.OpenCvZoo
+  extends java.lang.Object
+  implements java.io.Serializable
+  def mirrors(java.lang.String, java.lang.String, java.lang.String): scala.collection.immutable.Seq<java.lang.String>
 trait scalacv.vision.MotionDetector
   implements java.lang.AutoCloseable
   abstract def detect(scalacv.Image): scalacv.vision.Motion

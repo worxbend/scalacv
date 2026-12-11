@@ -1,5 +1,7 @@
 package scalacv.vision
 
+import java.util.ArrayList
+
 import scala.jdk.CollectionConverters.*
 
 import org.opencv.core.{CvType, Mat}
@@ -51,7 +53,7 @@ object Qr:
     require(!mat.empty(), "Qr.detectAndDecode needs a non-empty image")
     Managed(QRCodeDetector()).use: detector =>
       Managed(Mat()).use: points =>
-        val texts = java.util.ArrayList[String]()
+        val texts = ArrayList[String]()
         val decoded = Cv.orThrow("QRCodeDetector.detectAndDecodeMulti"):
           detector.detectAndDecodeMulti(mat, texts, points)
         if !decoded then Seq.empty
@@ -127,7 +129,7 @@ object Aruco:
         Managed(Mat()).use: ids =>
           // detectMarkers fills this with one freshly allocated 1x4 CV_32FC2 Mat per marker, all of
           // them ours to free.
-          val corners = java.util.ArrayList[Mat]()
+          val corners = ArrayList[Mat]()
           Cleanup.releasingAfter(Cleanup.releaseAll(corners.asScala)(_.release())):
             Cv.orThrow("ArucoDetector.detectMarkers")(detector.detectMarkers(mat, corners, ids))
             val quads = corners.asScala.toSeq
@@ -186,7 +188,7 @@ private object DetectorQuads:
           val buf = Array.ofDim[Double](n)
           m.get(0, 0, buf)
           buf.toIndexedSeq
-        else (for r <- 0 until m.rows; c <- 0 until m.cols yield m.get(r, c).toSeq).flatten
+        else for r <- 0 until m.rows; c <- 0 until m.cols; v <- m.get(r, c) yield v
       scalars
         .grouped(2)
         .map(v => Point(v(0), v(1)))

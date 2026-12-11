@@ -6,8 +6,8 @@ import org.opencv.core.{Mat, MatOfPoint2f, MatOfPoint3f}
 /** Which method OpenCV's `solvePnP` should use — the typed replacement for its `SOLVEPNP_*` int flags.
   *
   * The choice is not cosmetic: each solver has its own degenerate-input behaviour (some answer `ok = false`,
-  * some abort with a native `CV_Assert` — see [[Pnp.solve]]), so the flag is part of a call site's error
-  * story and deserves a name, not a number. This is a subset of OpenCV's solvers, not its full catalog. See
+  * some abort with a native `CV_Assert` — see `Pnp.solve`), so the flag is part of a call site's error story
+  * and deserves a name, not a number. This is a subset of OpenCV's solvers, not its full catalog. See
   * https://docs.opencv.org/4.x/d5/d1f/calib3d_solvePnP.html for each solver's point-count and geometry
   * requirements; in particular, DLS and UPnP are fallback aliases in OpenCV, not distinct robust estimators.
   */
@@ -23,13 +23,13 @@ enum PnpSolver(val cvValue: Int):
     */
   case EPnP extends PnpSolver(Calib3d.SOLVEPNP_EPNP)
 
-  /** OpenCV's DLS flag currently falls back to EPnP because the DLS implementation is broken. Prefer
-    * [[EPnP]]; this flag does not add refinement or reject mismatched correspondences.
+  /** OpenCV's DLS flag currently falls back to EPnP because the DLS implementation is broken. Prefer `EPnP`;
+    * this flag does not add refinement or reject mismatched correspondences.
     */
   case DLS extends PnpSolver(Calib3d.SOLVEPNP_DLS)
 
   /** OpenCV's UPnP flag currently falls back to EPnP because its implementation is broken. It does not
-    * estimate focal length in that fallback; prefer [[EPnP]] with calibrated [[Intrinsics]].
+    * estimate focal length in that fallback; prefer `EPnP` with calibrated [[Intrinsics]].
     */
   case UPnP extends PnpSolver(Calib3d.SOLVEPNP_UPNP)
 
@@ -88,7 +88,10 @@ private[scalacv] object Pnp:
       intrinsics: Intrinsics,
       solver: PnpSolver = PnpSolver.Iterative
   )(decode: (Managed.Scope, Mat, Mat) => A): Either[CvError, Option[A]] =
-    require(objectPoints.size == imagePoints.size, "need one image point per object point")
+    require(
+      objectPoints.size == imagePoints.size,
+      s"need one image point per object point, got ${objectPoints.size} object and ${imagePoints.size} image points"
+    )
     val world = objectPoints.map(p => Vector(p.x, p.y, p.z))
     val pixels = imagePoints.map(p => Vector(p.x, p.y, 0.0))
     val minimum = if solver == PnpSolver.SQPnP then MinPointsSqPnP else MinPointsDefault
@@ -97,17 +100,13 @@ private[scalacv] object Pnp:
     if !wellPosed then Right(None)
     else
       Managed.scope: own =>
-        val obj = own(MatOfPoint3f())
-        obj.fromArray(objectPoints.map(_.toCv)*)
-        val img = own(MatOfPoint2f())
-        img.fromArray(imagePoints.map(_.toCv)*)
         val camera = own(intrinsics.cameraMatrix)
         val distortion = own(intrinsics.distCoeffs)
         val rvec = own(Mat())
         val tvec = own(Mat())
 
         // Whether the solved pose puts every point in front of the camera and reprojects onto `imagePoints`.
-        def isAcceptable: Boolean =
+        def isAcceptable(obj: MatOfPoint3f): Boolean =
           val rotation = own(Mat())
           Calib3d.Rodrigues(rvec, rotation)
           val r = Mats.readMatrix(rotation, 3, 3)
@@ -118,10 +117,15 @@ private[scalacv] object Pnp:
           Calib3d.projectPoints(obj, rvec, tvec, camera, distortion, projected)
           inFront && withinReprojectionGate(projected, imagePoints)
 
+        // The point Mats are staged inside the attempt: filling them is native work that can fail too.
         Cv.attempt(s"solvePnP($solver)"):
+          val obj = own(MatOfPoint3f())
+          obj.fromArray(objectPoints.map(_.toCv)*)
+          val img = own(MatOfPoint2f())
+          img.fromArray(imagePoints.map(_.toCv)*)
           val ok = Calib3d.solvePnP(obj, img, camera, distortion, rvec, tvec, false, solver.cvValue)
           val accepted = ok && Mats.readColumn(rvec, 3).forall(_.isFinite) &&
-            Mats.readColumn(tvec, 3).forall(_.isFinite) && isAcceptable
+            Mats.readColumn(tvec, 3).forall(_.isFinite) && isAcceptable(obj)
           Option.when(accepted)(decode(own, rvec, tvec))
 
   // Require rank >= 2, not rank 3: planar markers are a supported and important case.

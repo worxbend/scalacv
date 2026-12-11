@@ -20,6 +20,9 @@ extension (self: Mat)
     * image: it binarises internally to find the text pixels, fits a minimum-area rectangle to them, and
     * rotates by that tilt. The exposed corners are filled white, and a detected skew beyond `maxAngle` is
     * treated as a misread and left alone (a page of large graphics can fool the estimate).
+    *
+    * @throws IllegalArgumentException
+    *   if `maxAngle` is outside `(0, 90]`, or if the receiver has two channels (no greyscale conversion).
     */
   def deskew(maxAngle: Double = 45.0): Managed[Mat] =
     require(maxAngle > 0 && maxAngle <= 90, s"maxAngle must be in (0, 90], got $maxAngle")
@@ -31,12 +34,12 @@ extension (self: Mat)
       )
       val coords = own(Mat())
       Cv.orThrow("deskew.findNonZero")(Core.findNonZero(bin, coords))
-      if coords.rows == 0 then Managed(self.clone()) // a blank page — nothing to straighten
+      if coords.rows == 0 then Mats.cloneOwned("deskew", self) // a blank page — nothing to straighten
       else
         val pts = own(MatOfPoint2f())
         Cv.orThrow("deskew.convertTo")(coords.convertTo(pts, CvType.CV_32F))
         val skew = normalizeSkew(Cv.orThrow("deskew.minAreaRect")(Imgproc.minAreaRect(pts)).angle)
-        if math.abs(skew) < 0.1 || math.abs(skew) > maxAngle then Managed(self.clone())
+        if math.abs(skew) < 0.1 || math.abs(skew) > maxAngle then Mats.cloneOwned("deskew", self)
         else
           // A deskew corrects a degree or two and must not change the frame — white outside, where `rotated`
           // grows the canvas to keep every corner.

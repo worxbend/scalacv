@@ -1,5 +1,7 @@
 package scalacv
 
+import scala.util.Using
+
 import org.opencv.core as cv
 import org.opencv.core.{CvType, Mat}
 import org.opencv.imgproc.Imgproc
@@ -52,15 +54,13 @@ class FiltersTest extends munit.FunSuite:
     finally dark.close()
 
   test("gamma < 1 darkens the mid-tones"):
-    val original = Image.blank(20, 20, Scalar(128, 128, 128))
-    val darker = Image.blank(20, 20, Scalar(128, 128, 128)).gamma(0.5)
-    try
+    Using.Manager { use =>
+      val original = use(Image.blank(20, 20, Scalar(128, 128, 128)))
+      val darker = use(Image.blank(20, 20, Scalar(128, 128, 128)).gamma(0.5))
       val before = original.mat.get(10, 10)(0)
       val after = darker.mat.get(10, 10)(0)
       assert(after < before, s"gamma 0.5 should darken $before, got $after")
-    finally
-      original.close()
-      darker.close()
+    }.get
 
   test("sepia and emboss run on a 3-channel image"):
     val s = sample().sepia
@@ -148,6 +148,7 @@ class FiltersTest extends munit.FunSuite:
     val noisy = Cleanup.releasingOnFailure(m.release()):
       Imgproc.rectangle(m, cv.Point(30, 0), cv.Point(60, 60), cv.Scalar(200, 200, 200), -1)
       Managed.use(Mat(60, 60, CvType.CV_8UC3)): noise =>
+        cv.Core.setRNGSeed(4242) // a fixed seed, so a failure reproduces on the same noise
         cv.Core.randu(noise, 0, 40)
         cv.Core.add(m, noise, m)
       Image.wrap(Managed(m))
@@ -187,17 +188,30 @@ class FiltersTest extends munit.FunSuite:
       finally fixed.close()
     finally mask.close()
 
-  test("seamlessCloneInto returns a background-sized composite"):
-    val obj = Image.blank(30, 30, Scalar(40, 60, 220))
-    val mask = Image.blank(30, 30, Scalar.White, channels = 1)
-    val background = Image.blank(120, 120, Scalar(180, 180, 180))
-    try
-      val out = obj.seamlessCloneInto(background, mask, Point(60, 60))
-      try assertEquals((out.width, out.height), (120, 120))
-      finally out.close()
-    finally
-      mask.close()
-      background.close()
+  test("seamlessCloneInto pastes the object's structure into a background-sized composite"):
+    Using.Manager { use =>
+      // Poisson blending carries gradients, not colours: a flat object would vanish into the background,
+      // so the object gets a dark square whose edges must survive the paste.
+      val obj = use(
+        Image
+          .blank(30, 30, Scalar(40, 60, 220))
+          .drawRect(Rect(10, 10, 10, 10), Scalar(10, 10, 10), Thickness.Filled)
+      )
+      val mask = use(Image.blank(30, 30, Scalar.White, channels = 1))
+      val background = use(Image.blank(120, 120, Scalar(180, 180, 180)))
+      val backgroundHash = PixelHash.of(background)
+      val out = use(obj.seamlessCloneInto(background, mask, Point(60, 60)))
+      assertEquals((out.width, out.height), (120, 120))
+      val pasted = out.mat.get(60, 60).toList // the dark square's centre, in background coordinates
+      assert(pasted.exists(c => math.abs(c - 180) > 20), s"the object's structure is missing: $pasted")
+      assertEquals(out.mat.get(5, 5).toList, List(180.0, 180.0, 180.0), "a far pixel must stay background")
+      assertEquals(PixelHash.of(background), backgroundHash, "the borrowed background must be left unchanged")
+      assertEquals(
+        (background.width, background.height),
+        (120, 120),
+        "the borrowed background must stay open"
+      )
+    }.get
 
   test("every built-in filter applies without error"):
     for f <- Filter.all do

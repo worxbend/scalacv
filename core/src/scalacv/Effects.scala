@@ -13,7 +13,7 @@ import org.opencv.photo.Photo
  * `CvError.NativeCall` from inside `org.opencv.photo`.
  */
 
-/** The two outputs of `Mat.pencilSketchBoth`: the [[colour]] sketch (3-channel) and the [[grey]] one
+/** The two outputs of `Mat.pencilSketchBoth`: the `colour` sketch (3-channel) and the `grey` one
   * (single-channel). A named pair rather than a tuple for the same reason [[Thresholded]] is one — the field
   * names, not positions, say which plate is which. Both Mats are owned by the receiver of the pair and must
   * be released independently.
@@ -28,6 +28,9 @@ final case class PencilSketchPair(colour: Managed[Mat], grey: Managed[Mat]):
 extension (self: Mat)
 
   /** Stylisation — a smooth, painterly cartoon look via edge-aware smoothing. Needs 8-bit 3-channel input.
+    *
+    * @throws IllegalArgumentException
+    *   if the receiver is not an 8-bit 3-channel (`CV_8UC3`) image.
     */
   def stylize(strength: Float = 60, detail: Float = 0.45f): Managed[Mat] =
     Preconditions.require8Bit3Channel("stylize", self)
@@ -35,6 +38,9 @@ extension (self: Mat)
 
   /** A colour pencil-sketch rendering. Needs 8-bit 3-channel input. The greyscale sketch OpenCV also computes
     * is discarded — see [[pencilSketchBoth]] if you want it.
+    *
+    * @throws IllegalArgumentException
+    *   if the receiver is not an 8-bit 3-channel (`CV_8UC3`) image.
     */
   def pencilSketch(strength: Float = 60, detail: Float = 0.07f, shade: Float = 0.02f): Managed[Mat] =
     val both = pencilSketchBoth(strength, detail, shade)
@@ -50,6 +56,9 @@ extension (self: Mat)
     * that want the grey sketch too, so the work is never wasted. Needs 8-bit 3-channel input.
     *
     * Both Mats in the returned pair are owned by the caller and must be released independently.
+    *
+    * @throws IllegalArgumentException
+    *   if the receiver is not an 8-bit 3-channel (`CV_8UC3`) image.
     */
   def pencilSketchBoth(
       strength: Float = 60,
@@ -68,13 +77,20 @@ extension (self: Mat)
         Cv.orThrow("pencilSketch")(Photo.pencilSketch(self, grey, colour, strength, detail, shade))
         PencilSketchPair(Managed(colour), Managed(grey))
 
-  /** Detail enhancement — boosts local contrast and texture. Needs 8-bit 3-channel input. */
+  /** Detail enhancement — boosts local contrast and texture. Needs 8-bit 3-channel input.
+    *
+    * @throws IllegalArgumentException
+    *   if the receiver is not an 8-bit 3-channel (`CV_8UC3`) image.
+    */
   def detailEnhance(strength: Float = 10, detail: Float = 0.15f): Managed[Mat] =
     Preconditions.require8Bit3Channel("detailEnhance", self)
     Mats.produce("detailEnhance")(Photo.detailEnhance(self, _, strength, detail))
 
   /** Edge-preserving smoothing — flattens texture while keeping edges (the basis of the painterly filters).
     * Needs 8-bit 3-channel input.
+    *
+    * @throws IllegalArgumentException
+    *   if the receiver is not an 8-bit 3-channel (`CV_8UC3`) image.
     */
   def edgePreserving(strength: Float = 60, detail: Float = 0.4f): Managed[Mat] =
     Preconditions.require8Bit3Channel("edgePreserving", self)
@@ -82,7 +98,11 @@ extension (self: Mat)
       Photo.edgePreservingFilter(self, _, Photo.RECURS_FILTER, strength, detail)
     )
 
-  /** Sepia tone, via a colour matrix. Needs 8-bit 3-channel input. */
+  /** Sepia tone, via a colour matrix. Needs 8-bit 3-channel input.
+    *
+    * @throws IllegalArgumentException
+    *   if the receiver is not an 8-bit 3-channel (`CV_8UC3`) image.
+    */
   def sepia: Managed[Mat] =
     Preconditions.require8Bit3Channel("sepia", self)
     colorTransform("sepia", 0.131, 0.534, 0.272, 0.168, 0.686, 0.349, 0.189, 0.769, 0.393)
@@ -99,7 +119,12 @@ extension (self: Mat)
     Preconditions.require8Bit3Channel("gamma", self)
     lut(Array.tabulate(256)(i => math.round(math.pow(i / 255.0, 1.0 / g) * 255).toInt.min(255).max(0)))
 
-  /** Posterises to `levels` tones per channel. */
+  /** Posterises to `levels` tones per channel. Needs 8-bit input; other depths fail as
+    * [[CvError.NativeCall]].
+    *
+    * @throws IllegalArgumentException
+    *   if `levels` is outside `[2, 256]`.
+    */
   def posterize(levels: Int): Managed[Mat] =
     require(levels >= 2 && levels <= 256, s"levels must be in [2, 256], got $levels")
     val step = 255.0 / (levels - 1)
@@ -127,6 +152,9 @@ extension (self: Mat)
 
   /** Colour temperature: `shift` > 0 warms (more red), `< 0` cools (more blue), in `[-1, 1]`. Needs 8-bit
     * 3-channel input.
+    *
+    * @throws IllegalArgumentException
+    *   if `shift` is outside `[-1, 1]`, or the receiver is not an 8-bit 3-channel (`CV_8UC3`) image.
     */
   def temperature(shift: Double): Managed[Mat] =
     require(shift >= -1 && shift <= 1, s"temperature shift must be in [-1, 1], got $shift")

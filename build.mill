@@ -306,6 +306,9 @@ trait ScalacvPublishModule extends ScalacvModule with PublishModule {
   // API goldens remain an independent human-review aid, not a substitute for bytecode analysis.
 }
 
+/** Every published module, in the order their POMs are checked. */
+def publishedModules: Seq[ScalacvPublishModule] = Seq(core, vision, graphs, zio)
+
 object core extends ScalacvPublishModule {
   def artifactName = "scalacv"
 
@@ -363,7 +366,7 @@ object core extends ScalacvPublishModule {
      * that can silently drop a classifier, so the one suite gates every published POM. */
     def forkArgs = Task {
       super.forkArgs() :+
-        s"-Dscalacv.poms=${core.pom().path}:${vision.pom().path}:${graphs.pom().path}:${zio.pom().path}"
+        s"-Dscalacv.poms=${Task.traverse(publishedModules)(_.pom)().map(_.path).mkString(":")}"
     }
   }
 }
@@ -483,10 +486,10 @@ object `examples-gui` extends ScalacvModule {
 }
 
 /** A unified API reference across the published non-effect modules: core in `scalacv`, vision in
-  * `scalacv.vision`, graphs in `scalacv.graphs`. Unpublished; it exists only so the docs site can present ONE Scaladoc site instead of three,
-  * matching the site's `/api/core/scalacv/…` deep links (many of which point at vision/graphs types like
-  * `FaceRecognizer`, `Color`, `Calibration`). `zio` is excluded for its effect dependency, so it gets its
-  * own `/api/zio`.
+  * `scalacv.vision`, graphs in `scalacv.graphs`. Unpublished; it exists only so the docs site can present
+  * ONE Scaladoc site instead of three, matching the site's `/api/core/scalacv/…` deep links (many of which
+  * point at vision/graphs types like `FaceRecognizer`, `Color`, `Calibration`). `zio` is excluded for its
+  * effect dependency, so it gets its own `/api/zio`.
   */
 object apidocs extends ScalacvModule {
   def moduleDeps = Seq(core, vision, graphs)

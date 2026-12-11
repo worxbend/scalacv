@@ -22,7 +22,7 @@ import org.opencv.core.Mat
   * but a volatile flag alone cannot make overlapping access safe.
   *
   * Only the read-only surface a frame consumer needs is forwarded — geometry, pixel reads, `dataAddr` for
-  * identity checks, and [[clone]] for "I need to keep this one". Mutation is not forwarded on purpose: the
+  * identity checks, and `clone` for "I need to keep this one". Mutation is not forwarded on purpose: the
   * buffer is owned by the frame source and is about to be decoded over, so a `put` through the view would be
   * a write into someone else's next frame.
   *
@@ -90,7 +90,8 @@ final class BorrowedMat private[scalacv] (private val delegate: Mat):
 
   /** A deep copy of this frame that **you own**: its own pixel buffer, valid after the stream advances and
     * after it closes, and yours to release. This is the per-frame escape from the borrowing contract —
-    * `Video.framesCopied` is precisely `map(frame => Managed(frame.clone()))`.
+    * `Video.framesCopied` is precisely `map(frame => Managed(frame.clone()))`, with the clone wrapped in
+    * [[Cv.orThrow]] so a native failure surfaces as a [[CvError]].
     */
   override def clone(): Mat = alive.clone()
 

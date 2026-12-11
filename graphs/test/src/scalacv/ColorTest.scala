@@ -117,3 +117,28 @@ class ColorTest extends munit.FunSuite:
     intercept[IllegalArgumentException](Color.hsl(Double.PositiveInfinity, 0.5, 0.5))
     intercept[IllegalArgumentException](Color.hsl(Double.NegativeInfinity, 0.5, 0.5))
     intercept[IllegalArgumentException](Color.Red.spin(Double.NaN))
+
+  test("a NaN amount, saturation or lightness is rejected instead of silently painting black"):
+    val nan = Double.NaN
+    val amountChecks: Seq[(String, Color => Color)] = Seq(
+      "blend" -> (_.blend(Color.White, nan)),
+      "lighten" -> (_.lighten(nan)),
+      "darken" -> (_.darken(nan)),
+      "fadeOut" -> (_.fadeOut(nan)),
+      "saturate" -> (_.saturate(nan)),
+      "desaturate" -> (_.desaturate(nan))
+    )
+    amountChecks.foreach { (name, op) =>
+      val error = intercept[IllegalArgumentException](op(Color.Red))
+      assert(error.getMessage.contains("NaN"), s"$name: ${error.getMessage}")
+    }
+    assert(intercept[IllegalArgumentException](Color.hsl(0, nan, 0.5)).getMessage.contains("saturation"))
+    assert(intercept[IllegalArgumentException](Color.hsl(0, 0.5, nan)).getMessage.contains("lightness"))
+    intercept[IllegalArgumentException](Color.wheel(3, nan, 0.5))
+    intercept[IllegalArgumentException](Color.wheel(3, 0.5, nan))
+
+  test("an infinite or out-of-range amount still clamps"):
+    assertEquals(Color.Red.blend(Color.White, Double.PositiveInfinity), Color.White)
+    assertEquals(Color.Red.blend(Color.White, Double.NegativeInfinity), Color.Red)
+    assertEquals(Color.Red.lighten(2.0), Color.White)
+    assertEquals(Color.hsl(0, Double.PositiveInfinity, Double.NegativeInfinity), Color.Black)

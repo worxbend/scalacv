@@ -20,8 +20,8 @@ import scalacv.vision.*
   * This is the one place a GUI toolkit is allowed: `examples-gui` is never built in CI and never published,
   * because OpenJFX resolves per-host. Each frame clone lives in a `Managed.use` block, so it is freed even
   * when detection throws. The camera and the cascade are released exactly once, by whichever comes first of
-  * the window's close request and `Application.stop`, and the capture is freed even if the cascade release
-  * throws.
+  * the window's close request and `Application.stop`, in the order timer, cascade, capture; each is freed
+  * even if an earlier step throws.
   *
   * It needs a camera and a display, so it is not part of any automated gate — it exists to show the full
   * pipeline, not to be tested here. Run with: `./mill examples-gui.runMain scalacv.CamFaceDetect`.
@@ -42,38 +42,41 @@ class CamFaceDetect extends Application:
     stage.show()
 
     val capture = VideoCapture(0)
-    if !capture.isOpened then
-      capture.release()
-      throw IllegalStateException("no camera available on device 0")
-    val cascade = Cascades.load(CascadeName.FrontalFaceAlt) match
-      case Right(c) => c
-      case Left(e) =>
-        capture.release()
-        throw IllegalStateException(s"cannot load the face cascade: ${e.getMessage}", e)
+    val running = Cleanup.releasingOnFailure(capture.release()):
+      if !capture.isOpened then throw IllegalStateException("no camera available on device 0")
+      val cascade = Cascades
+        .load(CascadeName.FrontalFaceAlt)
+        .fold(e => throw IllegalStateException(s"cannot load the face cascade: ${e.getMessage}", e), identity)
+      Cleanup.releasingOnFailure(cascade.release())(
+        Session(capture, cascade, frameTimer(capture, cascade, view))
+      )
+    session = Some(running)
+    stage.setOnCloseRequest(_ => shutdown())
+    running.timer.start()
 
-    val timer = new AnimationTimer:
-      // A frame that throws would throw again on every pulse, so the first failure ends the session and the
-      // application instead of spinning; the error is rethrown to the JavaFX thread's handler.
+  override def stop(): Unit = shutdown()
+
+  // A frame that throws would throw again on every pulse, so the first failure ends the session and the
+  // application instead of spinning; the error is rethrown to the JavaFX thread's handler, with any shutdown
+  // failure suppressed on it.
+  private def frameTimer(
+      capture: VideoCapture,
+      cascade: Managed[CascadeClassifier],
+      view: ImageView
+  ): AnimationTimer =
+    new AnimationTimer:
       override def handle(now: Long): Unit =
         try showNextFrame(capture, cascade, view)
         catch
           case NonFatal(e) =>
-            shutdown()
-            Platform.exit()
-            throw e
-    session = Some(Session(capture, cascade, timer))
-    stage.setOnCloseRequest(_ => shutdown())
-    timer.start()
-
-  override def stop(): Unit = shutdown()
+            Cleanup.rethrowAfterRelease(e)(Cleanup.releasingAfter(Platform.exit())(shutdown()))
 
   /** Stops the frame loop and frees the native objects. Idempotent: only the first call finds a session. */
   private def shutdown(): Unit =
     session.foreach: running =>
       session = None
-      running.timer.stop()
-      try running.cascade.release()
-      finally running.capture.release()
+      Cleanup.releasingAfter(running.capture.release()):
+        Cleanup.releasingAfter(running.cascade.release())(running.timer.stop())
 
   /** Detects and boxes faces on the next camera frame, if one is ready, and shows it in `view`. */
   private def showNextFrame(

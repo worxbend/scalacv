@@ -1,5 +1,7 @@
 package scalacv.vision
 
+import scala.annotation.tailrec
+
 import org.opencv.core.{CvType, Mat}
 
 import scalacv.*
@@ -21,7 +23,12 @@ final class OccupancyGrid private (val cols: Int, val rows: Int, val resolution:
   import java.math.{BigDecimal as Decimal, MathContext}
 
   /** A clipping parameter kept as an exact `numerator / denominator` fraction. */
-  private type Fraction = (Decimal, Decimal)
+  private final case class Fraction(numerator: Decimal, denominator: Decimal)
+
+  /** A ray clipped to the grid: the cells it enters and leaves at, and whether the obstacle itself lies
+    * inside the grid (so the leave cell is a hit rather than just the boundary).
+    */
+  private final case class ClippedRay(enterX: Int, enterY: Int, leaveX: Int, leaveY: Int, hitInside: Boolean)
 
   /** The largest cell index on each axis, exact, for clipping rays against the grid. */
   private val maxX = Decimal.valueOf(cols.toLong - 1)
@@ -76,16 +83,17 @@ final class OccupancyGrid private (val cols: Int, val rows: Int, val resolution:
     *   if a coordinate, or its scaled cell index, is nonfinite.
     */
   def observe(fromX: Double, fromY: Double, obstacleX: Double, obstacleY: Double): Unit =
-    clippedRay(fromX, fromY, obstacleX, obstacleY).foreach: (ax, ay, bx, by, hitInside) =>
-      bresenham(ax, ay, bx, by): (cx, cy) =>
-        bump(cx, cy, if hitInside && cx == bx && cy == by then LogHit else -LogMiss)
+    clippedRay(fromX, fromY, obstacleX, obstacleY).foreach: ray =>
+      bresenham(ray.enterX, ray.enterY, ray.leaveX, ray.leaveY): (cx, cy) =>
+        val isHit = ray.hitInside && cx == ray.leaveX && cy == ray.leaveY
+        bump(cx, cy, if isHit then LogHit else -LogMiss)
 
   private def clippedRay(
       fromX: Double,
       fromY: Double,
       obstacleX: Double,
       obstacleY: Double
-  ): Option[(Int, Int, Int, Int, Boolean)] =
+  ): Option[ClippedRay] =
     require(
       Seq(fromX, fromY, obstacleX, obstacleY).forall(_.isFinite),
       s"ray coordinates must be finite, got ($fromX, $fromY) to ($obstacleX, $obstacleY)"
@@ -110,7 +118,11 @@ final class OccupancyGrid private (val cols: Int, val rows: Int, val resolution:
     clipFractions(dx, dy, x0, y0).map: (enter, leave) =>
       def endpoint(origin: Decimal, delta: Decimal, t: Fraction, max: Int): Int =
         val v =
-          origin.multiply(t._2).add(delta.multiply(t._1)).divide(t._2, MathContext.DECIMAL128).doubleValue()
+          origin
+            .multiply(t.denominator)
+            .add(delta.multiply(t.numerator))
+            .divide(t.denominator, MathContext.DECIMAL128)
+            .doubleValue()
         math.max(0L, math.min(max.toLong, math.round(v))).toInt
       val ax = endpoint(x0, dx, enter, cols - 1)
       val ay = endpoint(y0, dy, enter, rows - 1)
@@ -118,7 +130,7 @@ final class OccupancyGrid private (val cols: Int, val rows: Int, val resolution:
       val by = endpoint(y0, dy, leave, rows - 1)
       val hitInside =
         x1.signum() >= 0 && x1.compareTo(maxX) <= 0 && y1.signum() >= 0 && y1.compareTo(maxY) <= 0
-      (ax, ay, bx, by, hitInside)
+      ClippedRay(ax, ay, bx, by, hitInside)
 
   private def clipFractions(
       dx: Decimal,
@@ -128,17 +140,18 @@ final class OccupancyGrid private (val cols: Int, val rows: Int, val resolution:
   ): Option[(Fraction, Fraction)] =
     // Keep clipping parameters as exact fractions. Double interpolation collapses both endpoints
     // onto the same cell for very distant rays (e.g. +/-1e100); only bounded endpoints are rounded.
-    var enter: Fraction = (Decimal.ZERO, Decimal.ONE)
-    var leave: Fraction = (Decimal.ONE, Decimal.ONE)
-    def compare(a: Fraction, b: Fraction): Int = a._1.multiply(b._2).compareTo(b._1.multiply(a._2))
+    var enter = Fraction(Decimal.ZERO, Decimal.ONE)
+    var leave = Fraction(Decimal.ONE, Decimal.ONE)
+    def compare(a: Fraction, b: Fraction): Int =
+      a.numerator.multiply(b.denominator).compareTo(b.numerator.multiply(a.denominator))
     def clip(p: Decimal, q: Decimal): Boolean =
       if p.signum() == 0 then q.signum() >= 0
       else
         if p.signum() < 0 then
-          val t = (q.negate(), p.negate())
+          val t = Fraction(q.negate(), p.negate())
           if compare(t, enter) > 0 then enter = t
         else
-          val t = (q, p)
+          val t = Fraction(q, p)
           if compare(t, leave) < 0 then leave = t
         compare(enter, leave) <= 0
     if clip(dx.negate(), x0) && clip(dx, maxX.subtract(x0)) &&
@@ -171,11 +184,7 @@ final class OccupancyGrid private (val cols: Int, val rows: Int, val resolution:
     // allocating a rows×cols JVM array is exactly the kind of thing that throws (OutOfMemoryError on a
     // large grid). Filling first leaves no window at all, which is cheaper than the try/catch that
     // `Interop.toMat` needs for the same hazard where the order cannot be swapped.
-    val bytes = new Array[Byte](rows * cols)
-    var i = 0
-    while i < bytes.length do
-      bytes(i) = (sigmoid(logOdds(i)) * 255).toByte
-      i += 1
+    val bytes = logOdds.map(l => (sigmoid(l) * 255).toByte)
     // Under `Cv.orThrow` so an allocation OpenCV refuses (an enormous grid) is the documented
     // `CvError.NativeCall` naming this method, not a raw CvException.
     val mat = Cv.orThrow("OccupancyGrid.toImage")(Mat(rows, cols, CvType.CV_8UC1))
@@ -195,25 +204,24 @@ final class OccupancyGrid private (val cols: Int, val rows: Int, val resolution:
 
   /** Integer Bresenham line — the cells a ray passes through, endpoints included. */
   private def bresenham(x0: Int, y0: Int, x1: Int, y1: Int)(visit: (Int, Int) => Unit): Unit =
-    var x = x0
-    var y = y0
     val dx = math.abs(x1 - x0)
     val dy = -math.abs(y1 - y0)
     val sx = if x0 < x1 then 1 else -1
     val sy = if y0 < y1 then 1 else -1
-    var err = dx.toLong + dy
-    var going = true
-    while going do
+    @tailrec
+    def step(x: Int, y: Int, err: Long): Unit =
       visit(x, y)
-      if x == x1 && y == y1 then going = false
-      else
+      if x != x1 || y != y1 then
         val e2 = 2 * err
-        if e2 >= dy then
-          err += dy
-          x += sx
-        if e2 <= dx then
-          err += dx
-          y += sy
+        val stepsX = e2 >= dy
+        val stepsY = e2 <= dx
+        val errAfterX = if stepsX then err + dy else err
+        step(
+          if stepsX then x + sx else x,
+          if stepsY then y + sy else y,
+          if stepsY then errAfterX + dx else errAfterX
+        )
+    step(x0, y0, dx.toLong + dy)
 
 object OccupancyGrid:
 

@@ -158,10 +158,10 @@ class VisionContractsTest extends munit.ScalaCheckSuite:
   // -- PoseEstimator / Pose ----------------------------------------------------------------------------
 
   test("PoseEstimator.decode names a wrong-shaped tensor and borrows it"):
-    val reg = Mat(10, 3, CvType.CV_32F)
-    val twoD = Mat(17, 20, CvType.CV_32F)
-    val five = Mat(Array(1, 5, 4, 5), CvType.CV_32F)
-    try
+    Managed.scope: own =>
+      val reg = own(Mat(10, 3, CvType.CV_32F))
+      val twoD = own(Mat(17, 20, CvType.CV_32F))
+      val five = own(Mat(Array(1, 5, 4, 5), CvType.CV_32F))
       val e1 =
         intercept[CvError.NativeCall](PoseEstimator.decode(reg, Size(100, 80), KeypointLayout.Regression))
       assert(e1.getMessage.contains("expected 51 values"), e1.getMessage)
@@ -175,10 +175,6 @@ class VisionContractsTest extends munit.ScalaCheckSuite:
         intercept[CvError.NativeCall](PoseEstimator.decode(five, Size(100, 80), KeypointLayout.Heatmap))
       assert(e3.getMessage.contains("5 keypoints"), e3.getMessage)
       assertEquals(five.total(), 100L)
-    finally
-      reg.release()
-      twoD.release()
-      five.release()
 
   test("a flat heatmap resolves to the first cell with score 0"):
     val k = PoseTopology.CocoBody17.size

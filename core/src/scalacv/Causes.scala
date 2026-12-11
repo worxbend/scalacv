@@ -10,3 +10,12 @@ private[scalacv] object Causes:
     */
   def describe(cause: Throwable): String =
     Option(cause.getMessage).filter(_.nonEmpty).getOrElse(cause.toString)
+
+  /** Returns `error` with `cause` attached as a suppressed exception.
+    *
+    * Suppressed rather than chained: a [[CvError]] is built with its cause slot already initialised, so
+    * `initCause` would throw, yet the original stack trace must still reach whoever logs the error.
+    */
+  def attaching[E <: Throwable](error: E, cause: Throwable): E =
+    error.addSuppressed(cause)
+    error

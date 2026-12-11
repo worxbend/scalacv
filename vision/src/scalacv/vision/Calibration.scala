@@ -1,7 +1,9 @@
 package scalacv.vision
 
+import java.util.ArrayList
+
+import scala.collection.mutable
 import scala.jdk.CollectionConverters.*
-import scala.util.chaining.*
 
 import org.opencv.calib3d.Calib3d
 import org.opencv.core.{Mat, MatOfPoint2f, MatOfPoint3f, Point3, Size as CvSize, TermCriteria}
@@ -68,11 +70,11 @@ final case class Calibration(intrinsics: Intrinsics, imageSize: Size, reprojecti
 /** Camera calibration from chessboard captures — the foundation the metric parts of the vision stack were
   * built to sit on.
   *
-  * Everything that turns pixels into geometry ([[VisualOdometry]], [[Localizer]], [[Ar]], [[HeadPose]],
-  * [[StereoDepth]]) needs to know the camera's focal length, optical centre and lens distortion. Without a
-  * calibration they run on [[Intrinsics.approx]]'s "focal ≈ image width, no distortion" guess — enough to
-  * *see* an overlay track, not enough to *measure*. This turns the guess into measured numbers: show the
-  * camera a chessboard from a handful of angles, and [[fromChessboard]] recovers the [[Intrinsics]].
+  * Everything that turns pixels into geometry ([[VisualOdometry]], [[Localizer]], [[Ar]], [[HeadPose]]) needs
+  * to know the camera's focal length, optical centre and lens distortion. Without a calibration they run on
+  * [[Intrinsics.approx]]'s 60° field-of-view guess (centred principal point, no distortion) — enough to *see*
+  * an overlay track, not enough to *measure*. This turns the guess into measured numbers: show the camera a
+  * chessboard from a handful of angles, and [[fromChessboard]] recovers the [[Intrinsics]].
   *
   * {{{
   * val board = ChessboardPattern(columns = 9, rows = 6, squareSize = 0.025) // 25 mm squares
@@ -153,7 +155,7 @@ object Calibration:
       minViews: Int,
       imageSize: Size
   ): Either[CvError, Calibration] =
-    val imagePoints = scala.collection.mutable.ArrayBuffer.empty[MatOfPoint2f]
+    val imagePoints = mutable.ArrayBuffer.empty[MatOfPoint2f]
     Cleanup.releasingAfter(Cleanup.releaseAll(imagePoints)(_.release())):
       for view <- views do Mats.grayscale(view.mat).use(g => detect(g, pattern).foreach(imagePoints += _))
       if imagePoints.size < minViews then
@@ -179,8 +181,8 @@ object Calibration:
   ): Either[CvError, Calibration] =
     // OpenCV allocates the per-view rotation/translation Mats it puts in these lists, so they are the one
     // thing the scope below cannot own; they are freed afterwards whatever happens inside.
-    val rvecs = java.util.ArrayList[Mat]()
-    val tvecs = java.util.ArrayList[Mat]()
+    val rvecs = ArrayList[Mat]()
+    val tvecs = ArrayList[Mat]()
     Cleanup.releasingAfter(Cleanup.releaseAll(rvecs.asScala ++ tvecs.asScala)(_.release())):
       Managed.scope: own =>
         // Every view sees the same rigid board, so one object-point Mat is shared across all views (OpenCV
@@ -203,9 +205,10 @@ object Calibration:
           case Right(rms) => toCalibration(rms, cameraMatrix, distCoeffs, imageSize)
           case Left(CvError.NativeCall(_, cause)) =>
             Left(
-              CvError
-                .CalibrationFailed(s"calibrateCamera failed: ${Causes.describe(cause)}")
-                .tap(_.addSuppressed(cause))
+              Causes.attaching(
+                CvError.CalibrationFailed(s"calibrateCamera failed: ${Causes.describe(cause)}"),
+                cause
+              )
             )
           case Left(other) => Left(other)
 
@@ -228,13 +231,8 @@ object Calibration:
       try Right(Calibration(readIntrinsics(camera, dist), imageSize, rms))
       catch
         case e: IllegalArgumentException =>
-          Left(
-            CvError
-              .CalibrationFailed(
-                s"the solver produced an unusable camera model: ${Causes.describe(e)}"
-              )
-              .tap(_.addSuppressed(e))
-          )
+          val detail = s"the solver produced an unusable camera model: ${Causes.describe(e)}"
+          Left(Causes.attaching(CvError.CalibrationFailed(detail), e))
 
   /** Reads the 3×3 camera matrix and the `CV_64F` distortion row into an [[Intrinsics]]. */
   private def readIntrinsics(camera: Mat, dist: Mat): Intrinsics =

@@ -1064,6 +1064,7 @@ object scalacv.CaptureOptions
 object scalacv.Causes
   extends java.lang.Object
   implements java.io.Serializable
+  def attaching<E extends java.lang.Throwable>(E, java.lang.Throwable): E
   def describe(java.lang.Throwable): java.lang.String
 object scalacv.Cleanup
   extends java.lang.Object
@@ -1508,6 +1509,8 @@ object scalacv.Mats
   implements java.io.Serializable
   def blobs(org.opencv.core.Mat, int): scala.collection.immutable.Seq<scalacv.Rect>
   def chain(org.opencv.core.Mat, scala.collection.immutable.Seq<scala.Function1<org.opencv.core.Mat, scalacv.Managed<org.opencv.core.Mat>>>): scalacv.Managed<org.opencv.core.Mat>
+  def cloneOwned(java.lang.String, org.opencv.core.Mat, scalacv.Releasable<org.opencv.core.Mat>): scalacv.Managed<org.opencv.core.Mat>
+  def cloneOwned(java.lang.String, scalacv.BorrowedMat, scalacv.Releasable<org.opencv.core.Mat>): scalacv.Managed<org.opencv.core.Mat>
   def column(scala.collection.immutable.Seq<java.lang.Object>): org.opencv.core.Mat
   def fillNative<M extends org.opencv.core.Mat>(M, scala.Function1<M, scala.runtime.BoxedUnit>): M
   def grayscale(org.opencv.core.Mat): scalacv.Managed<org.opencv.core.Mat>

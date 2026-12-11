@@ -20,14 +20,15 @@ import org.opencv.imgproc.Imgproc
   * The corollary is that a two-step pipeline written naively strands a Mat:
   *
   * {{{
-  * val edges = src.gaussianBlur(Size(5, 5), 1.5).use(_.canny(50, 150)) // the blur output is freed,
-  *                                                                     // but `use` returns a Mat that
-  *                                                                     // outlives its own Managed
+  * val edges = src.gaussianBlur(Size(5, 5), 1.5).get.canny(50, 150) // the blur's Managed is never released
   * }}}
   *
   * The `pipe` extension on `Managed[Mat]` exists for exactly that shape: it feeds the intermediate to the
   * next stage and releases it once that stage has produced its own output, so the intermediate cannot be
-  * leaked and cannot be used after the chain moves on. [[chain]] is the n-stage form.
+  * leaked and cannot be used after the chain moves on. [[chain]] is the n-stage form. `Managed.use` would
+  * also free the intermediate, but `pipe` does two things more: if releasing the input throws, it releases
+  * the stage's output before rethrowing instead of stranding it, and the output joins whatever ownership
+  * scope held the input (a scoped image, a borrowed frame), so the chain stays owned by it.
   *
   * ==Errors==
   *
@@ -60,6 +61,9 @@ object Mats:
     *   _.canny(50, 150)
     * )
     * }}}
+    *
+    * @throws IllegalArgumentException
+    *   if `stages` is empty.
     */
   def chain(src: Mat)(stages: (Mat => Managed[Mat])*): Managed[Mat] =
     require(
@@ -92,6 +96,19 @@ object Mats:
       fill(empty)
       empty
 
+  /** An owned deep copy of `src`, which stays borrowed. The clone runs under [[Cv.orThrow]], so a native
+    * allocation failure surfaces as [[CvError.NativeCall]] naming `operation`, as every other op's does.
+    */
+  private[scalacv] def cloneOwned(operation: String, src: Mat)(using Releasable[Mat]): Managed[Mat] =
+    ownedCopy(operation)(src.clone())
+
+  /** [[cloneOwned]] for a streamed frame: the per-frame escape from the borrowing contract. */
+  private[scalacv] def cloneOwned(operation: String, src: BorrowedMat)(using Releasable[Mat]): Managed[Mat] =
+    ownedCopy(operation)(src.clone())
+
+  private def ownedCopy(operation: String)(copy: => Mat)(using Releasable[Mat]): Managed[Mat] =
+    Managed(Cv.orThrow(operation)(copy))
+
   /** A single-channel greyscale version of `mat`, owned by the caller.
     *
     * Almost every algorithm that is not about colour — corner detection, optical flow, stereo matching, ORB,
@@ -111,7 +128,7 @@ object Mats:
     * fourth channel.
     *
     * A 2-channel Mat is neither already grey nor convertible — `BGR2GRAY` on it aborts in native code — so it
-    * is rejected up front with [[IllegalArgumentException]], the same named-precondition treatment
+    * is rejected up front with `IllegalArgumentException`, the same named-precondition treatment
     * [[Preconditions.requireKernel]] gives a bad kernel.
     */
   private[scalacv] def grayscale(mat: Mat): Managed[Mat] =
@@ -120,7 +137,7 @@ object Mats:
       s"grayscale needs a 1-channel or 3+-channel image, got ${mat.channels} channels — a 2-channel " +
         "Mat has no greyscale conversion"
     )
-    if mat.channels >= 3 then mat.cvtColor(ColorConversion.BgrToGray) else Managed(mat.clone())
+    if mat.channels >= 3 then mat.cvtColor(ColorConversion.BgrToGray) else cloneOwned("grayscale", mat)
 
   /** Reads the top-left `r`×`c` block of a `CV_64F` Mat into plain Scala rows — for lifting a small solver
     * result (a rotation, a camera matrix) out of native memory into immutable data. The Mat is borrowed.

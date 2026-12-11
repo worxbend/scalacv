@@ -133,6 +133,21 @@ object Dnn:
       )
     )
 
+  /** One resized inference pass: blobs `image` at `inputSize`, forwards it through `net`, and lends the
+    * output to `decode`. Both the blob and the output are released when `decode` returns or throws.
+    */
+  private[vision] def infer[A](
+      net: Net,
+      image: Mat,
+      inputSize: Size,
+      scaleFactor: Double,
+      mean: Scalar,
+      swapRB: Boolean
+  )(decode: Mat => A): A =
+    blobFromImage(image, scaleFactor, Some(inputSize), mean, swapRB).use(blob =>
+      forward(net, blob).use(decode)
+    )
+
   /** Sets `blob` as the network's input and runs it.
     *
     * One call rather than two because the two are not independently useful: a `Net` whose input has been set

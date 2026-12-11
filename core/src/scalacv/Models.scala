@@ -4,7 +4,7 @@ import java.io.IOException
 import java.net.URI
 import java.net.http.{HttpClient, HttpRequest, HttpResponse}
 import java.nio.channels.{ClosedByInterruptException, FileLockInterruptionException}
-import java.nio.file.{Files, Path, StandardCopyOption}
+import java.nio.file.{Files, InvalidPathException, Path, StandardCopyOption}
 import java.security.MessageDigest
 import java.time.Duration
 import java.util.Locale
@@ -20,9 +20,15 @@ import scala.util.Using
   * [[ModelSpec.unverified]] — that loses the tamper/corruption guard, so reach for it only for a model with
   * no published checksum.
   *
-  * `fileName` must be a single path component: no `/`, `\\`, `:` or NUL, and neither `.` nor `..`. The
-  * constructor only checks that it is non-empty (a historical contract); [[Models.fetch]] and
-  * [[Models.fetchCached]] both reject a name that is not a single component before touching the filesystem.
+  * The constructor checks three things and throws `IllegalArgumentException` for each: `fileName` is
+  * non-empty, `urls` is non-empty, and `sizeBytes`, when given, is positive. Nothing else is checked at
+  * construction (a historical contract):
+  *
+  *   - `fileName` must be a single path component: no `/`, `\\`, `:` or NUL, and neither `.` nor `..`.
+  *     `Models.fetch` and [[Models.fetchCached]] both reject a name that is not a single component before
+  *     touching the filesystem.
+  *   - `sha256` must be 64 hex digits. A malformed one is reported as `Left(CvError.LoadFailed)` when the
+  *     spec is fetched, not when it is built.
   *
   * `sizeBytes` is not redundant with the hash; it changes the *message*, and only ever in the direction of
   * being more useful. The failure it catches is the common one: a mirror that answers a model request with an
@@ -48,6 +54,9 @@ object ModelSpec:
     * @param sizeBytes
     *   the model's exact size, when it is published. Optional, and only ever improves the error message — see
     *   the class scaladoc.
+    *
+    * @throws IllegalArgumentException
+    *   if `fileName` or `urls` is empty, or if `sizeBytes` is given and not positive.
     */
   def apply(
       fileName: String,
@@ -59,6 +68,9 @@ object ModelSpec:
 
   /** A spec with **no** integrity check — the explicit opt-out for a model with no pinned checksum. The bytes
     * are trusted as-is, so a corrupt or tampered download loads without complaint. Prefer [[apply]].
+    *
+    * @throws IllegalArgumentException
+    *   if `fileName` or `urls` is empty.
     */
   def unverified(fileName: String, urls: Seq[String]): ModelSpec =
     new ModelSpec(fileName, urls, None, None)
@@ -66,7 +78,7 @@ object ModelSpec:
 /** A small registry and downloader for the model files scalacv's detectors need. It is *the* downloader:
   * `scalacv.vision.FaceDetect.downloadModel` is a one-line alias for `fetch(FaceDetect.modelSpec, into)`.
   *
-  * [[fetch]] downloads to a temp file beside the target and moves it into place only after it verifies, so an
+  * `fetch` downloads to a temp file beside the target and moves it into place only after it verifies, so an
   * interrupted run never leaves a truncated model for the next load to trip over. It is idempotent: a target
   * that already exists (and, if a hash or size is pinned, still matches) is returned without touching the
   * network. URLs may be `http(s)://` or `file://`, so a model you already have on disk is just another
@@ -103,13 +115,13 @@ object Models:
     * prior target unchanged rather than falling back to a potentially partial copy. For coordinated,
     * content-addressed storage, opt in to [[fetchCached]].
     *
-    * `spec.fileName` must be a single path component — see [[isSafeFileName]]. A name that would resolve
+    * `spec.fileName` must be a single path component — see `isSafeFileName`. A name that would resolve
     * outside `into` (`../x`, an absolute path) or below it (`sub/x`) is a `Left(CvError.LoadFailed)` returned
     * before the cache is consulted or the directory created, never a write somewhere else.
     */
   def fetch(spec: ModelSpec, into: Path): Either[CvError, Path] = fetch(spec, into, RequestTimeout)
 
-  /** [[fetch]] with an explicit per-download budget — the seam the timeout tests use. */
+  /** `fetch` with an explicit per-download budget — the seam the timeout tests use. */
   private[scalacv] def fetch(spec: ModelSpec, into: Path, requestTimeout: Duration): Either[CvError, Path] =
     // Checked before `resolve`, not just before the filesystem: `Path.resolve` itself throws for a NUL byte.
     if !isSafeFileName(spec.fileName) then
@@ -123,29 +135,38 @@ object Models:
     else if spec.sha256.exists(!isValidSha256(_)) then
       Left(CvError.LoadFailed(spec.fileName, "the pinned SHA-256 must be 64 hex digits"))
     else
-      val target = into.resolve(spec.fileName)
-      if cacheHit(spec, target) then Right(target)
-      else
-        // Only this one step belongs under the `catch` below. A wider `try` would take a failure raised while
-        // downloading — a temp file that could not be created, a mirror that refused the connection — and
-        // report it as "could not create the download directory", pointing the reader at the step that had
-        // demonstrably just succeeded. `fetchFirst` reports its own failures, per mirror.
-        val prepared: Either[CvError, Path] =
-          try Right(Files.createDirectories(into))
-          catch
-            case e: Exception =>
-              Left(
-                CvError.LoadFailed(
-                  into.toString,
-                  s"could not create the download directory: ${Causes.describe(e)}"
+      resolveTarget(spec, into).flatMap: target =>
+        if cacheHit(spec, target) then Right(target)
+        else
+          // Only this one step belongs under the `catch` below. A wider `try` would take a failure raised while
+          // downloading — a temp file that could not be created, a mirror that refused the connection — and
+          // report it as "could not create the download directory", pointing the reader at the step that had
+          // demonstrably just succeeded. `fetchFirst` reports its own failures, per mirror.
+          val prepared: Either[CvError, Path] =
+            try Right(Files.createDirectories(into))
+            catch
+              case e: Exception =>
+                Left(
+                  CvError.LoadFailed(
+                    into.toString,
+                    s"could not create the download directory: ${Causes.describe(e)}"
+                  )
                 )
-              )
-        prepared.flatMap(_ => fetchFirst(spec, target, requestTimeout))
+          prepared.flatMap(_ => fetchFirst(spec, target, requestTimeout))
+
+  /** `into.resolve(spec.fileName)` as data: a name the filesystem rejects (`InvalidPathException`, e.g. a
+    * character NTFS forbids) is a `Left` rather than a throw out of `fetch`'s `Either`.
+    */
+  private def resolveTarget(spec: ModelSpec, into: Path): Either[CvError, Path] =
+    try Right(into.resolve(spec.fileName))
+    catch
+      case e: InvalidPathException =>
+        Left(CvError.LoadFailed(spec.fileName, s"not a usable file name on this filesystem: ${e.getReason}"))
 
   /** Fetches a pinned model at `cacheRoot/sha256/<lowercase SHA-256>/<fileName>`. The root is the caller's
-    * namespace; unlike [[fetch]], distinct revisions with the same filename coexist. Only an exact
-    * 64-hex-digit SHA-256 and a single non-special filename are accepted (no separators, NUL or drive
-    * prefixes); malformed tokens are rejected, never trimmed or path-normalized into valid ones.
+    * namespace; unlike `fetch`, distinct revisions with the same filename coexist. Only an exact 64-hex-digit
+    * SHA-256 and a single non-special filename are accepted (no separators, NUL or drive prefixes); malformed
+    * tokens are rejected, never trimmed or path-normalized into valid ones.
     *
     * Every call verifies the bytes again, after acquiring JVM and process locks. Concurrent callers sharing a
     * target coalesce a successful miss into one download; failures are not cached. Coordination uses 64 JVM
@@ -154,7 +175,7 @@ object Models:
     *
     * The root may itself be a symlink; layout components and entries beneath it may not. The caller must
     * control the root and its ancestors: this is not a sandbox against hostile concurrent filesystem edits.
-    * Sharing requires a filesystem supporting process file locks and atomic replacement. As with [[fetch]],
+    * Sharing requires a filesystem supporting process file locks and atomic replacement. As with `fetch`,
     * unsupported atomic publication fails closed, with no non-atomic copy/delete fallback. Neither API
     * promises fsync/crash durability or protects a returned path from subsequent external modification.
     * `InterruptedException` propagates with the flag restored, including cancellation while waiting for a
@@ -186,8 +207,8 @@ object Models:
         )
 
   /** Whether `name` is a single, non-special path component: non-empty, neither `.` nor `..`, and free of
-    * `/`, `\\`, `:` and NUL. Shared by [[fetch]] and [[fetchCached]] so the two cannot drift on what counts
-    * as escaping the target directory.
+    * `/`, `\\`, `:` and NUL. Shared by `fetch` and [[fetchCached]] so the two cannot drift on what counts as
+    * escaping the target directory.
     */
   private[scalacv] def isSafeFileName(name: String): Boolean =
     name.nonEmpty && name != "." && name != ".." &&
@@ -288,7 +309,7 @@ object Models:
     * Creating the temp file sits inside the `try`, not ahead of it: a destination that is read-only, full, or
     * without permission to create files makes `createTempFile` throw, and that is as much a reason this
     * mirror did not work as a refused connection is. Caught here it joins the per-mirror list [[fetchFirst]]
-    * builds; escaping instead, it would surface from [[fetch]] under an unrelated message. The inner bracket
+    * builds; escaping instead, it would surface from `fetch` under an unrelated message. The inner bracket
     * deletes the temp file on every path and suppresses cleanup failure on a primary error. Interruption
     * propagates instead of advancing to another mirror.
     */
@@ -305,10 +326,12 @@ object Models:
           Files.deleteIfExists(tmp): Unit
       Using.resource(cleanup): _ =>
         download(url, tmp, requestTimeout)
-        // The mirror, not the temp file, is what the reader has to act on, so `verify`'s message is
-        // re-attributed to the URL it came from.
+        // The mirror, not the temp file, is what the reader has to act on, so `verify`'s failure is
+        // re-attributed to the URL it came from, keeping only its details rather than its whole message.
         verify(spec, tmp).left
-          .map(e => CvError.LoadFailed(url, Causes.describe(e)))
+          .map:
+            case CvError.LoadFailed(_, details) => CvError.LoadFailed(url, details)
+            case other => other
           .map(_ => ModelCache.publish(tmp, target))
     catch
       case interrupted: InterruptedException => Interrupts.rethrow(interrupted)

@@ -183,22 +183,13 @@ object FaceRecognizer:
     */
   val ModelSizeBytes: Long = 38696353L
 
-  /** Where the model is fetched from, in the order tried.
-    *
-    * Both are `media.githubusercontent.com`, **not** `github.com/.../raw`: the OpenCV Zoo keeps its `.onnx`
-    * files in Git LFS, and the raw host serves the 131-byte LFS *pointer* for them, which downloads with HTTP
-    * 200 and then fails to load as a network. (That pointer does at least carry the same `oid sha256:` pinned
-    * above, which is where [[ModelSha256]] was cross-checked from.)
-    *
-    * The first URL pins the commit that last touched the file, so the bytes cannot change under us; the
-    * second follows `main` and exists only so a repository reorganisation degrades to a fallback rather than
-    * an outage. Both are verified by the checksum regardless, so neither is trusted.
+  /** Where the model is fetched from, in the order tried: a pinned-commit mirror, then `main` (see
+    * [[internal.OpenCvZoo]] for why these hosts, and why two).
     */
-  val ModelUrls: Seq[String] = Seq(
-    "https://media.githubusercontent.com/media/opencv/opencv_zoo/" +
-      "ba91a3b91d00d76e86540d4013f944bd6b514e39/models/face_recognition_sface/" + ModelFileName,
-    "https://media.githubusercontent.com/media/opencv/opencv_zoo/main/models/face_recognition_sface/" +
-      ModelFileName
+  val ModelUrls: Seq[String] = internal.OpenCvZoo.mirrors(
+    "ba91a3b91d00d76e86540d4013f944bd6b514e39",
+    "face_recognition_sface",
+    ModelFileName
   )
 
   /** The SFace model as a [[ModelSpec]] for the generic [[Models.fetch]] downloader, with its SHA-256 pinned

@@ -13,7 +13,8 @@ import scalacv.*
   */
 final case class Color(red: Int, green: Int, blue: Int, alpha: Int = 255):
   require(
-    red >= 0 && red <= 255 && green >= 0 && green <= 255 && blue >= 0 && blue <= 255 && alpha >= 0 && alpha <= 255,
+    Color.inChannelRange(red) && Color.inChannelRange(green) && Color.inChannelRange(blue) &&
+      Color.inChannelRange(alpha),
     s"colour channels must be in [0, 255], got ($red, $green, $blue, $alpha)"
   )
 
@@ -25,12 +26,22 @@ final case class Color(red: Int, green: Int, blue: Int, alpha: Int = 255):
     */
   def withAlpha(a: Int): Color = copy(alpha = Color.clampChannel(a))
 
-  /** Reduces the alpha by `amount` in `[0, 1]` — `fadeOut(0.5)` is half as opaque. */
-  def fadeOut(amount: Double): Color = withAlpha((alpha * (1 - amount)).round.toInt)
+  /** Reduces the alpha by `amount` in `[0, 1]` — `fadeOut(0.5)` is half as opaque.
+    *
+    * @throws IllegalArgumentException
+    *   if `amount` is NaN.
+    */
+  def fadeOut(amount: Double): Color =
+    require(!amount.isNaN, s"fade amount must not be NaN, got $amount")
+    withAlpha((alpha * (1 - amount)).round.toInt)
 
-  /** Mixes `amount` (`[0, 1]`) of `other` into this colour. */
+  /** Mixes `amount` (`[0, 1]`) of `other` into this colour; an out-of-range or infinite `amount` clamps.
+    *
+    * @throws IllegalArgumentException
+    *   if `amount` is NaN.
+    */
   def blend(other: Color, amount: Double): Color =
-    val t = Color.clampUnit(amount)
+    val t = Color.clampUnitChecked("blend amount", amount)
     Color(
       mix(red, other.red, t),
       mix(green, other.green, t),
@@ -38,10 +49,18 @@ final case class Color(red: Int, green: Int, blue: Int, alpha: Int = 255):
       mix(alpha, other.alpha, t)
     )
 
-  /** Toward white. */
+  /** Toward white.
+    *
+    * @throws IllegalArgumentException
+    *   if `amount` is NaN.
+    */
   def lighten(amount: Double): Color = blend(Color.White, amount)
 
-  /** Toward black. */
+  /** Toward black.
+    *
+    * @throws IllegalArgumentException
+    *   if `amount` is NaN.
+    */
   def darken(amount: Double): Color = blend(Color.Black, amount)
 
   /** Rotates the hue by `degrees` around the colour wheel, keeping saturation, lightness and alpha. */
@@ -52,15 +71,25 @@ final case class Color(red: Int, green: Int, blue: Int, alpha: Int = 255):
   /** The colour opposite on the wheel — [[spin]] by 180°. */
   def complement: Color = spin(180)
 
-  /** More vivid: pushes saturation up by `amount` in `[0, 1]`. */
+  /** More vivid: pushes saturation up by `amount` in `[0, 1]`.
+    *
+    * @throws IllegalArgumentException
+    *   if `amount` is NaN.
+    */
   def saturate(amount: Double): Color =
+    val t = Color.clampUnitChecked("saturate amount", amount)
     val (h, s, l) = hsl
-    Color.hsl(h, s + (1 - s) * Color.clampUnit(amount), l, alpha)
+    Color.hsl(h, s + (1 - s) * t, l, alpha)
 
-  /** Less vivid: pulls saturation down by `amount` in `[0, 1]`. `desaturate(1)` is grey. */
+  /** Less vivid: pulls saturation down by `amount` in `[0, 1]`. `desaturate(1)` is grey.
+    *
+    * @throws IllegalArgumentException
+    *   if `amount` is NaN.
+    */
   def desaturate(amount: Double): Color =
+    val t = Color.clampUnitChecked("desaturate amount", amount)
     val (h, s, l) = hsl
-    Color.hsl(h, s * (1 - Color.clampUnit(amount)), l, alpha)
+    Color.hsl(h, s * (1 - t), l, alpha)
 
   /** This colour's hue (degrees), saturation and lightness (`[0, 1]`). */
   def hsl: (Double, Double, Double) =
@@ -96,7 +125,15 @@ final case class Color(red: Int, green: Int, blue: Int, alpha: Int = 255):
 
 object Color:
 
-  private def clampUnit(v: Double): Double = math.max(0.0, math.min(1.0, v))
+  /** Clamps `v` into `[0, 1]`, so `±Infinity` and out-of-range values saturate; NaN has no place to clamp to
+    * and is rejected, naming the parameter.
+    */
+  private[graphs] def clampUnitChecked(name: String, v: Double): Double =
+    require(!v.isNaN, s"$name must not be NaN, got $v")
+    math.max(0.0, math.min(1.0, v))
+
+  /** True when `v` is a valid channel value in `[0, 255]`. */
+  private[graphs] def inChannelRange(v: Int): Boolean = v >= 0 && v <= 255
 
   /** Clamps a channel value into `[0, 255]`. */
   private[graphs] def clampChannel(v: Int): Int = math.max(0, math.min(255, v))
@@ -112,14 +149,14 @@ object Color:
     * not a silent grey.
     *
     * @throws IllegalArgumentException
-    *   if `hue` is not finite, or `alpha` is outside `[0, 255]`; a zero-saturation grey clamps `alpha`
-    *   instead.
+    *   if `hue` is not finite, `saturation` or `lightness` is NaN, or `alpha` is outside `[0, 255]`; a
+    *   zero-saturation grey clamps `alpha` instead.
     */
   def hsl(hue: Double, saturation: Double, lightness: Double, alpha: Int = 255): Color =
     require(hue.isFinite, s"hue must be finite, got $hue")
     val h = ((hue % 360) + 360) % 360 / 360.0
-    val s = clampUnit(saturation)
-    val l = clampUnit(lightness)
+    val s = clampUnitChecked("saturation", saturation)
+    val l = clampUnitChecked("lightness", lightness)
     if s == 0 then gray((l * 255).round.toInt).withAlpha(alpha)
     else
       val q = if l < 0.5 then l * (1 + s) else l + s - l * s
@@ -138,7 +175,7 @@ object Color:
     * series, tracks or classes.
     *
     * @throws IllegalArgumentException
-    *   if `n` is negative.
+    *   if `n` is negative, or `saturation` or `lightness` is NaN (when `n > 0`).
     */
   def wheel(n: Int, saturation: Double = 0.65, lightness: Double = 0.55): Seq[Color] =
     require(n >= 0, s"a palette cannot have a negative size, got $n")

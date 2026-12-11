@@ -185,10 +185,5 @@ extension (img: Image)
       mean: Scalar = Scalar(0, 0, 0),
       swapRB: Boolean = true
   ): Pose =
-    Dnn
-      .blobFromImage(img.mat, scaleFactor, Some(inputSize), mean, swapRB)
-      .use: blob =>
-        Dnn
-          .forward(net, blob)
-          .use: out =>
-            PoseEstimator.decode(out, img.size, layout, topology)
+    Dnn.infer(net, img.mat, inputSize, scaleFactor, mean, swapRB): out =>
+      PoseEstimator.decode(out, img.size, layout, topology)

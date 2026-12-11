@@ -84,6 +84,9 @@ object StereoDepth:
 /** Obstacle detection from a depth/disparity map. */
 object Obstacles:
 
+  /** Radius, in pixels, of the morphological closing that fills small gaps inside a near region. */
+  private val GapCloseRadius = 2
+
   /** The near-field obstacles in a `disparity` map (as produced by [[StereoDepth.disparity]], brighter =
     * nearer): connected regions closer than `minNearness`, each with its mean nearness. Nearest first
     * (highest mean nearness).
@@ -97,14 +100,14 @@ object Obstacles:
     */
   def fromDisparity(disparity: Image, minNearness: Double = 0.5, minArea: Int = 200): Seq[Obstacle] =
     require(minNearness >= 0 && minNearness <= 1, s"minNearness must be in [0, 1], got $minNearness")
-    require(minArea >= 0, s"minArea cannot be negative, got $minArea")
+    ChangeMask.requireMinArea(minArea)
     val cutoff = (minNearness * 255).toInt.toDouble
     disparity.mat
       .threshold(cutoff, 255)
       .image
       .use: near =>
         near
-          .morphology(MorphOp.Close, radius = 2)
+          .morphology(MorphOp.Close, radius = GapCloseRadius)
           .use: cleaned =>
             Mats
               .blobs(cleaned, minArea)

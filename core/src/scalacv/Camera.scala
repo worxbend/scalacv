@@ -21,7 +21,7 @@ import org.opencv.videoio.VideoCapture
   * OpenCv.load()
   *
   * // Process every frame of a file into an edge video. Reading `.mp4` is fine — the container restriction
-  * // is the writer's: the default codec is MJPG, which opens only in an `.avi` (see [[Codec.Mjpg]]).
+  * // is the writer's: the default codec is MJPG, which opens only in an `.avi` (see `Codec.Mjpg`).
   * Camera.usingFile("clip.mp4") { cam =>
   *   cam.recordTo("edges.avi")(_.gray.canny(80, 160).convert(ColorConversion.GrayToBgr))
   * }
@@ -71,6 +71,9 @@ final class Camera private (private val handle: Managed[VideoCapture], sourceLab
     * On a camera this is the *first frame after warm-up*, not the first frame off the device: [[Camera.open]]
     * discards a few frames so the auto-exposure loop has converged, which is what stops a snapshot taken
     * immediately after opening from being black. Tune or disable that with `CaptureOptions.warmupFrames`.
+    *
+    * @throws IllegalArgumentException
+    *   if `attemptsPerFrame` is less than 1.
     */
   def snapshot(attemptsPerFrame: Int = DefaultAttemptsPerFrame): Either[CvError, Image] =
     Cv.attempt("snapshot"):
@@ -85,10 +88,13 @@ final class Camera private (private val handle: Managed[VideoCapture], sourceLab
     * write it — anything an `Image` allows. It stops at end-of-stream (a file's last frame, a camera's
     * disconnection), which OpenCV cannot tell apart, so a bounded `attemptsPerFrame` rides out dropped frames
     * without turning a dead camera into an endless loop.
+    *
+    * @throws IllegalArgumentException
+    *   if `attemptsPerFrame` is less than 1.
     */
   def foreach(attemptsPerFrame: Int = DefaultAttemptsPerFrame)(f: Image => Unit): Unit =
     Video.frames(handle.get, attemptsPerFrame): frames =>
-      frames.foreach(frame => Image.scoped(Image.wrap(Managed(frame.clone())))(f))
+      frames.foreach(frame => Image.scoped(Image.wrap(Mats.cloneOwned("frame clone", frame)))(f))
 
   /** [[foreach]] with the three-attempts default; `foreach(attempts)(f)` to change it. Also enables
     * `for frame <- cam do …`.
@@ -100,6 +106,9 @@ final class Camera private (private val handle: Managed[VideoCapture], sourceLab
     *
     * These are live resources in a bare collection, which the type cannot warn you about: prefer [[taking]],
     * which closes them for you, unless you specifically need to hold the frames past a scope.
+    *
+    * @throws IllegalArgumentException
+    *   if `count` is negative or `attemptsPerFrame` is less than 1.
     */
   def take(count: Int, attemptsPerFrame: Int = DefaultAttemptsPerFrame): Seq[Image] =
     require(count >= 0, s"take count cannot be negative, got $count")
@@ -108,6 +117,9 @@ final class Camera private (private val handle: Managed[VideoCapture], sourceLab
   /** Grabs the next `count` frames, runs `use` over them, and closes every one afterwards — on success, on
     * failure, and on exception. The scoped counterpart to [[take]]: reach for this when you need several
     * frames at once (to compare or composite them) without owning their lifetimes.
+    *
+    * @throws IllegalArgumentException
+    *   if `count` is negative or `attemptsPerFrame` is less than 1.
     */
   def taking[A](count: Int, attemptsPerFrame: Int = DefaultAttemptsPerFrame)(use: Seq[Image] => A): A =
     Using.resource(new Image.Scope): scope =>
@@ -132,14 +144,15 @@ final class Camera private (private val handle: Managed[VideoCapture], sourceLab
     *   frames per second for the output; `0` derives it from the source, falling back to 30 when the source
     *   does not report one (common for a camera).
     * @param codec
-    *   defaults to [[Codec.Mjpg]], the one codec videoio can always write — which means `path` should end in
+    *   defaults to `Codec.Mjpg`, the one codec videoio can always write — which means `path` should end in
     *   `.avi`, since MJPG does not open in an `.mp4` or `.mkv` container.
     * @param attemptsPerFrame
     *   how many times a frame read is retried before it counts as end-of-stream — see [[foreach]]. The
     *   default of 3 tolerates a flaky live camera; a finite file source can set `1` to avoid the extra
     *   blocking reads at EOF.
     * @throws IllegalArgumentException
-    *   if `transform` returns a frame that is not 8-bit; [[Recorder.write]] rejects it.
+    *   if `transform` returns a frame that is not 8-bit ([[Recorder.write]] rejects it), or if
+    *   `attemptsPerFrame` is less than 1.
     */
   def recordTo(
       path: String,
@@ -176,13 +189,15 @@ final class Camera private (private val handle: Managed[VideoCapture], sourceLab
         )
       rec.write(processed).fold(throw _, identity)
       written += 1
-    Cleanup.releasingAfter(recorder.foreach(_.close())):
-      try
+    // One attempt around the whole block, recorder close included: a CvError passes through as the Left, and
+    // a raw native failure from `transform` or from closing the recorder becomes a NativeCall rather than
+    // escaping the Either.
+    Cv.attempt(s"recordTo('$path')"):
+      Cleanup.releasingAfter(recorder.foreach(_.close())):
         foreach(attemptsPerFrame): frame =>
           val processed = transform(frame)
           Cleanup.releasingAfter(processed.close())(writeFrame(processed))
-        Right(written)
-      catch case e: CvError => Left(e)
+        written
 
   /** Releases the capture. Idempotent; called for you by [[Camera.using]] / [[Camera.usingFile]] and `Using`.
     */

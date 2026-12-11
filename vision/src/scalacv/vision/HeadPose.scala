@@ -51,7 +51,8 @@ object HeadPose:
         val euler = Calib3d.RQDecomp3x3(rotation, own(Mat()), own(Mat()))
         HeadPose(yaw = euler(1), pitch = euler(0), roll = euler(2))
       }
-      .getOrElse(None)
+      .toOption
+      .flatten
 
   /** Estimates the head orientation for `face` in an image of `imageSize`, using [[Intrinsics.approx]]'s
     * uncalibrated pinhole guess — focal length from a 60° horizontal field of view, principal point at the

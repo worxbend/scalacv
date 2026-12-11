@@ -1,5 +1,7 @@
 package scalacv.vision
 
+import scala.collection.mutable
+
 import scalacv.*
 
 /** A detected loop closure: the earlier keyframe this frame revisits, how many features matched, and a score
@@ -35,7 +37,10 @@ final class LoopDetector private (
     maxKeyframes: Int
 ) extends AutoCloseable:
 
-  private val keyframes = scala.collection.mutable.ArrayDeque.empty[(Int, Descriptors)]
+  /** A stored keyframe: its stable ID and its owned descriptors. */
+  private final case class Keyframe(id: Int, descriptors: Descriptors)
+
+  private val keyframes = mutable.ArrayDeque.empty[Keyframe]
   private var nextId = 0
 
   /** Stores a keyframe with a stable monotonic ID. Eviction does not renumber surviving IDs. After close,
@@ -49,13 +54,13 @@ final class LoopDetector private (
     store(Features.detect(image, maxFeatures))
 
   private def checkId(): Unit =
-    require(nextId < Int.MaxValue, "keyframe IDs exhausted; close/reset the detector")
+    require(nextId < Int.MaxValue, "keyframe IDs exhausted; close the detector to start again at zero")
 
   private def store(current: Descriptors): Int =
     val id = nextId
-    Cleanup.releasingOnFailure(current.close())(keyframes.append((id, current))): Unit
+    Cleanup.releasingOnFailure(current.close())(keyframes.append(Keyframe(id, current))): Unit
     nextId += 1
-    while keyframes.size > maxKeyframes do keyframes.removeHead()._2.close()
+    while keyframes.size > maxKeyframes do keyframes.removeHead().descriptors.close()
     id
 
   /** Matches without storing the image, ignoring the most recent `recentExclusion` IDs. */
@@ -68,8 +73,8 @@ final class LoopDetector private (
     else
       // maxByOption keeps the earliest keyframe on a tie; minMatches > 0, so a zero-match best never passes.
       keyframes.iterator
-        .takeWhile(_._1 < nextId - recentExclusion)
-        .map((id, kf) => (id, Features.countMatches(current, kf)))
+        .takeWhile(_.id < nextId - recentExclusion)
+        .map(kf => (kf.id, Features.countMatches(current, kf.descriptors)))
         .maxByOption(_._2)
         .filter(_._2 >= minMatches)
         .map((id, matches) => LoopClosure(id, matches, matches.toDouble / math.max(1, current.size)))
@@ -91,7 +96,7 @@ final class LoopDetector private (
 
   /** Releases the store and resets IDs. Idempotent; the detector remains reusable. */
   def close(): Unit =
-    try Cleanup.releaseAll(keyframes)(_._2.close())
+    try Cleanup.releaseAll(keyframes)(_.descriptors.close())
     finally
       keyframes.clear()
       nextId = 0

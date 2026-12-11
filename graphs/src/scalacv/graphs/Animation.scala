@@ -85,29 +85,33 @@ object Animation:
         .open(path, Size(width.toDouble, height.toDouble), fps, codec)
         .flatMap: recorder =>
           // The recorder is closed exactly once however the loop ends, and the close runs BEFORE
-          // `deletePartial` — the writer holds the file, and an open file will not delete on Windows.
-          var written = 0L
-          val failure =
-            try
-              (0 until frames).foreach: i =>
-                val canvas = frame(i).render(width, height, background)
-                Cleanup.releasingAfter(canvas.close()):
-                  recorder.write(canvas).fold(e => throw e, identity)
-                  written += 1
-              None
-            catch
-              case e => Some(e)
-          // A close failure is ranked against the loop's failure by the shared policy, so a fatal close error
+          // `deletePartial` — the writer holds the file, and an open file will not delete on Windows. A close
+          // failure is ranked against the loop's failure by the shared Cleanup policy, so a fatal close error
           // wins over a recorded CvError instead of being lost.
-          Cleanup.releaseEach(Seq(recorder), failure)(_.close()) match
-            case None => Right(written)
-            case Some(ranked) =>
-              deletePartial(path, ranked)
+          try
+            Cleanup.releasingAfter(recorder.close())(
+              writeAll(recorder, frames, width, height, background)(frame)
+            )
+            Right(frames.toLong)
+          catch
+            case failure: Throwable =>
+              deletePartial(path, failure)
               // A CvError (a failed encode or close) becomes a Left; a bad Picture's IllegalArgumentException
               // stays a throw.
-              ranked match
+              failure match
                 case cv: CvError => Left(cv)
                 case other => throw other
+
+  /** Renders and writes frames `0 until frames` in order, closing each canvas after its write. A failed
+    * encode is thrown as its [[CvError]]; the caller owns and closes `recorder`.
+    */
+  private def writeAll(recorder: Recorder, frames: Int, width: Int, height: Int, background: Color)(
+      frame: Int => Picture
+  ): Unit =
+    (0 until frames).foreach: i =>
+      val canvas = frame(i).render(width, height, background)
+      Cleanup.releasingAfter(canvas.close()):
+        recorder.write(canvas).fold(e => throw e, _ => ())
 
   /** Renders `count` frames as owned [[Image]]s (each `frame(i)` on a fresh `width`×`height` `background`
     * canvas) — for feeding elsewhere than a file. **Each image is yours to close.**

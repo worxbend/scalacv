@@ -123,15 +123,19 @@ object RigidTransform:
       j <- i until 3
     do
       val expected = if i == j then 1.0 else 0.0
+      val deviation = math.abs(dot(rotation(i), rotation(j)) - expected)
       require(
-        math.abs(dot(rotation(i), rotation(j)) - expected) <= RotationTolerance,
-        "rotation must be orthonormal"
+        deviation <= RotationTolerance,
+        s"rotation must be orthonormal, rows $i and $j deviate by $deviation (tolerance $RotationTolerance)"
       )
     val determinant =
       rotation(0)(0) * (rotation(1)(1) * rotation(2)(2) - rotation(1)(2) * rotation(2)(1)) -
         rotation(0)(1) * (rotation(1)(0) * rotation(2)(2) - rotation(1)(2) * rotation(2)(0)) +
         rotation(0)(2) * (rotation(1)(0) * rotation(2)(1) - rotation(1)(1) * rotation(2)(0))
-    require(math.abs(determinant - 1.0) <= RotationTolerance, "rotation must have determinant +1")
+    require(
+      math.abs(determinant - 1.0) <= RotationTolerance,
+      s"rotation must have determinant +1, got $determinant (tolerance $RotationTolerance)"
+    )
 
   /** Builds a transform from a Rodrigues vector: direction is the right-handed axis, length is radians.
     *

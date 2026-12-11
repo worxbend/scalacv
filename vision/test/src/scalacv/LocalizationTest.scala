@@ -250,19 +250,17 @@ class LocalizationTest extends munit.FunSuite:
       )
 
   test("the odometry pipeline reports None on the first frame and then runs frame by frame"):
-    val odometry = Odometry.monocular(Intrinsics(fx = 500, fy = 500, cx = 100, cy = 80))
-    try
-      val frame0 = scene(0, 0)
-      val frame1 = scene(4, 3)
-      val frame2 = scene(8, 6)
-      try
+    Using
+      .Manager: use =>
+        val odometry = use(Odometry.monocular(Intrinsics(fx = 500, fy = 500, cx = 100, cy = 80)))
+        val frame0 = use(scene(0, 0))
+        val frame1 = use(scene(4, 3))
+        val frame2 = use(scene(8, 6))
         assertEquals(odometry.update(frame0), None) // first frame is the reference
         odometry.update(frame1) // runs the track + estimate loop (Option either way)
         odometry.update(frame2)
         assertEquals(odometry.framesProcessed, 3)
-      finally
-        frame0.close(); frame1.close(); frame2.close()
-    finally odometry.close()
+      .get
 
   /** A seeded 3D point cloud seen through `pose`, each point drawn as a filled blob on a 640x480 frame. */
   private def cloudFrame(cloud: Seq[Point3], pose: Pose3D, intrinsics: Intrinsics): Image =
@@ -296,32 +294,30 @@ class LocalizationTest extends munit.FunSuite:
   test("the odometry pipeline answers None on featureless frames instead of throwing"):
     // A uniform frame seeds no corners, and a textured frame after it has nothing to track from: both are
     // "too few points", not errors.
-    val odometry = Odometry.monocular(Intrinsics(fx = 500, fy = 500, cx = 100, cy = 80))
-    try
-      val flat0 = Image.blank(200, 160, Scalar(30, 30, 30))
-      val flat1 = Image.blank(200, 160, Scalar(30, 30, 30))
-      val textured = scene(0, 0)
-      try
+    Using
+      .Manager: use =>
+        val odometry = use(Odometry.monocular(Intrinsics(fx = 500, fy = 500, cx = 100, cy = 80)))
+        val flat0 = use(Image.blank(200, 160, Scalar(30, 30, 30)))
+        val flat1 = use(Image.blank(200, 160, Scalar(30, 30, 30)))
+        val textured = use(scene(0, 0))
         assertEquals(odometry.update(flat0), None)
         assertEquals(odometry.update(flat1), None)
         assertEquals(odometry.update(textured), None)
         assertEquals(odometry.framesProcessed, 3)
-      finally
-        flat0.close(); flat1.close(); textured.close()
-    finally odometry.close()
+      .get
 
   test("the odometry pipeline refuses to update after close instead of retaining a frame"):
     // A closed pipeline used to re-arm silently on the next update, retaining a full frame that nothing would
     // release until GC. Like ObjectTracker, it now throws; the refused update is not counted.
-    val odometry = Odometry.monocular(Intrinsics(fx = 500, fy = 500, cx = 100, cy = 80))
-    val frame0 = scene(0, 0)
-    val frame1 = scene(4, 3)
-    try
-      odometry.update(frame0)
-      odometry.close()
-      val e = intercept[IllegalStateException](odometry.update(frame1))
-      assert(e.getMessage.contains("closed"), e.getMessage)
-      assertEquals(odometry.framesProcessed, 1)
-      odometry.close() // idempotent
-    finally
-      frame0.close(); frame1.close()
+    Using
+      .Manager: use =>
+        val odometry = use(Odometry.monocular(Intrinsics(fx = 500, fy = 500, cx = 100, cy = 80)))
+        val frame0 = use(scene(0, 0))
+        val frame1 = use(scene(4, 3))
+        odometry.update(frame0)
+        odometry.close()
+        val e = intercept[IllegalStateException](odometry.update(frame1))
+        assert(e.getMessage.contains("closed"), e.getMessage)
+        assertEquals(odometry.framesProcessed, 1)
+        odometry.close() // idempotent
+      .get

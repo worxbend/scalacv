@@ -23,13 +23,17 @@ final class Undistorter private (
 
   /** Borrows `src` and returns an independent, caller-owned result of the same type and resolution. Throws
     * `IllegalStateException` after close and `IllegalArgumentException` for a different resolution.
+    *
+    * @throws IllegalArgumentException
+    *   if `src` is not a 2-D image of the prepared resolution.
     */
   def apply(src: Mat): Managed[Mat] =
     val coordinates = map1.get
     val fractions = map2.get
     require(
       src.dims() == 2 && src.cols() == size.width.toInt && src.rows() == size.height.toInt,
-      s"prepared undistortion needs a ${size.width.toInt}x${size.height.toInt} image"
+      s"prepared undistortion needs a ${size.width.toInt}x${size.height.toInt} image, " +
+        s"got ${src.cols()}x${src.rows()} with ${src.dims()} dims"
     )
     Mats.produce("prepared undistort"): dst =>
       if src.depth() == CvType.CV_8U then
@@ -64,6 +68,9 @@ object Undistorter:
     *   prepared(frame).use { corrected => /* consume corrected before this scope ends */ }
     * }
     * }}}
+    *
+    * @throws IllegalArgumentException
+    *   if a dimension of `size` is not an integer in `[1, 32767)`.
     */
   def prepare(intrinsics: Intrinsics, size: Size): Undistorter =
     prepareObserved(intrinsics, size)(_ => ())
@@ -78,7 +85,7 @@ object Undistorter:
       mat
     require(
       Seq(size.width, size.height).forall(n => n > 0 && n < Short.MaxValue && n == n.toInt.toDouble),
-      "prepared undistortion needs integer dimensions in [1, 32767)"
+      s"prepared undistortion needs integer dimensions in [1, 32767), got $size"
     )
     // Iterator copying also snapshots immutable views with externally mutable backing storage.
     val snapshot = intrinsics.copy(distortion = intrinsics.distortion.iterator.toVector)

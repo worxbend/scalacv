@@ -15,9 +15,9 @@ import org.opencv.photo.Photo
 
 /** The destination depth for the operators that can change it — the derivative operators, and [[normalize]].
   *
-  * Worth a type of its own rather than a bare `int` because [[OutputDepth.SameAsSource]] is a trap on the
+  * Worth a type of its own rather than a bare `int` because `OutputDepth.SameAsSource` is a trap on the
   * commonest input: `Sobel` on an 8-bit unsigned image with `ddepth = -1` clips every negative derivative to
-  * zero, so half of each edge silently disappears. [[OutputDepth.Signed16]] then [[convertScaleAbs]] is the
+  * zero, so half of each edge silently disappears. `OutputDepth.Signed16` then [[convertScaleAbs]] is the
   * standard fix.
   */
 enum OutputDepth(val cvValue: Int):
@@ -42,7 +42,11 @@ extension (self: Mat)
     * extents must be positive and odd. A `sigmaY` of 0 means "same as `sigmaX`", which is OpenCV's own
     * default and not a degenerate value.
     *
-    * `border` may not be [[BorderType.Wrap]] — see [[BorderType.requireFilterSupport]].
+    * `border` may not be `BorderType.Wrap` — see [[BorderType.requireFilterSupport]].
+    *
+    * @throws IllegalArgumentException
+    *   if `kernel` is neither `Size(0, 0)` nor positive and odd in both extents, if it is zero with no
+    *   positive `sigmaX` to derive it from, or if `border` is `BorderType.Wrap`.
     */
   def gaussianBlur(
       kernel: Size,
@@ -71,7 +75,10 @@ extension (self: Mat)
     * a caller drops from `image.blur(2)` to `image.mat.blur(...)`. The two are different algorithms; the
     * names say so.
     *
-    * `border` may not be [[BorderType.Wrap]] — see [[BorderType.requireFilterSupport]].
+    * `border` may not be `BorderType.Wrap` — see [[BorderType.requireFilterSupport]].
+    *
+    * @throws IllegalArgumentException
+    *   if `kernel` is not positive and odd in both extents, or if `border` is `BorderType.Wrap`.
     */
   def boxBlur(
       kernel: Size,
@@ -86,6 +93,9 @@ extension (self: Mat)
     *
     * OpenCV accepts only 3, 5 and 7 for `apertureSize` — the Sobel aperture used internally — and aborts in
     * native code for anything else, so it is checked here instead.
+    *
+    * @throws IllegalArgumentException
+    *   if `apertureSize` is not 3, 5 or 7.
     */
   def canny(
       threshold1: Double,
@@ -103,7 +113,11 @@ extension (self: Mat)
   /** Sobel derivative.
     *
     * See [[OutputDepth]] before leaving `depth` at its default on an 8-bit image. `border` may not be
-    * [[BorderType.Wrap]] — see [[BorderType.requireFilterSupport]].
+    * `BorderType.Wrap` — see [[BorderType.requireFilterSupport]].
+    *
+    * @throws IllegalArgumentException
+    *   if `dx` or `dy` is negative or both are zero, if `kernelSize` is neither -1 nor odd and positive, or
+    *   if `border` is `BorderType.Wrap`.
     */
   def sobel(
       dx: Int,
@@ -125,7 +139,10 @@ extension (self: Mat)
 
   /** Laplacian. `kernelSize` of 1 is the 3x3 aperture OpenCV special-cases, and is its default.
     *
-    * `border` may not be [[BorderType.Wrap]] — see [[BorderType.requireFilterSupport]].
+    * `border` may not be `BorderType.Wrap` — see [[BorderType.requireFilterSupport]].
+    *
+    * @throws IllegalArgumentException
+    *   if `kernelSize` is not odd and positive, or if `border` is `BorderType.Wrap`.
     */
   def laplacian(
       kernelSize: Int = 1,
@@ -149,7 +166,7 @@ extension (self: Mat)
   /** Thresholding.
     *
     * Returns a [[Thresholded]] — the thresholded image **and** the `double` OpenCV computed. Most wrappers
-    * drop that number; for [[Threshold.Auto.Otsu]] and [[Threshold.Auto.Triangle]] it is the threshold OpenCV
+    * drop that number; for `Threshold.Auto.Otsu` and `Threshold.Auto.Triangle` it is the threshold OpenCV
     * chose, which is frequently the reason the call was made. For a fixed threshold it is just `value` handed
     * back. A named pair, not a tuple, so `.image` chains with [[pipe]] like every other op.
     *
@@ -176,8 +193,11 @@ extension (self: Mat)
     * target such as `Size(width * factor, height * factor)` with a small factor lands between 0 and 1, which
     * is positive as a `Double` but empty as a `cv::Size`, and OpenCV then aborts with
     * `CV_Assert(inv_scale_x > 0)` — a `CvError.NativeCall` quoting a C++ expression, in place of the
-    * [[IllegalArgumentException]] naming the caller's own argument that this file promises for a zero target
+    * `IllegalArgumentException` naming the caller's own argument that this file promises for a zero target
     * size. Checking after truncation is what `Preconditions.requireKernel` already does for kernels.
+    *
+    * @throws IllegalArgumentException
+    *   if `size` truncates to less than 1x1 pixel.
     */
   def resize(size: Size, interpolation: Interpolation = Interpolation.Linear): Managed[Mat] =
     val w = size.width.toInt
@@ -202,6 +222,9 @@ extension (self: Mat)
     * yields 2 where `math.round` says 3. Note the asymmetry with [[resize]], where the destination arrives as
     * a `cv::Size` and is truncated instead — the two native paths genuinely round differently, so one shared
     * rule would be wrong for one of them.
+    *
+    * @throws IllegalArgumentException
+    *   if `fx` or `fy` is not finite and positive, or if they would shrink this Mat to an empty size.
     */
   def scaled(fx: Double, fy: Double, interpolation: Interpolation = Interpolation.Linear): Managed[Mat] =
     require(
@@ -219,7 +242,7 @@ extension (self: Mat)
 
   /** Scales, takes the absolute value, and saturating-casts to 8-bit unsigned.
     *
-    * The companion to a [[OutputDepth.Signed16]] [[sobel]]: it is what turns a signed derivative back into
+    * The companion to a `OutputDepth.Signed16` [[sobel]]: it is what turns a signed derivative back into
     * something displayable without losing the negative lobe.
     */
   def convertScaleAbs(alpha: Double = 1, beta: Double = 0): Managed[Mat] =
@@ -234,6 +257,9 @@ extension (self: Mat)
 
   /** Median blur — each pixel becomes the median of its `ksize`×`ksize` neighbourhood. The standard cure for
     * salt-and-pepper noise, and unlike a Gaussian it does not smear edges. `ksize` must be odd and ≥ 3.
+    *
+    * @throws IllegalArgumentException
+    *   if `ksize` is not odd and at least 3.
     */
   def medianBlur(ksize: Int): Managed[Mat] =
     require(ksize >= 3 && ksize % 2 == 1, s"medianBlur ksize must be odd and ≥ 3, got $ksize")
@@ -248,7 +274,7 @@ extension (self: Mat)
   /** Adaptive threshold — a threshold computed per neighbourhood rather than once for the whole image, which
     * is what makes it hold up under uneven lighting (document scans, OCR pre-processing). `CV_8UC1` only.
     *
-    * `mode` is restricted to [[Threshold.Mode.Binary]] / [[Threshold.Mode.BinaryInv]] because OpenCV's
+    * `mode` is restricted to `Threshold.Mode.Binary` / `Threshold.Mode.BinaryInv` because OpenCV's
     * `adaptiveThreshold` accepts exactly those two; it replaces the `inverse: Boolean` this parameter used to
     * be — a boolean trap at the call site (`inverse = true` says nothing about *what* is inverted) when
     * `Threshold.Mode` already models the distinction by name.
@@ -257,6 +283,9 @@ extension (self: Mat)
     *   the neighbourhood side; must be odd and ≥ 3.
     * @param c
     *   a constant subtracted from the local mean/Gaussian — raise it to keep less.
+    *
+    * @throws IllegalArgumentException
+    *   if `blockSize` is not odd and at least 3, or if `mode` is not `Binary` or `BinaryInv`.
     */
   def adaptiveThreshold(
       maxValue: Double = 255,
@@ -289,7 +318,7 @@ extension (self: Mat)
     * no corner is clipped**. `scale` zooms at the same time. The exposed border is filled per `border`.
     *
     * The fill is named `color` here just as in [[border]], and the `Constant` default — where the filters
-    * default to [[BorderType.Reflect101]] — is deliberate: a filter reflects so the kernel's support region
+    * default to `BorderType.Reflect101` — is deliberate: a filter reflects so the kernel's support region
     * stays *inside* the image content, which avoids edge ringing; a geometric transform exposes pixels that
     * were never in the frame at all, and there a reflected or replicated edge would smear the image's own
     * content into the border. A constant outside colour (black, or white for a scanned page) reads as
@@ -321,7 +350,11 @@ extension (self: Mat)
       // The destination is deliberately NOT owned by the scope — it is what this method hands back.
       Mats.produce("undistort")(dst => Calib3d.undistort(self, dst, camera, dist))
 
-  /** Adds a border (padding) of the given pixel widths on each side. */
+  /** Adds a border (padding) of the given pixel widths on each side.
+    *
+    * @throws IllegalArgumentException
+    *   if any border width is negative.
+    */
   def border(
       top: Int,
       bottom: Int,
@@ -339,17 +372,28 @@ extension (self: Mat)
 
   /** Morphological erosion with a `radius`-derived structuring element — shrinks bright regions, removes
     * small bright specks. `iterations` applies it repeatedly.
+    *
+    * @throws IllegalArgumentException
+    *   if `radius` or `iterations` is less than 1, or if `radius` is too large for a kernel side.
     */
   def erode(radius: Int = 1, shape: MorphShape = MorphShape.Rect, iterations: Int = 1): Managed[Mat] =
     withStructuringElement("erode", radius, shape, iterations): (kernel, iters) =>
       Mats.produce("erode")(Imgproc.erode(self, _, kernel, Point(-1, -1).toCv, iters))
 
-  /** Morphological dilation — grows bright regions, fills small dark gaps. */
+  /** Morphological dilation — grows bright regions, fills small dark gaps.
+    *
+    * @throws IllegalArgumentException
+    *   if `radius` or `iterations` is less than 1, or if `radius` is too large for a kernel side.
+    */
   def dilate(radius: Int = 1, shape: MorphShape = MorphShape.Rect, iterations: Int = 1): Managed[Mat] =
     withStructuringElement("dilate", radius, shape, iterations): (kernel, iters) =>
       Mats.produce("dilate")(Imgproc.dilate(self, _, kernel, Point(-1, -1).toCv, iters))
 
-  /** A compound morphological operation (open/close/gradient/top-hat/black-hat) — see [[MorphOp]]. */
+  /** A compound morphological operation (open/close/gradient/top-hat/black-hat) — see [[MorphOp]].
+    *
+    * @throws IllegalArgumentException
+    *   if `radius` or `iterations` is less than 1, or if `radius` is too large for a kernel side.
+    */
   def morphology(
       op: MorphOp,
       radius: Int = 1,
@@ -374,6 +418,9 @@ extension (self: Mat)
     * of colour segmentation — usually run on an HSV image. `lo` must not exceed `hi` in any channel; checked
     * here, per [[extractChannel]]'s index precheck, because OpenCV reports an inverted range only as an empty
     * mask — a plausible-looking result that is silently wrong.
+    *
+    * @throws IllegalArgumentException
+    *   if `lo` exceeds `hi` in any channel.
     */
   def inRange(lo: Scalar, hi: Scalar): Managed[Mat] =
     require(
@@ -391,17 +438,17 @@ extension (self: Mat)
     * `depth`. Useful for stretching contrast, and the standard way of bringing a non-8-bit result — a
     * disparity map, a distance transform, a float Sobel response — into a displayable range.
     *
-    * `depth` defaults to [[OutputDepth.Unsigned8]] rather than to OpenCV's own `dtype = -1`, which means
-    * "same depth as the source". With `-1` a `CV_32F` input rescaled to `[0, 255]` comes back as a `CV_32F`
-    * holding the values 0..255, so the second half of the job — making it displayable — never happened:
+    * `depth` defaults to `OutputDepth.Unsigned8` rather than to OpenCV's own `dtype = -1`, which means "same
+    * depth as the source". With `-1` a `CV_32F` input rescaled to `[0, 255]` comes back as a `CV_32F` holding
+    * the values 0..255, so the second half of the job — making it displayable — never happened:
     * [[Image.toBufferedImage]] rejects it, `applyColorMap` ([[colorMap]]) aborts in native code because it
     * takes `CV_8UC1`/`CV_8UC3` only, and `imwrite` only survives it by silently coercing behind our back. For
     * an already-8-bit source `Unsigned8` and `-1` are the same conversion, so a plain contrast stretch is
     * unaffected by the default.
     *
-    * Pass [[OutputDepth.SameAsSource]] for a stretch that must keep the source's precision — rescaling a
-    * float image into `[0, 1]` for a model's input, for instance, where 8-bit would collapse the range onto
-    * 256 levels.
+    * Pass `OutputDepth.SameAsSource` for a stretch that must keep the source's precision — rescaling a float
+    * image into `[0, 1]` for a model's input, for instance, where 8-bit would collapse the range onto 256
+    * levels.
     */
   def normalize(
       alpha: Double = 0,
@@ -410,7 +457,11 @@ extension (self: Mat)
   ): Managed[Mat] =
     Mats.produce("normalize")(Core.normalize(self, _, alpha, beta, Core.NORM_MINMAX, depth.cvValue))
 
-  /** Extracts a single channel as its own image. */
+  /** Extracts a single channel as its own image.
+    *
+    * @throws IllegalArgumentException
+    *   if `index` is not a channel of this Mat.
+    */
   def extractChannel(index: Int): Managed[Mat] =
     require(
       index >= 0 && index < self.channels,

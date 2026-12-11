@@ -23,7 +23,7 @@ object BackgroundEffect:
   /** fg where `mask` is white, `bg` where black, feathered across the edge. `fg`, `bg` and `mask` are all
     * borrowed and must share the image size; `mask` is `CV_8UC1`. Returns a new owned `CV_8UC3` Mat.
     */
-  private[scalacv] def alphaBlend(fg: Mat, bg: Mat, mask: Mat, feather: Int): Managed[Mat] =
+  private[vision] def alphaBlend(fg: Mat, bg: Mat, mask: Mat, feather: Int): Managed[Mat] =
     require(
       mask.rows == fg.rows && mask.cols == fg.cols,
       s"the mask (${mask.cols}x${mask.rows}) must match the image (${fg.cols}x${fg.rows})"
@@ -159,13 +159,8 @@ extension (img: Image)
       swapRB: Boolean = true
   ): Image =
     Producing[Image]: keep =>
-      Dnn
-        .blobFromImage(img.mat, scaleFactor, Some(inputSize), mean, swapRB)
-        .use: blob =>
-          Dnn
-            .forward(net, blob)
-            .use: out =>
-              keep(Segmenter.decodeMask(out, img.size, threshold))
+      Dnn.infer(net, img.mat, inputSize, scaleFactor, mean, swapRB): out =>
+        keep(Segmenter.decodeMask(out, img.size, threshold))
 
   /** Video-conferencing blur: keeps the person (where `mask` is white) sharp and blurs the background,
     * feathering the edge. `mask` is a borrowed `CV_8UC1` foreground mask (from [[Segmenter]] or any keying).

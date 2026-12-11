@@ -1,5 +1,7 @@
 package scalacv
 
+import scala.util.Using
+
 import org.opencv.core.{CvType, Mat, Point as CvPoint, Scalar as CvScalar}
 import org.opencv.imgproc.Imgproc
 
@@ -60,29 +62,23 @@ class DepthTest extends munit.FunSuite:
     finally disparity.close()
 
   test("disparity of a rectified pair is an 8-bit single-channel map of the same size"):
-    val left = Image.wrap(Managed(canvas(3)))
-    val right = Image.wrap(Managed(canvas(3)))
-    fillRect(left.mat, Rect(30, 30, 60, 40), 200)
-    fillRect(right.mat, Rect(22, 30, 60, 40), 200) // shifted left by 8 px — a positive disparity
-    val disp = StereoDepth.disparity(left, right, numDisparities = 16, blockSize = 5)
-    try
+    Using.Manager { use =>
+      val left = use(Image.wrap(Managed(canvas(3))))
+      val right = use(Image.wrap(Managed(canvas(3))))
+      fillRect(left.mat, Rect(30, 30, 60, 40), 200)
+      fillRect(right.mat, Rect(22, 30, 60, 40), 200) // shifted left by 8 px — a positive disparity
+      val disp = use(StereoDepth.disparity(left, right, numDisparities = 16, blockSize = 5))
       assertEquals((disp.width, disp.height), (cols, rows))
       assertEquals(disp.mat.channels, 1)
       assertEquals(disp.mat.depth, CvType.CV_8U)
-    finally
-      disp.close()
-      left.close()
-      right.close()
+    }.get
 
   test("disparity rejects a bad range, an even block, and a mismatched pair"):
-    val l = Image.wrap(Managed(canvas(3)))
-    val r = Image.wrap(Managed(canvas(3)))
-    val wide = Image.wrap(Managed(Mat.zeros(rows, cols + 40, CvType.CV_8UC3)))
-    try
+    Using.Manager { use =>
+      val l = use(Image.wrap(Managed(canvas(3))))
+      val r = use(Image.wrap(Managed(canvas(3))))
+      val wide = use(Image.wrap(Managed(Mat.zeros(rows, cols + 40, CvType.CV_8UC3))))
       intercept[IllegalArgumentException](StereoDepth.disparity(l, r, numDisparities = 63))
       intercept[IllegalArgumentException](StereoDepth.disparity(l, r, blockSize = 4))
       intercept[IllegalArgumentException](StereoDepth.disparity(l, wide))
-    finally
-      l.close()
-      r.close()
-      wide.close()
+    }.get

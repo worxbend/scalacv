@@ -378,8 +378,7 @@ class SlamPropertiesTest extends munit.ScalaCheckSuite:
         d.detect(survivor) match
           case None => fail("re-showing an identical surviving place must still report a loop")
           case Some(loop) =>
-            assert(loop.keyframe >= 5, s"a reported keyframe must be a live one (>= 5), got ${loop.keyframe}")
-            assert(loop.keyframe <= 6, s"a reported keyframe must be searchable (<= 6), got ${loop.keyframe}")
+            assertEquals(loop.keyframe, 5, "the identical surviving place is stored at index 5")
       finally survivor.close()
     finally d.close()
 

@@ -21,8 +21,7 @@ import scalacv.vision.*
     .fold(e => throw e, bytes => println(s"encoded ${bytes.length} bytes of edges"))
 
 /** Every snippet in README.md's quick start, in README order. Keep the two in sync: each body is the README
-  * snippet, except that the file name is the `path` parameter, the result type is written out and a nested
-  * `Either` is flattened.
+  * snippet, except that the file name is the `path` parameter and the result type is written out.
   */
 private[scalacv] object ReadmeSnippets:
 

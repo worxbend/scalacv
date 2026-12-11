@@ -52,12 +52,11 @@ That is the only allocation on this path you asked for by name. **Rule of thumb:
 At the mid-level, the same one-buffer guarantee comes from [`pipe`](/low-level) / `Mats.chain`. Each mid-level op (`cvtColor`, `gaussianBlur`, `canny`, …) allocates a **fresh** destination and hands back a `Managed[Mat]` you own — so a chain of them produces one owned Mat per stage. Writing the chain naively strands the intermediates:
 
 ```scala
-// WRONG: the blur output is freed by `use`, but `canny` returns a NEW Mat that
-// outlives its own Managed — and nobody released the blur's parent handle cleanly.
-val edges = src.gaussianBlur(Size(5, 5), 1.5).use(_.canny(50, 150))
+// WRONG: `.get` borrows the blurred Mat, so its Managed is never released.
+val edges = src.gaussianBlur(Size(5, 5), 1.5).get.canny(50, 150) // the blur's Managed is never released
 ```
 
-`pipe` feeds the intermediate to the next stage and releases it the moment that stage has produced its own output, so nothing strands and nothing can be used after the chain moves on. `Mats.chain` is the n-stage form — a fold of `pipe` that reads as a list:
+`pipe` feeds the intermediate to the next stage and releases it the moment that stage has produced its own output, so nothing strands and nothing can be used after the chain moves on. `Managed.use` also frees the intermediate, but `pipe` does two things more: if releasing the input throws, it releases the stage's output before rethrowing instead of stranding it, and the output joins whatever ownership scope held the input (a scoped image, a borrowed frame), so the chain stays owned by it. `Mats.chain` is the n-stage form — a fold of `pipe` that reads as a list:
 
 ```scala mdoc:silent
 // Each intermediate is freed as the next stage consumes it; only the final Mat survives.

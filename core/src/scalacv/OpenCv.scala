@@ -16,8 +16,8 @@ import org.bytedeco.javacpp.Loader
   * is precisely what this library needs most.
   *
   * `libopencv_java` itself links no GUI toolkit. So we bring javacpp up through a GUI-free preset, extract
-  * the platform payload, and then load the JNI shim, resolving its dependencies **on demand** — see
-  * [[satisfy]] for why loading them speculatively is not merely wasteful but unsafe. The result needs no
+  * the platform payload, and then load the JNI shim, resolving its dependencies **on demand** — see `satisfy`
+  * for why loading them speculatively is not merely wasteful but unsafe. The result needs no
   * `apt-get install libgtk2.0-0t64` on any runner.
   */
 object OpenCv:
@@ -26,7 +26,15 @@ object OpenCv:
 
   @volatile private var loaded = false
 
-  /** Loads the natives. Idempotent and safe to call from several threads. */
+  /** Loads the natives. Idempotent and safe to call from several threads.
+    *
+    * A failed load is not remembered: the next call tries again from the start, so a caller that fixes the
+    * cause (adds the native jars to a child classloader, frees disk space for the javacpp cache) can retry.
+    *
+    * @throws CvError.NativesMissing
+    *   if the natives cannot be extracted into the javacpp cache, or the JNI shim or one of its dependencies
+    *   cannot be loaded.
+    */
   def load(): Unit =
     if !loaded then
       synchronized:
@@ -54,7 +62,7 @@ object OpenCv:
       val (jni, modules) = all.partition(_.getName.contains(JniName))
       val payload = modules.map(f => f.getName -> f).toMap
 
-      // 3. Load exactly what the JNI shim asks for, and nothing else — see [[satisfy]].
+      // 3. Load exactly what the JNI shim asks for, and nothing else — see `satisfy`.
       jni.headOption match
         case Some(f) => satisfy(f, payload)
         case None =>
@@ -63,6 +71,14 @@ object OpenCv:
           )
     catch
       case e: CvError => throw e
+      case interrupted: (InterruptedIOException | ClosedByInterruptException) =>
+        Interrupts.rethrow(interrupted)
+      case e: IOException =>
+        throw CvError.NativesMissing(
+          s"could not extract the OpenCV natives for ${Loader.getPlatform} into the javacpp cache: " +
+            s"${Causes.describe(e)}. Check that ~/.javacpp (or -Dorg.bytedeco.javacpp.cachedir) is writable.",
+          e
+        )
       case e: UnsatisfiedLinkError =>
         throw CvError.NativesMissing(nativesMissingHelp(e.getMessage), e)
       case e: NoClassDefFoundError =>
@@ -116,7 +132,8 @@ object OpenCv:
               if missing == lastMissing then
                 // Asking for the same library twice means loading it did not help.
                 throw CvError.NativesMissing(
-                  s"$what needs $missing, which is in the payload but does not satisfy it"
+                  s"$what needs $missing, which is in the payload but does not satisfy it",
+                  e
                 )
               val dep = payload
                 .get(missing)
@@ -127,7 +144,8 @@ object OpenCv:
                      |
                      |This is a dependency of OpenCV itself rather than of scalacv. It usually means
                      |the platform-classifier jar is incomplete or was extracted only partially; try
-                     |clearing the javacpp cache (~/.javacpp) and running again.""".stripMargin
+                     |clearing the javacpp cache (~/.javacpp) and running again.""".stripMargin,
+                    e
                   )
               if !dependenciesLoaded.add(dep.getName) then throw e
               // Load the dependency on its own fresh path, then retry the original load — remembering this
@@ -157,7 +175,7 @@ object OpenCv:
     * Windows only. Its DLL names embed the major version (`opencv_core4130.dll`), so `LoadLibrary` cannot
     * silently bind a system OpenCV of a different major version; the ELF and Mach-O payloads ship
     * *unversioned* names (`libopencv_core.so`) that the dynamic linker will happily resolve against whatever
-    * the host has installed, which is the ABI-mixing crash [[satisfy]] describes.
+    * the host has installed, which is the ABI-mixing crash `satisfy` describes.
     *
     * Fails closed: an absent or unrecognised platform string means "not safe", because the cost of wrongly
     * declining is a clear error and the cost of wrongly allowing is a SIGSEGV with no Java stack trace.
@@ -193,12 +211,13 @@ object OpenCv:
 
   /** Pulls the missing library's name out of a linker error, on any of the three platforms.
     *
-    * Linux: `libopencv_xphoto.so.413: cannot open shared object file: No such file or directory` macOS:
-    * `Library not loaded: @rpath/libopencv_highgui.413.dylib` Windows: `Can't find dependent libraries` — no
-    * name, so this returns None and [[satisfy]] falls back to a bulk load (safe there; see its comment).
+    *   - Linux: `libopencv_xphoto.so.413: cannot open shared object file: No such file or directory`
+    *   - macOS: `Library not loaded: @rpath/libopencv_highgui.413.dylib`
+    *   - Windows: `Can't find dependent libraries` — no name, so this returns None and `satisfy` falls back
+    *     to a bulk load (safe there; see its comment).
     *
     * `None` does not mean "Windows". Any message this cannot parse yields it, including several that only
-    * ever occur on Linux or macOS, which is why [[satisfy]] gates the bulk fallback on [[bulkLoadIsSafe]]
+    * ever occur on Linux or macOS, which is why `satisfy` gates the bulk fallback on [[bulkLoadIsSafe]]
     * rather than on this returning `None`.
     */
   private[scalacv] def missingSoname(message: String | Null): Option[String] =
@@ -224,7 +243,7 @@ object OpenCv:
     * symlinks, and on a machine with OpenCV already installed one of them can point straight out of the
     * cache: on the machine this was found on, `libopencv_highgui.so` → `/usr/lib/libopencv_highgui.so.5.0.0`
     * — whose own `NEEDED` entries name OpenCV **5.x** core, imgproc and imgcodecs. Handing that path to the
-    * dynamic linker is the ABI-mixing crash [[satisfy]] describes, so an entry that escapes the directory
+    * dynamic linker is the ABI-mixing crash `satisfy` describes, so an entry that escapes the directory
     * javacpp extracted never enters the payload map in the first place. Defence in depth behind
     * [[bulkLoadIsSafe]]: the demand-driven path only ever looks up versioned sonames, which these aliases are
     * not, but nothing in the types says it must stay that way.
@@ -282,7 +301,6 @@ object OpenCv:
     else nativesNotOnClasspathHelp(cause)
 
   /** The genuine "add the dependency" case, split out so the classloader message above reads as prose. */
-
   private def nativesNotOnClasspathHelp(cause: String | Null): String =
     val plat =
       try Loader.getPlatform

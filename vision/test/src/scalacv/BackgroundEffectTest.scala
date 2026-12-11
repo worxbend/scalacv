@@ -3,6 +3,8 @@ package scalacv
 import java.nio.file.Files
 import java.security.MessageDigest
 
+import scala.util.Using
+
 import org.opencv.core as cv
 import org.opencv.core.{Core, CvType, Mat}
 
@@ -56,49 +58,44 @@ class BackgroundEffectTest extends munit.FunSuite:
   test("blurBackground closes the receiver even when compositing throws (no leak on the error path)"):
     // A wrong-size mask trips alphaBlend's require. The compositing runs inside blurBackground's try,
     // so the receiver is consumed on the throw path too — before the fix it leaked, staying alive.
-    val img = scene()
-    val badMask = Image.blank(2, 2, Scalar.Black, channels = 1)
-    try
-      intercept[IllegalArgumentException](img.blurBackground(badMask))
-      // The receiver was spent, so touching it now must fail rather than read a leaked Mat.
-      intercept[IllegalStateException](img.width): Unit
-    finally
-      badMask.close()
-      img.close() // idempotent; frees it if the fix regressed and it is still alive
+    Using
+      .Manager: use =>
+        // Closing a spent receiver is idempotent; it frees the image if the fix regressed and it is alive.
+        val img = use(scene())
+        val badMask = use(Image.blank(2, 2, Scalar.Black, channels = 1))
+        intercept[IllegalArgumentException](img.blurBackground(badMask))
+        // The receiver was spent, so touching it now must fail rather than read a leaked Mat.
+        intercept[IllegalStateException](img.width): Unit
+      .get
 
   test("replaceBackground closes the receiver even when compositing throws"):
-    val img = scene()
-    val badMask = Image.blank(2, 2, Scalar.Black, channels = 1)
-    val bg = Image.blank(W, H, Scalar(0, 255, 0))
-    try
-      intercept[IllegalArgumentException](img.replaceBackground(badMask, bg))
-      intercept[IllegalStateException](img.width): Unit
-    finally
-      badMask.close()
-      bg.close()
-      img.close()
+    Using
+      .Manager: use =>
+        val img = use(scene())
+        val badMask = use(Image.blank(2, 2, Scalar.Black, channels = 1))
+        val bg = use(Image.blank(W, H, Scalar(0, 255, 0)))
+        intercept[IllegalArgumentException](img.replaceBackground(badMask, bg))
+        intercept[IllegalStateException](img.width): Unit
+      .get
 
   test("a 3-channel mask is rejected as not CV_8UC1, spending the receiver either way"):
     // The alphaBlend scaladoc mandates CV_8UC1; a colour mask used to sail past the size check and die
     // later inside native code. Both verbs share the compositor, so check one of each shape.
-    val colourMask = Image.blank(W, H, Scalar.White) // 3 channels, right size
-    val img = scene()
-    try
-      intercept[IllegalArgumentException](img.blurBackground(colourMask))
-      intercept[IllegalStateException](img.width): Unit
-    finally
-      colourMask.close()
-      img.close()
-    val colourMask2 = Image.blank(W, H, Scalar.White)
-    val img2 = scene()
-    val bg = Image.blank(W, H, Scalar(0, 255, 0))
-    try
-      intercept[IllegalArgumentException](img2.replaceBackground(colourMask2, bg))
-      intercept[IllegalStateException](img2.width): Unit
-    finally
-      colourMask2.close()
-      bg.close()
-      img2.close()
+    Using
+      .Manager: use =>
+        val colourMask = use(Image.blank(W, H, Scalar.White)) // 3 channels, right size
+        val img = use(scene())
+        intercept[IllegalArgumentException](img.blurBackground(colourMask))
+        intercept[IllegalStateException](img.width): Unit
+      .get
+    Using
+      .Manager: use =>
+        val colourMask = use(Image.blank(W, H, Scalar.White))
+        val img = use(scene())
+        val bg = use(Image.blank(W, H, Scalar(0, 255, 0)))
+        intercept[IllegalArgumentException](img.replaceBackground(colourMask, bg))
+        intercept[IllegalStateException](img.width): Unit
+      .get
 
   test("Segmenter.decodeMask thresholds a probability plane into a scaled person mask"):
     val h = 8

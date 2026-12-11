@@ -100,7 +100,11 @@ final class Image private (private val handle: Managed[Mat]) extends AutoCloseab
   // in Cascades.scala — so this class stays about the image, not about every vision application. The generic
   // `contours` stays because it is core image processing, not a domain.
 
-  /** Contours of a binary image — see the mid-level `findContours` for the retrieval/approximation knobs. */
+  /** Contours of a binary image — see the mid-level `findContours` for the retrieval/approximation knobs.
+    *
+    * @throws IllegalArgumentException
+    *   as the mid-level `findContours`: if the image is empty.
+    */
   def contours(
       retrieval: ContourRetrieval = ContourRetrieval.External,
       approximation: ContourApproximation = ContourApproximation.Simple
@@ -116,6 +120,9 @@ final class Image private (private val handle: Managed[Mat]) extends AutoCloseab
 
   /** A quick, radius-based Gaussian blur: `radius` 2 is a 5×5 kernel. `radius` 0 is the identity. For full
     * control over kernel and sigma, use [[gaussianBlur]].
+    *
+    * @throws IllegalArgumentException
+    *   if `radius` is negative or too large for a kernel side.
     */
   def blur(radius: Int): Image =
     require(radius >= 0, s"blur radius cannot be negative, got $radius")
@@ -162,20 +169,27 @@ final class Image private (private val handle: Managed[Mat]) extends AutoCloseab
   /** Resizes to absolute `width`×`height`. */
   def resize(width: Int, height: Int): Image = resizeTo(Size(width.toDouble, height.toDouble))
 
-  /** Scales by a single factor on both axes — `0.5` halves each side. */
+  /** Scales by a single factor on both axes — `0.5` halves each side.
+    *
+    * @throws IllegalArgumentException
+    *   if `factor` is not finite and positive, or if it would shrink the image to an empty size.
+    */
   def scale(factor: Double, interpolation: Interpolation = Interpolation.Linear): Image =
     require(factor.isFinite && factor > 0, s"scale factor must be positive and finite, got $factor")
     transform(_.scaled(factor, factor, interpolation))
 
   /** Crops to `rect`, returning an independent copy (not an aliasing view). The rectangle must lie within the
     * image.
+    *
+    * @throws IllegalArgumentException
+    *   if `rect` does not lie within the image.
     */
   def crop(rect: Rect): Image =
     Preconditions.requireInside("crop", rect, handle.get)
     // submat is an aliasing view of the parent's data; clone makes it independent, and the view Mat is
     // released before the parent so no header is stranded. Going through `transform` is what releases the
     // parent even when submat or clone throws.
-    transform(m => Managed(m.submat(rect.toCv)).replacing(view => Managed(view.clone())))
+    transform(m => Managed(m.submat(rect.toCv)).replacing(view => Mats.cloneOwned("crop", view)))
 
   /** Mirrors the image — see [[Flip]]. */
   def flip(how: Flip): Image = transform(_.flip(how))
@@ -199,11 +213,19 @@ final class Image private (private val handle: Managed[Mat]) extends AutoCloseab
     */
   def undistort(intrinsics: Intrinsics): Image = transform(_.undistorted(intrinsics))
 
-  /** Adds a uniform border of `size` pixels on every side. */
+  /** Adds a uniform border of `size` pixels on every side.
+    *
+    * @throws IllegalArgumentException
+    *   as the mid-level `border`: if `size` is negative.
+    */
   def pad(size: Int, borderType: BorderType = BorderType.Constant, color: Scalar = Scalar.Black): Image =
     transform(_.border(size, size, size, size, borderType, color))
 
-  /** Adds a border of independent widths per side. */
+  /** Adds a border of independent widths per side.
+    *
+    * @throws IllegalArgumentException
+    *   as the mid-level `border`: if any width is negative.
+    */
   def border(
       top: Int,
       bottom: Int,
@@ -213,7 +235,11 @@ final class Image private (private val handle: Managed[Mat]) extends AutoCloseab
       color: Scalar = Scalar.Black
   ): Image = transform(_.border(top, bottom, left, right, borderType, color))
 
-  /** Median blur (`radius` 1 = 3×3) — the standard cure for salt-and-pepper noise. */
+  /** Median blur (`radius` 1 = 3×3) — the standard cure for salt-and-pepper noise.
+    *
+    * @throws IllegalArgumentException
+    *   if `radius` is less than 1 or too large for a kernel side.
+    */
   def medianBlur(radius: Int): Image =
     require(radius >= 1, s"medianBlur radius must be ≥ 1, got $radius")
     val side = Preconditions.kernelSide("medianBlur", radius)
@@ -270,9 +296,9 @@ final class Image private (private val handle: Managed[Mat]) extends AutoCloseab
   /** Min-max normalises values into `[min, max]` — a quick contrast stretch, and the standard way of making a
     * non-8-bit result (a disparity map, a distance transform, a float Sobel response) displayable.
     *
-    * `depth` defaults to [[OutputDepth.Unsigned8]], so a `CV_32F` image comes back as `CV_8U` and is actually
+    * `depth` defaults to `OutputDepth.Unsigned8`, so a `CV_32F` image comes back as `CV_8U` and is actually
     * viewable; for an already-8-bit image that is a no-op conversion, so a plain contrast stretch is
-    * unaffected. Pass [[OutputDepth.SameAsSource]] to rescale without giving up the source's precision — a
+    * unaffected. Pass `OutputDepth.SameAsSource` to rescale without giving up the source's precision — a
     * float image stretched into `[0, 1]` for a model's input, say. See `Mat.normalize` for the full argument.
     */
   def normalize(
@@ -281,7 +307,11 @@ final class Image private (private val handle: Managed[Mat]) extends AutoCloseab
       depth: OutputDepth = OutputDepth.Unsigned8
   ): Image = transform(_.normalize(min, max, depth))
 
-  /** Extracts a single channel as its own single-channel image. */
+  /** Extracts a single channel as its own single-channel image.
+    *
+    * @throws IllegalArgumentException
+    *   as the mid-level `extractChannel`: if `index` is not a channel of this image.
+    */
   def channel(index: Int): Image = transform(_.extractChannel(index))
 
   /** False-colours a single-channel image (depth, motion, data) into a heatmap — see [[Colormap]]. Makes the
@@ -324,7 +354,12 @@ final class Image private (private val handle: Managed[Mat]) extends AutoCloseab
   /** Gamma correction (`< 1` darkens, `> 1` lifts the mid-tones). */
   def gamma(g: Double): Image = transform(_.gamma(g))
 
-  /** Posterises to `levels` tones per channel. */
+  /** Posterises to `levels` tones per channel. Needs 8-bit input; other depths fail as
+    * [[CvError.NativeCall]].
+    *
+    * @throws IllegalArgumentException
+    *   as the mid-level `posterize`: if `levels` is outside `[2, 256]`.
+    */
   def posterize(levels: Int): Image = transform(_.posterize(levels))
 
   /** Emboss. */
@@ -354,6 +389,9 @@ final class Image private (private val handle: Managed[Mat]) extends AutoCloseab
 
   /** Alpha-blends `other` over this image: `this * weight + other * (1 - weight)`. Both must match in size
     * and type; `other` is borrowed.
+    *
+    * @throws IllegalArgumentException
+    *   if `weight` is outside `[0, 1]`.
     */
   def blend(other: Image, weight: Double = 0.5): Image =
     require(weight >= 0 && weight <= 1, s"blend weight must be in [0, 1], got $weight")
@@ -491,7 +529,11 @@ object Image:
     */
   def fromBufferedImage(image: BufferedImage): Image = wrap(Managed(Interop.toMat(image)))
 
-  /** A blank canvas, filled with `color`. `channels` is 1, 3 or 4. */
+  /** A blank canvas, filled with `color`. `channels` is 1, 3 or 4.
+    *
+    * @throws IllegalArgumentException
+    *   if `width` or `height` is not positive, or if `channels` is not 1, 3 or 4.
+    */
   def blank(width: Int, height: Int, color: Scalar = Scalar.Black, channels: Int = 3): Image =
     require(width > 0 && height > 0, s"a blank Image needs a positive size, got ${width}x$height")
     require(channels == 1 || channels == 3 || channels == 4, s"channels must be 1, 3 or 4, got $channels")
@@ -506,8 +548,11 @@ object Image:
     * consumed it (close is idempotent) and even on an exception. The scoped, forget-nothing entry point.
     *
     * {{{
-    * Image.reading("photo.jpg")(_.gray.canny(80, 160).write("edges.png"))
+    * Image.reading("photo.jpg")(_.gray.canny(80, 160).write("edges.png")).flatten
     * }}}
+    *
+    * `write` returns an `Either` of its own, so `.flatten` merges its failure with the read's into one
+    * `Either`.
     *
     * Do not let the `Image` (or one derived from it) escape `use`; it is closed when the block returns.
     * Registering copies and successors with the scope is thread-safe; native access to any one handle is

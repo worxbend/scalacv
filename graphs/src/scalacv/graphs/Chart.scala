@@ -25,10 +25,7 @@ object Chart:
     require(width > 0 && height > 0, s"a chart needs a positive box, got ${width}x$height")
 
   private def requireFinite(values: Seq[Double]): Unit =
-    require(
-      values.forall(_.isFinite),
-      s"chart values must be finite, ${Rejected.firstInvalid(values)(_.isFinite)}"
-    )
+    Rejected.requireAll(values, "chart values must be finite")(_.isFinite)
 
   /** The largest magnitude, or 1 for an all-zero series so it divides safely. `values` must be non-empty. */
   private def peakMagnitude(values: Seq[Double]): Double =
@@ -130,11 +127,8 @@ object Chart:
       radius: Double = 3
   ): Picture =
     requireBox(width, height)
-    require(radius.isFinite && radius >= 0, s"radius must be finite and non-negative, got $radius")
-    require(
-      points.forall((x, y) => x.isFinite && y.isFinite),
-      s"scatter values must be finite, ${Rejected.firstInvalid(points)((x, y) => x.isFinite && y.isFinite)}"
-    )
+    Rejected.requireRadius(radius)
+    Rejected.requireAll(points, "scatter values must be finite")((x, y) => x.isFinite && y.isFinite)
     if points.isEmpty then Picture.empty
     else
       val r = math.min(radius, math.min(width, height) / 2.0)
@@ -223,10 +217,7 @@ object Chart:
     require(bins >= 1, s"a histogram needs at least one bin, got $bins")
     requireBox(width, height)
     require(bins <= width, s"histogram needs at least one pixel per bin, got $bins bins in width $width")
-    require(
-      data.forall(_.isFinite),
-      s"histogram data must be finite, ${Rejected.firstInvalid(data)(_.isFinite)}"
-    )
+    Rejected.requireAll(data, "histogram data must be finite")(_.isFinite)
     if data.isEmpty then Picture.empty
     else
       val lo = data.min

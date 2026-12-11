@@ -11,7 +11,7 @@ import org.opencv.core.{CvType, Mat}
   * these are the errors a caller greps for, so one defect gets one message.
   *
   * The checks stay as `require` — a precondition failure is a programmer error under the error policy in
-  * [[Cv]], throwing [[IllegalArgumentException]] rather than yielding a [[CvError]]. OpenCV's own checks for
+  * [[Cv]], throwing `IllegalArgumentException` rather than yielding a [[CvError]]. OpenCV's own checks for
   * these live in native code and abort with a `CvException` quoting a C++ expression that names neither the
   * call nor the real reason; failing here names the operation first and reports the actual type via
   * [[CvType.typeToString]], the same style the call sites used before the convergence.
@@ -50,7 +50,7 @@ private[scalacv] object Preconditions:
   /** The 8-bit 3-channel (`CV_8UC3`) input contract of the photo/stylisation and tone ops, as a named
     * precondition. Without it a grey or float input reaches the native call and dies as
     * [[CvError.NativeCall]] — an unchecked, data-looking failure for what is really a programmer error,
-    * exactly the split the ops' scaladoc promises to enforce with [[IllegalArgumentException]].
+    * exactly the split the ops' scaladoc promises to enforce with `IllegalArgumentException`.
     */
   def require8Bit3Channel(op: String, mat: Mat): Unit =
     require(

@@ -114,8 +114,8 @@ final class PictureLayout(val textMeasurer: TextMeasurer):
   /** A text label boxed using this backend's metrics, including descenders and padding.
     *
     * @throws IllegalArgumentException
-    *   if `padding` is negative, `at` is non-finite or outside the `Int` range, or the box size overflows an
-    *   `Int`.
+    *   if `padding` is negative, `fontScale` is negative or not finite, `at` is non-finite or outside the
+    *   `Int` range, or the box size overflows an `Int`.
     */
   def label(
       text: String,
@@ -127,6 +127,10 @@ final class PictureLayout(val textMeasurer: TextMeasurer):
       font: Font = Font.Simplex
   ): Picture =
     require(padding >= 0, s"label padding must be non-negative, got $padding")
+    require(
+      fontScale.isFinite && fontScale >= 0,
+      s"label font scale must be finite and non-negative, got $fontScale"
+    )
     require(
       at.x.isFinite && at.y.isFinite && fitsInt(at.x.round) && fitsInt(at.y.round),
       s"label anchor `at` must be finite and within the Int range, got $at"
@@ -155,8 +159,7 @@ final class PictureLayout(val textMeasurer: TextMeasurer):
   private def primBounds(prim: RenderPrimitive, style: PictureStyle): Option[Bounds] =
     import RenderPrimitive.*
     prim match
-      case Circle(c, r) =>
-        extentOf(Seq(Point(c.x - r, c.y - r), Point(c.x + r, c.y + r)))
+      case Circle(c, r) => extentOf(PictureLayout.circleCorners(c, r))
       case Path(points, _) => extentOf(points)
       case Text(txt, p) =>
         extentOf(PictureLayout.textCorners(p, textMeasurer.measure(txt, style.font, style.fontScale)))
@@ -164,10 +167,7 @@ final class PictureLayout(val textMeasurer: TextMeasurer):
   private def extentOf(points: Seq[Point]): Option[Bounds] =
     if points.isEmpty then None
     else
-      require(
-        points.forall(Rejected.finite),
-        s"bounds must be finite, ${Rejected.firstInvalid(points)(Rejected.finite)}"
-      )
+      Rejected.requireAll(points, "bounds must be finite")(Rejected.finite)
       Some(PictureLayout.enclosing(points))
 
 object PictureLayout:
@@ -186,3 +186,7 @@ object PictureLayout:
     */
   private[graphs] def textCorners(anchor: Point, m: TextMetrics): Seq[Point] =
     Seq(Point(anchor.x, anchor.y - m.size.height), Point(anchor.x + m.size.width, anchor.y + m.baseline))
+
+  /** The top-left and bottom-right corners of the square enclosing a circle of `radius` around `center`. */
+  private[graphs] def circleCorners(center: Point, radius: Double): Seq[Point] =
+    Seq(Point(center.x - radius, center.y - radius), Point(center.x + radius, center.y + radius))

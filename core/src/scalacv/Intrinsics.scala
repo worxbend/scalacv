@@ -25,7 +25,10 @@ final case class Intrinsics(
     cy: Double,
     distortion: Seq[Double] = Seq.empty
 ):
-  require((Seq(fx, fy, cx, cy) ++ distortion).forall(_.isFinite), "camera calibration must be finite")
+  require(
+    (Seq(fx, fy, cx, cy) ++ distortion).forall(_.isFinite),
+    s"camera calibration must be finite, got fx=$fx fy=$fy cx=$cx cy=$cy distortion=$distortion"
+  )
   require(fx > 0 && fy > 0, s"focal lengths must be positive, got fx=$fx fy=$fy")
   require(
     Intrinsics.ValidDistortionSizes.contains(distortion.size),
@@ -83,9 +86,15 @@ object Intrinsics:
 
   /** A rough camera model from the image size and horizontal field of view. Assumes a centred principal
     * point, square pixels and no lens distortion — fine for a live AR overlay, not for metrology.
+    *
+    * @throws IllegalArgumentException
+    *   if `imageSize` is not positive in both extents, or if `horizontalFovDegrees` is outside `(0, 180)`.
     */
   def approx(imageSize: Size, horizontalFovDegrees: Double = 60.0): Intrinsics =
-    require(imageSize.width > 0 && imageSize.height > 0, "imageSize must be positive")
-    require(horizontalFovDegrees > 0 && horizontalFovDegrees < 180, "field of view must be in (0, 180)")
+    require(imageSize.width > 0 && imageSize.height > 0, s"imageSize must be positive, got $imageSize")
+    require(
+      horizontalFovDegrees > 0 && horizontalFovDegrees < 180,
+      s"field of view must be in (0, 180), got $horizontalFovDegrees"
+    )
     val f = (imageSize.width / 2.0) / math.tan(math.toRadians(horizontalFovDegrees / 2.0))
     Intrinsics(f, f, imageSize.width / 2.0, imageSize.height / 2.0)

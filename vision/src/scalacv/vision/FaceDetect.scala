@@ -168,22 +168,13 @@ object FaceDetect:
     */
   val ModelSizeBytes: Long = 232589L
 
-  /** Where the model is fetched from, in the order tried.
-    *
-    * Both are `media.githubusercontent.com`, **not** `raw.githubusercontent.com`: the OpenCV Zoo keeps its
-    * `.onnx` files in Git LFS, and the `raw` host serves the 131-byte LFS *pointer* for them, which downloads
-    * with HTTP 200 and then fails to load as a network. (That pointer does at least carry the same
-    * `oid sha256:` we pin below, which is where [[ModelSha256]] was cross-checked from.)
-    *
-    * The first URL pins the commit that last touched the file, so the bytes cannot change under us; the
-    * second follows `main` and exists only so a repository reorganisation degrades to a fallback rather than
-    * an outage. Both are verified by the checksum regardless, so neither is trusted.
+  /** Where the model is fetched from, in the order tried: a pinned-commit mirror, then `main` (see
+    * [[internal.OpenCvZoo]] for why these hosts, and why two).
     */
-  val ModelUrls: Seq[String] = Seq(
-    "https://media.githubusercontent.com/media/opencv/opencv_zoo/" +
-      "f12e12798e8314f7c074a6656816c048dcc95b7a/models/face_detection_yunet/" + ModelFileName,
-    "https://media.githubusercontent.com/media/opencv/opencv_zoo/main/models/face_detection_yunet/" +
-      ModelFileName
+  val ModelUrls: Seq[String] = internal.OpenCvZoo.mirrors(
+    "f12e12798e8314f7c074a6656816c048dcc95b7a",
+    "face_detection_yunet",
+    ModelFileName
   )
 
   /** This detector's model as a [[ModelSpec]] for the generic [[Models.fetch]] downloader — the registry form

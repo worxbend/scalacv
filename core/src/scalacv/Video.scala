@@ -10,10 +10,10 @@ import org.opencv.videoio.{VideoCapture, Videoio}
 
 /** Which videoio backend to ask for.
   *
-  * [[Any]] is the right answer almost always: OpenCV tries its registered backends in priority order and uses
+  * `Any` is the right answer almost always: OpenCV tries its registered backends in priority order and uses
   * the first that can read the source. Naming one is for when that choice is wrong — forcing
-  * [[CaptureBackend.FFmpeg]] on a file that the image-sequence reader would otherwise claim, or forcing
-  * [[CaptureBackend.V4L2]] on Linux so that a camera's native pixel format is honoured.
+  * `CaptureBackend.FFmpeg` on a file that the image-sequence reader would otherwise claim, or forcing
+  * `CaptureBackend.V4L2` on Linux so that a camera's native pixel format is honoured.
   *
   * A backend that is not compiled into the OpenCV build on the classpath simply cannot open anything, so
   * naming one turns a working `open` into a failing one. The bytedeco builds do not all carry the same set —
@@ -125,8 +125,8 @@ object CaptureOptions:
   * `frameCount == 0` because the question is meaningless (backends that report `-1` are normalised to `0` by
   * `Video.info`); some containers report a `frameCount` that is off by a frame or two from what actually
   * decodes; `fps` can be `0` for a camera that has not delivered a frame yet. Use these to size a
-  * [[org.opencv.videoio.VideoWriter]] or to show progress — never as a loop bound. The frame count that is
-  * true is the one `frames` hands you.
+  * `org.opencv.videoio.VideoWriter` or to show progress — never as a loop bound. The frame count that is true
+  * is the one `frames` hands you.
   */
 final case class CaptureInfo(
     width: Int,
@@ -215,6 +215,9 @@ object Video:
     *   `Left` if the device does not exist, is in use, or no backend can drive it — `isOpened` is checked, so
     *   a capture that cannot deliver frames is an error here and never a silently empty stream. The returned
     *   [[Managed]] is caller-owned; prefer `.use`.
+    *
+    * @throws IllegalArgumentException
+    *   if `index` is negative.
     */
   def open(index: Int, options: CaptureOptions): Either[CvError, Managed[VideoCapture]] =
     require(index >= 0, s"a camera index cannot be negative, got $index")
@@ -237,6 +240,9 @@ object Video:
     *   `Left` if the source cannot be opened — a missing file, an unreadable container, no backend for the
     *   protocol. `isOpened` is checked, so this is never a silently empty stream. The returned [[Managed]] is
     *   caller-owned; prefer `.use`.
+    *
+    * @throws IllegalArgumentException
+    *   if `source` is empty.
     */
   def open(source: String, options: CaptureOptions): Either[CvError, Managed[VideoCapture]] =
     require(source.nonEmpty, "a capture source cannot be empty")
@@ -247,7 +253,11 @@ object Video:
       c => c.open(source, options.backend.cvValue)
     )
 
-  /** What the backend claims about `capture`. Every field is advisory — see [[CaptureInfo]]. */
+  /** What the backend claims about `capture`. Every field is advisory — see [[CaptureInfo]].
+    *
+    * @throws IllegalArgumentException
+    *   if `capture` is not open.
+    */
   def info(capture: VideoCapture): CaptureInfo =
     require(capture.isOpened, "cannot describe a capture that is not open")
     CaptureInfo(
@@ -319,7 +329,7 @@ object Video:
   ): A =
     Using.resource(new NativeScope): pending =>
       val result = frames(capture, attemptsPerFrame): it =>
-        f(it.map(frame => pending.own(Managed(frame.clone()))))
+        f(it.map(frame => pending.own(Mats.cloneOwned("frame clone", frame))))
       pending.detachAll()
       result
 

@@ -13,6 +13,14 @@ private[vision] object ChangeMask:
   /** Dilation radius, in pixels, that merges nearby changed fragments into one blob. */
   val MergeRadius: Int = 2
 
+  /** Checks a per-pixel change threshold: an 8-bit intensity delta, so `[0, 255]`. */
+  def requireThreshold(threshold: Int): Unit =
+    require(threshold >= 0 && threshold <= 255, s"threshold must be in [0, 255], got $threshold")
+
+  /** Checks a blob noise gate, in pixels: it cannot be negative. */
+  def requireMinArea(minArea: Int): Unit =
+    require(minArea >= 0, s"minArea cannot be negative, got $minArea")
+
   /** Builds the change mask of `greyDiff` (borrowed) and lends it to `f`. Both intermediate Mats are released
     * when `f` returns or throws, the merged mask first.
     */

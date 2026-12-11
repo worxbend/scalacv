@@ -251,13 +251,8 @@ def frameStream(capture: VideoCapture, attemptsPerFrame: Int = 1): ZStream[Any, 
       nativeFinalizer(s.close())
     )
     .flatMap: source =>
-      ZStream.repeatZIOOption:
-        ZIO
-          .attemptBlockingInterrupt(source.nextFrame())
-          .mapError(Some(_))
-          .flatMap:
-            case Some(view) => ZIO.succeed(view)
-            case None => ZIO.fail(None) // None terminates the stream without an error
+      // `.some` maps a `None` frame to a `None` failure, which ends the stream without an error.
+      ZStream.repeatZIOOption(ZIO.attemptBlockingInterrupt(source.nextFrame()).some)
 
 /** Low-level caller-owned clones. Every emitted handle must be released by the caller, including values
   * discarded by filtering, buffering, failed consumers or interruption before adoption. Arbitrary stream
@@ -294,7 +289,7 @@ def processFrames[R, E >: Throwable, B](capture: VideoCapture, attemptsPerFrame:
 /** An owned copy of a borrowed frame; a native clone failure surfaces as a [[CvError]], as every other op's.
   */
 private def cloneFrame(frame: BorrowedMat)(using Releasable[Mat]): Managed[Mat] =
-  Managed(Cv.orThrow("frame clone")(frame.clone()))
+  Mats.cloneOwned("frame clone", frame)
 
 // Injection seam for acquisition/handoff regression tests; production still uses the shared FrameSource.
 // copy must either return its owned handle or roll back its own partially completed acquisition.

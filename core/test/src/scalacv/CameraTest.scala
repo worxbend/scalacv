@@ -180,6 +180,17 @@ class CameraTest extends SuiteTempDirectories:
       case Left(_: CvError.EncodeFailed) => ()
       case other => fail(s"expected an EncodeFailed Left, got $other")
 
+  test("recordTo returns a raw native failure from the transform as its own NativeCall Left"):
+    val file = recordFixture()
+    val out = suiteTempDirectory("scalacv-camera-native").resolve("out.avi")
+    // Inspected inside usingFile, whose own Cv.attempt would otherwise mask an escape from recordTo.
+    val outcome: Either[CvError, Either[CvError, Long]] =
+      Camera.usingFile(file.toString): cam =>
+        cam.recordTo(out.toString, codec = Codec.Mjpg)(_ => throw cv.CvException("simulated native failure"))
+    outcome match
+      case Right(Left(_: CvError.NativeCall)) => ()
+      case other => fail(s"expected recordTo itself to return a NativeCall Left, got $other")
+
   test("recordTo on an exhausted source writes nothing and creates no file"):
     val file = recordFixture()
     val dir = suiteTempDirectory("scalacv-camera-empty")

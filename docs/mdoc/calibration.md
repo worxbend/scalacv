@@ -218,11 +218,11 @@ a real calibration replaces.
 
 With a calibration in hand, [`undistort`](/api/core/scalacv/Image.html) maps the barrel or pincushion
 bend of a wide lens back out, so straight edges in the world come back straight. There are two overloads —
-pass the whole `Calibration` (it unwraps the intrinsics for you) or the `Intrinsics` directly:
+pass the whole `Calibration` (it unwraps the intrinsics for you) or the `Intrinsics` directly. The body returns an `Either` of its own, so `.flatten` merges its failure with the read's.
 
 ```scala mdoc:compile-only
 val calibration: Calibration = ???
-Image.reading("wide-angle.jpg")(_.undistort(calibration).write("straightened.jpg"))
+Image.reading("wide-angle.jpg")(_.undistort(calibration).write("straightened.jpg")).flatten
 ```
 
 :::note[`undistort` consumes the image]

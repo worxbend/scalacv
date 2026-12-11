@@ -136,6 +136,20 @@ class RendererContractTest extends munit.FunSuite:
     assertEquals(layout.bounds(layout.grid(Seq.empty, columns = 2)), None)
     intercept[IllegalArgumentException](layout.grid(Seq(circle), columns = 0))
 
+  test("label rejects a non-finite or negative font scale before measuring"):
+    var measuredScales = Vector.empty[Double]
+    val recording = new TextMeasurer:
+      def measure(text: String, font: Font, scale: Double): TextMetrics =
+        measuredScales :+= scale
+        TextMetrics(Size(10, 8), 3)
+    val layout = new PictureLayout(recording)
+    for scale <- Seq(Double.NaN, -1.0, Double.PositiveInfinity) do
+      val error = intercept[IllegalArgumentException](layout.label("ab", Point(0, 0), fontScale = scale))
+      assert(error.getMessage.contains("font scale"), error.getMessage)
+    assertEquals(measuredScales, Vector.empty)
+    val _ = layout.label("ab", Point(0, 0), fontScale = 0)
+    assertEquals(measuredScales, Vector(0.0))
+
 /** Native contracts run separately so the pure renderer suite cannot inherit a loaded OpenCV library. */
 class OpenCvRendererContractTest extends munit.FunSuite:
   override def beforeAll(): Unit = OpenCv.load()

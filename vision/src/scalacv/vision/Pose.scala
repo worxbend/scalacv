@@ -1,5 +1,7 @@
 package scalacv.vision
 
+import java.util.Locale
+
 import scalacv.*
 
 /* The pose data model: keypoints, topologies and the immutable [[Pose]] they make up, plus the skeleton
@@ -27,8 +29,8 @@ final case class PoseTopology(names: Seq[String], edges: Seq[(Int, Int)]):
       edges.filterNot(isValidEdge).mkString(", ")
   )
 
-  private def isValidEdge(edge: (Int, Int)): Boolean =
-    edge._1 >= 0 && edge._1 < names.size && edge._2 >= 0 && edge._2 < names.size
+  private def isValidEdge(edge: (Int, Int)): Boolean = edge match
+    case (a, b) => names.indices.contains(a) && names.indices.contains(b)
 
   /** The number of keypoints this topology expects. */
   def size: Int = names.size
@@ -104,7 +106,7 @@ private[vision] enum Hand21Finger:
   case Thumb, Index, Middle, Ring, Pinky
 
   /** The lowercase prefix of this finger's landmark names, e.g. `thumb` in `thumb_tip`. */
-  def landmarkName: String = toString.toLowerCase(java.util.Locale.ROOT)
+  def landmarkName: String = toString.toLowerCase(Locale.ROOT)
 
 /** A detected pose — an ordered set of [[Keypoint]]s for a known [[PoseTopology]], as plain immutable data
   * that stays valid after the frame and the network output are freed.
@@ -126,7 +128,7 @@ final case class Pose(keypoints: Seq[Keypoint], topology: PoseTopology):
   def apply(name: String): Option[Keypoint] = keypoints.find(_.name == name)
 
   /** Keypoints at or above `minScore`. */
-  def confident(minScore: Float = 0.3f): Seq[Keypoint] = keypoints.filter(_.score >= minScore)
+  def confident(minScore: Float = DefaultPoseMinScore): Seq[Keypoint] = keypoints.filter(_.score >= minScore)
 
   /** Mean confidence across all keypoints — a quick "is there a pose here at all" score. */
   def meanScore: Float = if keypoints.isEmpty then 0f else keypoints.map(_.score).sum / keypoints.size
@@ -134,10 +136,15 @@ final case class Pose(keypoints: Seq[Keypoint], topology: PoseTopology):
   /** The skeleton's bones as point pairs, keeping only those whose **both** endpoints clear `minScore`. Ready
     * to draw.
     */
-  def bones(minScore: Float = 0.3f): Seq[(Point, Point)] =
+  def bones(minScore: Float = DefaultPoseMinScore): Seq[(Point, Point)] =
     topology.edges.collect:
       case (a, b) if keypoints(a).score >= minScore && keypoints(b).score >= minScore =>
         (keypoints(a).point, keypoints(b).point)
+
+/** The keypoint confidence the pose helpers treat as "seen" unless told otherwise. A top-level value, not a
+  * member of an explicit `Pose` companion, so the case class keeps its synthetic companion.
+  */
+private[vision] val DefaultPoseMinScore: Float = 0.3f
 
 /** The pose overlay on [[Image]] — an extension method so it lives beside the pose data model rather than in
   * the image class. `import scalacv.vision.*` gives `image.drawSkeleton(pose)`.
@@ -147,7 +154,7 @@ extension (img: Image)
   /** Draws a [[Pose]] skeleton: a line per bone and a dot per confident keypoint. */
   def drawSkeleton(
       pose: Pose,
-      minScore: Float = 0.3f,
+      minScore: Float = DefaultPoseMinScore,
       color: Scalar = Scalar.Green,
       jointColor: Scalar = Scalar.Red
   ): Image =

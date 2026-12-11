@@ -121,7 +121,11 @@ final class Managed[A] private (initial: A, releaser: Releasable[A]) extends Aut
         unregister()
         a.asInstanceOf[A]
 
-  /** Releases the native memory. Idempotent — a second call does nothing. */
+  /** Releases the native memory. Idempotent — a second call does nothing.
+    *
+    * The first call runs the [[Releasable]] and so can throw whatever it throws; the handle counts as
+    * released either way, so a retry is a no-op rather than a double free.
+    */
   def release(): Unit =
     ref.getAndSet(null) match
       case null => ()

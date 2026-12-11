@@ -84,7 +84,7 @@ enum ContourApproximation(val cvValue: Int):
   * OpenCV packs two different sets of accepted values into this one `int`, and this enum is the union of
   * them. `copyMakeBorder` (behind `pad` and `border`) and `warpAffine` (behind `rotated`) honour all five
   * modes. The `imgproc` filter family — `gaussianBlur`, `boxBlur`, `sobel`, `laplacian` — does not: it
-  * rejects [[BorderType.Wrap]], see that case and [[BorderType.requireFilterSupport]].
+  * rejects `BorderType.Wrap`, see that case and [[BorderType.requireFilterSupport]].
   *
   * Splitting the type (a `FilterBorder` without `Wrap`, widening into a `TransformBorder` with it) is the end
   * state that would make the mistake unrepresentable, but it is a breaking change to four public signatures.
@@ -119,15 +119,15 @@ object BorderType:
     * developed on and crashes the first time it meets a float image. Checking here makes both depths fail
     * identically, before any native call, with the parameter the caller actually passed.
     *
-    * Must **not** be used by `pad`/`border` or `rotated`: `copyMakeBorder` and `warpAffine` do honour
-    * [[Wrap]], and rejecting it there would remove the only place the mode is useful.
+    * Must **not** be used by `pad`/`border` or `rotated`: `copyMakeBorder` and `warpAffine` do honour `Wrap`,
+    * and rejecting it there would remove the only place the mode is useful.
     *
     * @param op
     *   the scalacv operation name, quoted in the failure message
     * @param border
     *   the caller-supplied mode
     * @throws IllegalArgumentException
-    *   if `border` is [[Wrap]]
+    *   if `border` is `Wrap`
     */
   def requireFilterSupport(op: String, border: BorderType): Unit =
     require(
@@ -185,8 +185,8 @@ enum AdaptiveMethod(val cvValue: Int):
   case Gaussian extends AdaptiveMethod(Imgproc.ADAPTIVE_THRESH_GAUSSIAN_C)
 
 /** A false-colour map — turns a single-channel image (a depth map, a motion field, any data) into a colour
-  * heatmap. The perceptually-uniform ones ([[Colormap.Viridis]], [[Colormap.Magma]], [[Colormap.Inferno]],
-  * [[Colormap.Plasma]], [[Colormap.Turbo]]) are the honest choice for data; [[Colormap.Jet]] is the
+  * heatmap. The perceptually-uniform ones (`Colormap.Viridis`, `Colormap.Magma`, `Colormap.Inferno`,
+  * `Colormap.Plasma`, `Colormap.Turbo`) are the honest choice for data; `Colormap.Jet` is the
   * classic-but-misleading rainbow.
   */
 enum Colormap(val cvValue: Int):
@@ -221,7 +221,7 @@ object Threshold:
     /** `maxValue` where the pixel is above `t`, `0` elsewhere. */
     case Binary extends Mode(Imgproc.THRESH_BINARY)
 
-    /** `0` where the pixel is above `t`, `maxValue` elsewhere — the inverse of [[Binary]]. */
+    /** `0` where the pixel is above `t`, `maxValue` elsewhere — the inverse of `Binary`. */
     case BinaryInv extends Mode(Imgproc.THRESH_BINARY_INV)
 
     /** `t` where the pixel is above `t`; the pixel unchanged elsewhere. */
@@ -230,7 +230,7 @@ object Threshold:
     /** The pixel unchanged where it is above `t`, `0` elsewhere. */
     case ToZero extends Mode(Imgproc.THRESH_TOZERO)
 
-    /** `0` where the pixel is above `t`; the pixel unchanged elsewhere — the inverse of [[ToZero]]. */
+    /** `0` where the pixel is above `t`; the pixel unchanged elsewhere — the inverse of `ToZero`. */
     case ToZeroInv extends Mode(Imgproc.THRESH_TOZERO_INV)
 
   /** Automatic threshold selection. Mutually exclusive with each other, hence an Option. */
@@ -260,12 +260,12 @@ object Threshold:
   */
 final case class ThresholdResult(value: Double)
 
-/** The pair `Mat.threshold` returns: the thresholded [[image]] plus the value OpenCV [[computed]].
+/** The pair `Mat.threshold` returns: the thresholded `image` plus the value OpenCV `computed`.
   *
-  * Why a pair exists at all: for [[Threshold.Auto.Otsu]] and [[Threshold.Auto.Triangle]] the whole point of
-  * the call is the threshold OpenCV chose, so dropping the `double` the native function returns would throw
-  * away the answer. And why a named case class rather than the `(Managed[Mat], ThresholdResult)` tuple this
-  * used to be: a tuple made `threshold` the one op that did not return a bare `Managed[Mat]`, which broke
+  * Why a pair exists at all: for `Threshold.Auto.Otsu` and `Threshold.Auto.Triangle` the whole point of the
+  * call is the threshold OpenCV chose, so dropping the `double` the native function returns would throw away
+  * the answer. And why a named case class rather than the `(Managed[Mat], ThresholdResult)` tuple this used
+  * to be: a tuple made `threshold` the one op that did not return a bare `Managed[Mat]`, which broke
   * `Managed.pipe` and left every call site spelling `._1`. A named pair destructures the same (`val
   * Thresholded(out, result) = ...`) but reads as `.image` / `.computed` everywhere else.
   */
@@ -289,11 +289,11 @@ enum ImreadScale(val denom: Int):
   * OpenCV's `IMREAD_*` constants look like OR-able bits but are not: each `IMREAD_REDUCED_*` value already
   * bakes in its colour bit, and `IMREAD_UNCHANGED` is `-1`, whose bits swamp everything else. OR-ing a colour
   * with a reduced-size flag therefore silently decodes the wrong image. So the (colour, scale) pair maps
-  * *totally* onto exactly one named constant instead of composing, and only [[ignoreOrientation]] (bit 128)
-  * is a genuinely independent flag that may be OR-ed on top.
+  * *totally* onto exactly one named constant instead of composing, and only `ignoreOrientation` (bit 128) is
+  * a genuinely independent flag that may be OR-ed on top.
   *
-  * Reduced-size decode exists only for [[ImreadColor.Grayscale]] and [[ImreadColor.Color]], and
-  * [[ImreadColor.Unchanged]] (`-1`) can carry no extra bit at all; the two `require`s reject the combinations
+  * Reduced-size decode exists only for `ImreadColor.Grayscale` and `ImreadColor.Color`, and
+  * `ImreadColor.Unchanged` (`-1`) can carry no extra bit at all; the two `require`s reject the combinations
   * OpenCV has no constant for, rather than quietly OR-ing them into something else.
   */
 final case class ImreadFlags(

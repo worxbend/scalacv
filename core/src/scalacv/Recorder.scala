@@ -17,7 +17,7 @@ import org.opencv.videoio.VideoWriter
 final class Recorder private (private val handle: Managed[VideoWriter], val size: Size) extends AutoCloseable:
 
   /** Appends `image` as the next frame. The image is **borrowed**, not consumed. `Left` if OpenCV rejects the
-    * write; throws [[IllegalArgumentException]] if the frame size does not match the recorder's, or if the
+    * write; throws `IllegalArgumentException` if the frame size does not match the recorder's, or if the
     * frame is not 8-bit.
     *
     * @throws IllegalArgumentException
@@ -27,8 +27,8 @@ final class Recorder private (private val handle: Managed[VideoWriter], val size
 
   /** Appends a raw `Mat` as the next frame — the borrowing overload, so the zero-copy frames from
     * `Video.frames` can be recorded without the per-frame clone an [[Image]] would require. The Mat is
-    * **borrowed**, not consumed. `Left` if OpenCV rejects the write; throws [[IllegalArgumentException]] if
-    * the frame size does not match the recorder's, or if the frame is not 8-bit.
+    * **borrowed**, not consumed. `Left` if OpenCV rejects the write; throws `IllegalArgumentException` if the
+    * frame size does not match the recorder's, or if the frame is not 8-bit.
     *
     * @throws IllegalArgumentException
     *   if the frame size does not match [[size]], or if the frame is not 8-bit (`CV_8U` depth).
@@ -64,9 +64,9 @@ object Recorder:
     * @param fps
     *   output frames per second.
     * @param codec
-    *   defaults to [[Codec.Mjpg]], the one codec videoio can always write, because it is served by the
-    *   built-in MJPEG writer instead of an optional FFmpeg or system encoder. MJPG opens only in an `.avi`,
-    *   so the default and `path`'s extension go together.
+    *   defaults to `Codec.Mjpg`, the one codec videoio can always write, because it is served by the built-in
+    *   MJPEG writer instead of an optional FFmpeg or system encoder. MJPG opens only in an `.avi`, so the
+    *   default and `path`'s extension go together.
     * @param color
     *   `false` for a single-channel (greyscale) stream.
     * @return
@@ -107,7 +107,7 @@ object Recorder:
             )
 
   /** Opens a recorder, runs `use`, and closes it afterwards — even on an exception. `codec` defaults to
-    * [[Codec.Mjpg]] for the reason given on [[open]]; `path` should end in `.avi` to match it.
+    * `Codec.Mjpg` for the reason given on [[open]]; `path` should end in `.avi` to match it.
     *
     * The whole `use` body runs inside [[Cv.attempt]], as in [[Image.reading]]: a [[CvError.NativeCall]]
     * thrown by an operation inside the block comes back as a `Left` rather than escaping past the `Either`.

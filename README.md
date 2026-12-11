@@ -63,8 +63,10 @@ import scalacv.*
 OpenCv.load()
 
 // Every intermediate frees itself; `reading` guarantees the source is freed too, no matter what.
-Image.reading("photo.jpg") { img => img.gray.blur(2).canny(80, 160).write("edges.png") }
+Image.reading("photo.jpg") { img => img.gray.blur(2).canny(80, 160).write("edges.png") }.flatten
 ```
+
+`write` returns an `Either` of its own, so `.flatten` merges its failure with the read's into one `Either`.
 
 The `read`/`flatMap` form is there when you want to thread the `Either` yourself, and each terminal
 (`write`, `bytes`, `close`) still releases its receiver:
@@ -85,7 +87,7 @@ Image.reading("street.jpg") { img =>
   img.markFaces(img.faces(detector))            // draw boxes + landmarks (faces borrows; no copy needed)
      .drawText(s"${codes.size} codes", Point(10, 30))
      .write("annotated.png")
-}
+}.flatten
 ```
 
 **Low-level — never walled off.** `mat` borrows the underlying handle; the full typed `org.opencv.*`
@@ -97,7 +99,7 @@ Image.reading("photo.jpg") { img =>
      .pipe(_.gaussianBlur(Size(5, 5)))
      .pipe(_.canny(80, 160))
      .use(Images.encode(_, ".png"))
-}
+}.flatten
 ```
 
 ### Why two lines?

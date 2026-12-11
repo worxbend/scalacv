@@ -163,10 +163,9 @@ object Images:
       )
     else
       Managed.use(MatOfByte()): buffer =>
-        Cv.attempt(s"imencode('$dotted')")(Imgcodecs.imencode(dotted, mat, buffer)).flatMap {
-          case true => Right(buffer.toArray)
-          case false => Left(CvError.EncodeFailed(dotted, "imencode returned false"))
-        }
+        val encoded = Cv.attempt(s"imencode('$dotted')"):
+          Option.when(Imgcodecs.imencode(dotted, mat, buffer))(buffer.toArray)
+        encoded.flatMap(_.toRight(CvError.EncodeFailed(dotted, "imencode returned false")))
 
   /** Decodes an image from bytes already in memory — an HTTP response body, a BLOB, a test fixture.
     *
@@ -178,11 +177,12 @@ object Images:
     if bytes.isEmpty then Left(CvError.DecodeFailed("<bytes>", "the byte array is empty"))
     else
       Managed.use(MatOfByte()): encoded =>
-        encoded.fromArray(bytes*)
-        Cv.attempt("imdecode")(Imgcodecs.imdecode(encoded, flags.cvValue))
-          .flatMap(
-            own(_, s"<${bytes.length} bytes>", "the bytes are not an image in a format OpenCV can decode")
-          )
+        val decoded = Cv.attempt("imdecode"):
+          encoded.fromArray(bytes*)
+          Imgcodecs.imdecode(encoded, flags.cvValue)
+        decoded.flatMap(
+          own(_, s"<${bytes.length} bytes>", "the bytes are not an image in a format OpenCV can decode")
+        )
 
   /** Turns the Mat a decoder handed back into either an owned [[Managed]] or a `DecodeFailed`.
     *

@@ -80,4 +80,5 @@ object Localizer:
             RigidTransform.fromRotationVector(Mats.readColumn(rvec, 3), Mats.readColumn(tvec, 3))
           )
         }
-        .getOrElse(None)
+        .toOption
+        .flatten

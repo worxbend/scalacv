@@ -179,16 +179,16 @@ class VisionNumericalRegressionTest extends munit.FunSuite:
 
   test("stereo measurement owns buffers independently and closes idempotently"):
     val random = new scala.util.Random(123)
-    val image = Image.wrap(Managed(Mat(48, 160, CvType.CV_8UC1)))
-    try
-      val bytes = Array.fill[Byte](48 * 160)(random.nextInt(256).toByte)
-      image.mat.put(0, 0, bytes)
-      val d = StereoDepth.measure(image, image, 16, 3)
-      assertEquals(d.width, 160)
-      assertEquals(d.height, 48)
-      val pixels = d.pixelsCopy
-      val mask = d.validityCopy
-      try
+    Using
+      .Manager: use =>
+        val image = use(Image.wrap(Managed(Mat(48, 160, CvType.CV_8UC1))))
+        val bytes = Array.fill[Byte](48 * 160)(random.nextInt(256).toByte)
+        image.mat.put(0, 0, bytes)
+        val d = use(StereoDepth.measure(image, image, 16, 3))
+        assertEquals(d.width, 160)
+        assertEquals(d.height, 48)
+        val pixels = use(d.pixelsCopy)
+        val mask = use(d.validityCopy)
         assertEquals(pixels.get.`type`(), CvType.CV_32FC1)
         assertEquals(mask.get.`type`(), CvType.CV_8UC1)
         d.close()
@@ -196,12 +196,8 @@ class VisionNumericalRegressionTest extends munit.FunSuite:
         intercept[IllegalStateException](d.at(0, 0))
         assert(!pixels.get.empty())
         assert(!mask.get.empty())
-      finally
-        pixels.release()
-        mask.release()
-        d.close()
-      assertEquals(image.width, 160)
-    finally image.close()
+        assertEquals(image.width, 160)
+      .get
 
   test("bounded loop detector retains bounded metadata and resets on close"):
     val d = LoopDetector(maxKeyframes = 3)

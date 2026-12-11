@@ -47,7 +47,7 @@ private[graphs] object Graphics:
         require(radius <= Int.MaxValue, s"circle radius exceeds raster range, got $radius")
         require(inRasterRange(c), s"circle centre exceeds raster range, got $c")
         val r = radius.round.toInt
-        lazy val roi = roiOf(Seq(Point(c.x - r, c.y - r), Point(c.x + r, c.y + r)), style.strokeWidth, mat)
+        lazy val roi = roiOf(PictureLayout.circleCorners(c, r.toDouble), style.strokeWidth, mat)
         style.fill.foreach(col =>
           alpha(mat, col.alpha, roi)(m => Imgproc.circle(m, c.toCv, r, cvColor(col), -1, lineType(style)))
         )
@@ -133,10 +133,7 @@ private[graphs] object Graphics:
     Rect(x0, y0, x1 - x0, y1 - y0)
 
   private def fillPoly(mat: Mat, points: Seq[Point], col: Color, style: PictureStyle): Unit =
-    require(
-      points.forall(inRasterRange),
-      s"polygon vertex exceeds raster range, ${Rejected.firstInvalid(points)(inRasterRange)}"
-    )
+    Rejected.requireAll(points, "polygon vertex exceeds raster range")(inRasterRange)
     if points.sizeIs >= 3 then
       alpha(mat, col.alpha, roiOf(points, style.strokeWidth, mat)): m =>
         Managed.use(MatOfPoint()): poly =>
@@ -176,12 +173,22 @@ private[graphs] object Graphics:
   private def solidSegment(mat: Mat, from: Point, to: Point, strokeWidth: Int): Option[(Point, Point)] =
     if inRasterRange(from) && inRasterRange(to) then Some((from, to))
     else
-      val dx = to.x - from.x
-      val dy = to.y - from.y
-      val length = math.hypot(dx, dy)
+      val (delta, length) = displacement(from, to)
       require(length.isFinite, s"segment length exceeds raster range, got $length")
       if length == 0 then None
-      else clippedSegment(from, Point(dx / length, dy / length), length, mat, inkMargin(strokeWidth))
+      else clippedSegment(from, unitOf(delta, length), length, mat, inkMargin(strokeWidth))
+
+  /** The vector from `from` to `to` and its Euclidean length. */
+  private def displacement(from: Point, to: Point): (Point, Double) =
+    val delta = Point(to.x - from.x, to.y - from.y)
+    (delta, math.hypot(delta.x, delta.y))
+
+  /** `delta` scaled to unit length; `length` must be its positive, finite length. */
+  private def unitOf(delta: Point, length: Double): Point = Point(delta.x / length, delta.y / length)
+
+  /** The point `t` units from `origin` along the unit vector `unit`. */
+  private def along(origin: Point, unit: Point, t: Double): Point =
+    Point(origin.x + unit.x * t, origin.y + unit.y * t)
 
   /** The sub-segment of the ray `from + t * unit`, `t` in `[0, length]`, that lies within the canvas plus
     * `margin`, or `None` when it is empty.
@@ -194,8 +201,7 @@ private[graphs] object Graphics:
       margin: Double
   ): Option[(Point, Point)] =
     val (start, end) = clipDashInterval(from, unit, length, mat, margin)
-    def at(t: Double) = Point(from.x + unit.x * t, from.y + unit.y * t)
-    Option.when(end > start)((at(start), at(end)))
+    Option.when(end > start)((along(from, unit, start), along(from, unit, end)))
 
   /** The resolved, native-ready parameters of one dashed stroke. */
   private final case class Stroke(color: CvScalar, width: Int, lineType: Int, dash: Dash):
@@ -203,16 +209,13 @@ private[graphs] object Graphics:
 
   /** Clip work to the canvas, but advance phase over the entire (even invisible) edge. */
   private def dashSegment(mat: Mat, from: Point, to: Point, stroke: Stroke, phase: Double): Double =
-    val dx = to.x - from.x
-    val dy = to.y - from.y
-    val length = math.hypot(dx, dy)
+    val (delta, length) = displacement(from, to)
     require(length.isFinite, s"dash segment length must be finite, got $length")
     val period = stroke.period
     if length > 0 then
-      val ux = dx / length
-      val uy = dy / length
+      val unit = unitOf(delta, length)
       val margin = inkMargin(stroke.width)
-      val (start, end) = clipDashInterval(from, Point(ux, uy), length, mat, margin)
+      val (start, end) = clipDashInterval(from, unit, length, mat, margin)
       // Check even a collapsed interval: at astronomical distances both clip boundaries can round
       // to the same Double, silently hiding an intersecting edge. Require quarter-pixel distance
       // resolution for potentially visible edges, in either direction; proven offscreen edges still
@@ -223,7 +226,7 @@ private[graphs] object Graphics:
           s"dash clipping exceeds floating-point resolution, got length $length"
         )
       if end > start then
-        val anchor = Point(from.x + ux * start, from.y + uy * start)
+        val anchor = along(from, unit, start)
         val visible = end - start
         // A widened interval must not schedule unbounded work either.
         val maxVisible = math.hypot(mat.cols.toDouble + 2 * margin, mat.rows.toDouble + 2 * margin)
@@ -232,7 +235,7 @@ private[graphs] object Graphics:
           s"dash clipping exceeds floating-point resolution, got visible length $visible"
         )
         require(Rejected.finite(anchor), s"dash clipping must produce finite coordinates, got $anchor")
-        emitDashes(mat, anchor, Point(ux, uy), visible, (phase + start % period) % period, stroke)
+        emitDashes(mat, anchor, unit, visible, (phase + start % period) % period, stroke)
     (phase + length % period) % period
 
   /** Draws the "on" runs of `stroke`'s dash along `visible` pixels from `anchor` in unit `direction`,
@@ -248,8 +251,7 @@ private[graphs] object Graphics:
   ): Unit =
     val dash = stroke.dash
     val period = stroke.period
-    def at(distance: Double): Point =
-      Point(anchor.x + direction.x * distance, anchor.y + direction.y * distance)
+    def at(distance: Double): Point = along(anchor, direction, distance)
     var pos = 0.0
     var localPhase = startPhase
     while pos < visible do

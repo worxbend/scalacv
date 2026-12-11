@@ -81,6 +81,9 @@ extension (mat: Mat)
     *
     * Coordinates outside the image are clipped, not rejected — that is OpenCV's behaviour and it is what
     * makes drawing a detection that runs off the edge of a frame safe.
+    *
+    * @throws IllegalArgumentException
+    *   if the receiver Mat is empty.
     */
   def drawLine(
       from: Point,
@@ -99,6 +102,9 @@ extension (mat: Mat)
     * @param tipLength
     *   the arrowhead's length as a fraction of the whole line, so the head stays in proportion however long
     *   the line is. OpenCV's own default is `0.1`.
+    *
+    * @throws IllegalArgumentException
+    *   if the receiver Mat is empty.
     */
   def drawArrow(
       from: Point,
@@ -127,6 +133,9 @@ extension (mat: Mat)
   /** Draws an axis-aligned rectangle. **Mutates the receiver.**
     *
     * Pass [[Thickness.Filled]] for a solid block — useful as a label background or for building a mask.
+    *
+    * @throws IllegalArgumentException
+    *   if the receiver Mat is empty.
     */
   def drawRect(
       rect: Rect,
@@ -139,7 +148,11 @@ extension (mat: Mat)
       Imgproc.rectangle(mat, rect.toCv, color.toCv, thickness.cvValue, lineType.cvValue)
     )
 
-  /** Draws a circle of `radius` pixels about `center`. **Mutates the receiver.** */
+  /** Draws a circle of `radius` pixels about `center`. **Mutates the receiver.**
+    *
+    * @throws IllegalArgumentException
+    *   if the receiver Mat is empty or `radius` is negative.
+    */
   def drawCircle(
       center: Point,
       radius: Int,
@@ -160,6 +173,9 @@ extension (mat: Mat)
     *
     * Only the Hershey vector fonts exist — OpenCV cannot render a system font, and non-ASCII characters are
     * drawn as `?`.
+    *
+    * @throws IllegalArgumentException
+    *   if the receiver Mat is empty.
     */
   def drawText(
       text: String,
@@ -192,6 +208,9 @@ extension (mat: Mat)
     *
     * An empty `points` draws nothing rather than failing: a polyline is frequently the result of a filter,
     * and filtering everything out is a legitimate outcome, not a programming error.
+    *
+    * @throws IllegalArgumentException
+    *   if the receiver Mat is empty.
     */
   def drawPolyline(
       points: Seq[Point],
@@ -210,6 +229,9 @@ extension (mat: Mat)
   /** Fills the polygon described by `points` with `color`. **Mutates the receiver.**
     *
     * The outline is implicitly closed. Self-intersecting outlines are filled by OpenCV's even-odd rule.
+    *
+    * @throws IllegalArgumentException
+    *   if the receiver Mat is empty.
     */
   def fillPolygon(
       points: Seq[Point],
@@ -225,6 +247,9 @@ extension (mat: Mat)
     *
     * This is the renderer for what `findContours` returns. [[Thickness.Filled]] fills them, which is the
     * usual way to turn a set of contours back into a mask.
+    *
+    * @throws IllegalArgumentException
+    *   if the receiver Mat is empty.
     */
   def drawContours(
       contours: Seq[Contour],
@@ -244,6 +269,9 @@ extension (mat: Mat)
   /** Draws every segment in `segments`. **Mutates the receiver.**
     *
     * The renderer for `houghLinesP`, whose results are otherwise invisible.
+    *
+    * @throws IllegalArgumentException
+    *   if the receiver Mat is empty.
     */
   def drawSegments(
       segments: Seq[Segment],

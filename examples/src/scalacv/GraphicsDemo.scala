@@ -46,7 +46,7 @@ import scalacv.graphs.*
 
   // 4. Animation — a spinning star written to a video.
   val clip = Files.createTempFile("scalacv-anim-", ".avi")
-  try
+  Cleanup.releasingAfter(Files.deleteIfExists(clip): Unit):
     Animation
       .record(clip.toString, frames = 20, width = 160, height = 160, fps = 15, codec = Codec.Mjpg) { i =>
         Picture
@@ -55,5 +55,4 @@ import scalacv.graphs.*
           .strokeWidth(2)
       }
       .fold(e => throw e, n => println(s"animation:      $n frames"))
-  finally Files.deleteIfExists(clip): Unit
   println("OK")

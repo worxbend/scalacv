@@ -58,15 +58,15 @@ class ToleranceMetricTest extends munit.FunSuite:
     finally src.close()
 
   test("max-abs-diff tolerance accepts a near-identical transform a bit-exact check would reject"):
-    // A gamma of 1.0 is the identity in math but routes through an integer LUT, so rounding can nudge a
-    // pixel by 1 — exactly the sub-threshold difference a tolerance metric is meant to absorb.
+    // A gamma of 1.01 is a near-identity that its integer LUT still rounds up by one level on part of the
+    // range (the 20-level background included): a real, sub-threshold difference that a bit-exact check
+    // would reject and a tolerance metric is meant to absorb.
     val src = scene()
-    val nudged = src.copy.gamma(1.0)
     try
-      assert(
-        maxAbsDiff(src, nudged) <= 1.0,
-        s"a LUT identity should differ by ≤1, got ${maxAbsDiff(src, nudged)}"
-      )
-    finally
-      src.close()
-      nudged.close()
+      val nudged = src.copy.gamma(1.01)
+      try
+        val diff = maxAbsDiff(src, nudged)
+        assert(diff > 0.0, "gamma(1.01) must change some pixel, or the tolerance is never exercised")
+        assert(diff <= 1.0, s"a near-identity LUT should differ by at most 1, got $diff")
+      finally nudged.close()
+    finally src.close()

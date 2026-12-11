@@ -10,7 +10,7 @@ import org.opencv.core.CvException
   *
   *   - **`Either[CvError, A]`** where failure is data-dependent and expected — a file that is not there,
   *     bytes that do not decode, a model that will not load.
-  *   - **Thrown [[IllegalArgumentException]]** for precondition violations, which are programmer errors and
+  *   - **Thrown `IllegalArgumentException`** for precondition violations, which are programmer errors and
   *     should not be pattern-matched.
   *   - **Propagated [[CvError.NativeCall]]** for everything OpenCV throws at us that we did not anticipate.
   *     Wrapped so the operation is named, never swallowed.
@@ -21,6 +21,12 @@ object Cv:
     *
     * The message is preserved verbatim and deliberately not parsed. OpenCV's error text is not a stable
     * interface, and turning it into error codes would be inventing structure that upstream does not promise.
+    *
+    * @return
+    *   `Right` with the value on success; `Left(e)` unchanged when the body throws a [[CvError]] `e`;
+    *   `Left(CvError.NativeCall(operation, e))` when it throws a `CvException` or a bare
+    *   `java.lang.Exception` (what OpenCV's JNI layer throws). Every other throwable — including
+    *   `IllegalArgumentException` and other `Exception` subclasses — propagates.
     */
   def attempt[A](operation: String)(a: => A): Either[CvError, A] =
     try Right(a)

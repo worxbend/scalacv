@@ -94,6 +94,9 @@ final case class Contour(points: Seq[Point]):
     * outline. `epsilon` is usually a small fraction of the [[perimeter]] — `contour.approx(0.02 * perimeter)`
     * turns a noisy quadrilateral back into four corners. `closed` treats the outline as a closed curve, the
     * right default for a `findContours` result.
+    *
+    * @throws IllegalArgumentException
+    *   if `epsilon` is negative.
     */
   def approx(epsilon: Double, closed: Boolean = true): Contour =
     require(epsilon >= 0, s"approx epsilon cannot be negative, got $epsilon")
@@ -155,13 +158,16 @@ extension (mat: Mat)
     * library exists to remove. A typed nesting API can be added later without breaking this one.
     *
     * @param retrieval
-    *   which contours to return and how to relate them. Defaults to [[ContourRetrieval.External]] — outermost
+    *   which contours to return and how to relate them. Defaults to `ContourRetrieval.External` — outermost
     *   only, which is what callers who ignore the hierarchy almost always mean.
     * @param approximation
-    *   how each outline is compressed. [[ContourApproximation.Simple]] collapses straight runs to their
+    *   how each outline is compressed. `ContourApproximation.Simple` collapses straight runs to their
     *   endpoints, so an axis-aligned rectangle comes back as 4 points rather than its full pixel chain.
     * @return
     *   the contours, in OpenCV's order, as plain Scala data. Empty when the image is uniform.
+    *
+    * @throws IllegalArgumentException
+    *   if the receiver Mat is empty.
     */
   def findContours(
       retrieval: ContourRetrieval = ContourRetrieval.External,

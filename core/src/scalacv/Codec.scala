@@ -5,10 +5,10 @@ package scalacv
   */
 enum Codec(val fourcc: Int):
 
-  /** MPEG-4 Part 2 in an `.mp4`. Smaller files than [[Mjpg]], but it needs a videoio linked against FFmpeg or
-    * a platform MPEG-4 encoder, and that is not a given: the `org.bytedeco` `linux-x86_64` and
-    * `windows-x86_64` payloads this project builds against ship no FFmpeg plugin at all, so opening a writer
-    * for this codec fails there. Take the `Left` from [[Recorder.open]] seriously rather than assuming it.
+  /** MPEG-4 Part 2 in an `.mp4`. Smaller files than `Mjpg`, but it needs a videoio linked against FFmpeg or a
+    * platform MPEG-4 encoder, and that is not a given: the `org.bytedeco` `linux-x86_64` and `windows-x86_64`
+    * payloads this project builds against ship no FFmpeg plugin at all, so opening a writer for this codec
+    * fails there. Take the `Left` from [[Recorder.open]] seriously rather than assuming it.
     */
   case Mp4v extends Codec(Codec.of('m', 'p', '4', 'v'))
 

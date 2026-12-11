@@ -2,9 +2,8 @@ package scalacv.vision
 
 import java.io.{File, IOException}
 
-import scala.util.chaining.*
-
 import org.bytedeco.javacpp.Loader
+import org.bytedeco.opencv.opencv_java
 import org.opencv.core.{Mat, MatOfRect}
 import org.opencv.objdetect.CascadeClassifier
 
@@ -102,26 +101,18 @@ object Cascades:
     try
       // cacheResource returns null — rather than throwing — when the resource is not on the classpath,
       // which is exactly the Windows case and also what a missing classifier jar looks like.
-      Option(Loader.cacheResource(classOf[org.bytedeco.opencv.opencv_java], resource)) match
+      Option(Loader.cacheResource(classOf[opencv_java], resource)) match
         case Some(f) if f.isFile && f.canRead => Right(f)
         case Some(f) => Left(CvError.LoadFailed(f.getPath, "extracted, but not a readable file"))
         case None => Left(CvError.LoadFailed(resource, unavailable(platform)))
     catch
       case e: IOException =>
         Left(
-          CvError
-            .LoadFailed(resource, s"could not be extracted: ${Causes.describe(e)}")
-            .tap(_.addSuppressed(e))
+          Causes.attaching(CvError.LoadFailed(resource, s"could not be extracted: ${Causes.describe(e)}"), e)
         )
       case e: NoClassDefFoundError =>
-        Left(
-          CvError
-            .LoadFailed(
-              resource,
-              s"the bytedeco OpenCV jar is not on the classpath (${Causes.describe(e)})"
-            )
-            .tap(_.addSuppressed(e))
-        )
+        val detail = s"the bytedeco OpenCV jar is not on the classpath (${Causes.describe(e)})"
+        Left(Causes.attaching(CvError.LoadFailed(resource, detail), e))
 
   /** Extracts a cascade and loads it, failing if the result is an empty classifier.
     *

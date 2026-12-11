@@ -15,7 +15,7 @@ import scalacv.TestEither.orFail
   * The codec is MJPG in an AVI container, which is the one combination OpenCV can always write: it is served
   * by the built-in MJPEG writer and needs no FFmpeg, no GStreamer and no system codec. Measured on the
   * bytedeco 4.13.0 linux-x86_64 build, FFV1, HFYU and IYUV all fail to open a writer at all. MJPG is lossy,
-  * hence the tolerances below — they are wide enough for JPEG and far narrower than the 25-level step between
+  * hence the tolerances below — they are wide enough for JPEG and far narrower than the 18-level step between
   * consecutive frames, so a frame delivered out of order, repeated, or dropped cannot pass.
   */
 class VideoTest extends SuiteTempDirectories:
@@ -27,10 +27,14 @@ class VideoTest extends SuiteTempDirectories:
   private val FrameCount = 10
   private val Fps = 10.0
 
-  /** Frame `i`: a uniform grey that steps by 25 per frame, plus an 8x8 white square whose x position tracks
-    * `i`. Two independent ways to identify a frame, so an assertion cannot pass on a coincidence.
+  /** Frame `i`: a uniform grey that steps by 18 per frame, plus an 8x8 white square whose x position tracks
+    * `i`. Two independent ways to identify a frame, so an assertion cannot pass on a coincidence. The step
+    * keeps the last frame's grey (182) well below the white marker, so the marker check stays meaningful.
     */
-  private val GreyStep = 25
+  private val GreyStep = 18
+
+  /** How far the marker must stand above its own frame's background, with room for MJPG ringing. */
+  private val MarkerContrast = 40.0
 
   private def frameFixture(i: Int): Mat =
     CoreScenes.identifiableFrame(i, GreyStep)
@@ -53,6 +57,11 @@ class VideoTest extends SuiteTempDirectories:
     assert(
       markerPixel(m, i) > 200,
       s"frame $i: the white marker should be at x=${squareX(i)}, but that pixel is ${markerPixel(m, i)}"
+    )
+    assert(
+      markerPixel(m, i) - backgroundPixel(m) > MarkerContrast,
+      s"frame $i: the marker at x=${squareX(i)} (${markerPixel(m, i)}) does not stand out from the " +
+        s"background (${backgroundPixel(m)})"
     )
     assert(
       math.abs(backgroundPixel(m) - expectedGrey(i)) < 8,

@@ -1,5 +1,7 @@
 package scalacv.vision
 
+import scala.annotation.tailrec
+
 import org.opencv.core.{Core, CvType, Mat, Scalar as CvScalar}
 import org.opencv.imgproc.Imgproc
 
@@ -68,28 +70,26 @@ object Screen:
       val result = own(Mat())
       Cv.orThrow("matchTemplate")(Imgproc.matchTemplate(img, tmpl, result, Imgproc.TM_CCOEFF_NORMED))
       val eligible = own(Mat(result.rows, result.cols, CvType.CV_8UC1, CvScalar(255)))
-      val hits = List.newBuilder[TemplateMatch]
-      var found = 0
-      var searching = true
-      while searching && found < maxMatches do
-        val mm = Core.minMaxLoc(result, eligible)
-        // An all-zero mask makes minMaxLoc report location (-1, -1): the search is exhausted. Checked before
-        // the score, since with minScore == -1 the sentinel value would otherwise pass as a hit.
-        if mm.maxLoc.x < 0 then searching = false
-        else if mm.maxVal.isFinite && mm.maxVal >= minScore then
-          val x = mm.maxLoc.x.toInt
-          val y = mm.maxLoc.y.toInt
-          hits += TemplateMatch(Rect(x, y, tw, th), mm.maxVal)
-          found += 1
-          // Exclude every top-left position whose rectangle overlaps this hit. The mask, not a
-          // correlation-domain sentinel, represents exhaustion (including minScore == -1).
-          val x0 = math.max(0, x - tw + 1)
-          val y0 = math.max(0, y - th + 1)
-          val x1 = math.min(result.cols.toLong, x.toLong + tw).toInt
-          val y1 = math.min(result.rows.toLong, y.toLong + th).toInt
-          Managed.use(eligible.submat(y0, y1, x0, x1))(patch => patch.setTo(CvScalar(0)): Unit)
-        else searching = false
-      hits.result()
+      @tailrec
+      def search(acc: List[TemplateMatch], found: Int): List[TemplateMatch] =
+        if found >= maxMatches then acc.reverse
+        else
+          val mm = Core.minMaxLoc(result, eligible)
+          // An all-zero mask makes minMaxLoc report location (-1, -1): the search is exhausted. Checked before
+          // the score, since with minScore == -1 the sentinel value would otherwise pass as a hit.
+          if mm.maxLoc.x < 0 || !(mm.maxVal.isFinite && mm.maxVal >= minScore) then acc.reverse
+          else
+            val x = mm.maxLoc.x.toInt
+            val y = mm.maxLoc.y.toInt
+            // Exclude every top-left position whose rectangle overlaps this hit. The mask, not a
+            // correlation-domain sentinel, represents exhaustion (including minScore == -1).
+            val x0 = math.max(0, x - tw + 1)
+            val y0 = math.max(0, y - th + 1)
+            val x1 = math.min(result.cols.toLong, x.toLong + tw).toInt
+            val y1 = math.min(result.rows.toLong, y.toLong + th).toInt
+            Managed.use(eligible.submat(y0, y1, x0, x1))(patch => patch.setTo(CvScalar(0)): Unit)
+            search(TemplateMatch(Rect(x, y, tw, th), mm.maxVal) :: acc, found + 1)
+      search(Nil, 0)
 
   /** The regions that changed between two same-size captures — a one-shot screen diff. Both are borrowed; the
     * result is plain `Rect` data (largest first).
@@ -103,8 +103,8 @@ object Screen:
     *   channel count or depth.
     */
   def diff(before: Image, after: Image, threshold: Int = 25, minArea: Int = 100): Seq[Rect] =
-    require(threshold >= 0 && threshold <= 255, s"threshold must be in [0, 255], got $threshold")
-    require(minArea >= 0, s"minArea cannot be negative, got $minArea")
+    ChangeMask.requireThreshold(threshold)
+    ChangeMask.requireMinArea(minArea)
     val a = before.mat
     val b = after.mat
     require(

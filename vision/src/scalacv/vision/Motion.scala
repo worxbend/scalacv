@@ -1,11 +1,10 @@
 package scalacv.vision
 
-import java.util.concurrent.atomic.AtomicInteger
-
 import org.opencv.core.{Core, Mat}
 import org.opencv.video.{BackgroundSubtractorMOG2, Video as CvVideo}
 
 import scalacv.*
+import scalacv.vision.internal.InFlightGate
 
 /** What one frame of motion detection found — plain immutable data, valid after the frame is freed.
   *
@@ -109,6 +108,14 @@ object MotionDetector:
 
   private given Releasable[BackgroundSubtractorMOG2] = Releasable.nativeHandle
 
+  /** The MOG2 mask level kept as foreground: MOG2 marks 0 = background, 127 = shadow, 255 = foreground, so a
+    * cut between the last two keeps only strong foreground.
+    */
+  private val ForegroundCut = 200.0
+
+  /** Radius, in pixels, of the morphological opening that drops speckle from the MOG2 mask. */
+  private val NoiseOpenRadius = 2
+
   /** Frame-difference motion detection: each frame is compared to the previous one. The first frame reports
     * [[Motion.still]] and becomes the baseline.
     *
@@ -130,8 +137,8 @@ object MotionDetector:
       blurRadius: Int = 2,
       motionRatio: Double = 0.002
   ): MotionDetector =
-    require(threshold >= 0 && threshold <= 255, s"threshold must be in [0, 255], got $threshold")
-    require(minArea >= 0, s"minArea cannot be negative, got $minArea")
+    ChangeMask.requireThreshold(threshold)
+    ChangeMask.requireMinArea(minArea)
     require(blurRadius >= 0, s"blurRadius cannot be negative, got $blurRadius")
     Preconditions.requireKernelRadius("frameDifference", blurRadius, "blurRadius")
     require(motionRatio >= 0 && motionRatio <= 1, s"motionRatio must be in [0, 1], got $motionRatio")
@@ -166,7 +173,7 @@ object MotionDetector:
   ): MotionDetector =
     require(history >= 1, s"history must be at least 1, got $history")
     require(varThreshold.isFinite, s"varThreshold must be finite, got $varThreshold")
-    require(minArea >= 0, s"minArea cannot be negative, got $minArea")
+    ChangeMask.requireMinArea(minArea)
     require(motionRatio >= 0 && motionRatio <= 1, s"motionRatio must be in [0, 1], got $motionRatio")
     require(learningRate.isFinite, s"learningRate must be finite, got $learningRate")
     val rebuild = () => CvVideo.createBackgroundSubtractorMOG2(history, varThreshold, detectShadows)
@@ -198,62 +205,69 @@ object MotionDetector:
     // installed the frame as a new baseline — a full-frame Mat retained until GC, exactly the leak `close`
     // exists to prevent.
     private var closed = false
-    private val gate = new Object
     // detect holds the baseline outside `previous` for the duration of absdiff. close waits for that.
-    private val diffInFlight = new AtomicInteger
+    private val gate = InFlightGate()
 
     // Caller holds `gate`. The flag is not safe to read otherwise: close publishes it on this lock.
     private def rejectIfClosed(): Unit =
       if closed then throw closedDetector()
 
     def detect(image: Image): Motion =
-      gate.synchronized(rejectIfClosed())
+      gate.locked(rejectIfClosed())
       val current = prepare(image.mat)
-      // The baseline Mat detect is diffing, once it has been taken out of `previous`. None when this
-      // call does not own one (first frame, or it was already released).
-      var taken: Option[Managed[Mat]] = None
-      var counted = false
-      try
-        val baseline = gate.synchronized:
-          rejectIfClosed()
-          diffInFlight.incrementAndGet(): Unit
-          counted = true
-          val prev = previous
-          previous = None // close must not free this Mat while absdiff still reads it
-          prev
-        baseline match
-          case None =>
-            gate.synchronized:
-              rejectIfClosed()
-              previous = Some(current) // first frame becomes the baseline; kept, not released
-            Motion.still
-          case Some(prev) =>
-            taken = Some(prev)
-            // absdiff throws CvError.NativeCall when this frame's size or type differs from the baseline.
-            val motion = difference(prev.get, current.get)
-            // absdiff has returned. Drop ownership before releasing: Managed.release spends the handle even
-            // when it throws, so the catch below must not reinstall it as the baseline.
-            taken = None
-            prev.release()
-            gate.synchronized:
-              if closed then current.release()
-              else previous = Some(current) // this frame is the new baseline
-            motion
-      catch
-        case e: Throwable =>
-          taken match
-            case Some(prev) =>
-              gate.synchronized:
-                if previous.isEmpty then previous = Some(prev)
-                else prev.release()
-            case None => ()
-          // Free this frame unless it was just installed as the new baseline (the `None` branch above).
-          if !previous.exists(_ eq current) then current.release()
-          throw e
-      finally
-        if counted then
-          gate.synchronized:
-            if diffInFlight.decrementAndGet() == 0 then gate.notifyAll()
+      // Every path that installs `current` as the baseline does so as its last step, so any failure here
+      // means this call still owns the frame.
+      Cleanup.releasingOnFailure(current.release()):
+        val baseline = takeBaseline()
+        try
+          baseline match
+            case None => installFirstBaseline(current)
+            case Some(prev) => compare(prev, current)
+        finally gate.exit()
+
+    /** Counts this call in and takes the baseline out of `previous`, so close cannot free it while absdiff
+      * still reads it. `None` on the first frame.
+      */
+    private def takeBaseline(): Option[Managed[Mat]] =
+      gate.enter:
+        rejectIfClosed()
+        val prev = previous
+        previous = None
+        prev
+
+    /** The first frame becomes the baseline; kept, not released. */
+    private def installFirstBaseline(current: Managed[Mat]): Motion =
+      gate.locked:
+        rejectIfClosed()
+        previous = Some(current)
+      Motion.still
+
+    /** Diffs `current` against the taken baseline, then makes `current` the new baseline. On failure the
+      * baseline is put back first.
+      */
+    private def compare(prev: Managed[Mat], current: Managed[Mat]): Motion =
+      // absdiff throws CvError.NativeCall when this frame's size or type differs from the baseline.
+      val motion =
+        try difference(prev.get, current.get)
+        catch
+          case failure: Throwable => Cleanup.rethrowAfterRelease(failure)(restoreBaseline(prev))
+      // absdiff has returned. Managed.release spends the handle even when it throws, so a failure from here
+      // on must not reinstall it as the baseline.
+      prev.release()
+      installBaseline(current)
+      motion
+
+    /** Puts a taken baseline back, unless another frame was installed meanwhile. */
+    private def restoreBaseline(prev: Managed[Mat]): Unit =
+      gate.locked:
+        if previous.isEmpty then previous = Some(prev)
+        else prev.release()
+
+    /** This frame is the new baseline — or, once closed, nobody would release it, so it is freed now. */
+    private def installBaseline(current: Managed[Mat]): Unit =
+      gate.locked:
+        if closed then current.release()
+        else previous = Some(current)
 
     /** FrameDiff's front end: grayscale plus optional blur. */
     private def prepare(mat: Mat): Managed[Mat] =
@@ -280,23 +294,17 @@ object MotionDetector:
     def reset(): Unit = releaseBaseline()
 
     override def close(): Unit =
-      gate.synchronized:
+      gate.locked:
         closed = true
       releaseBaseline()
 
     // Free the installed baseline only after an in-flight detect has left absdiff.
     private def releaseBaseline(): Unit =
       val dropped =
-        try
-          gate.synchronized:
-            while diffInFlight.get() > 0 do gate.wait()
-            val pending = previous
-            previous = None
-            pending
-        catch
-          case interrupted: InterruptedException =>
-            Thread.currentThread().interrupt()
-            throw interrupted
+        gate.drain:
+          val pending = previous
+          previous = None
+          pending
       dropped.foreach(_.release())
 
   private final class BgSubtract(
@@ -313,62 +321,48 @@ object MotionDetector:
     // Without this flag `reset` after `close` built a fresh MOG2 and re-armed the detector, so the model
     // it installed was never released. Read and written only under `gate`.
     private var closed = false
-    private val gate = new Object
-    private val appliesInFlight = new AtomicInteger
+    private val gate = InFlightGate()
 
     def detect(image: Image): Motion =
-      val model = gate.synchronized:
+      val model = gate.enter:
         if closed then throw closedDetector()
-        appliesInFlight.incrementAndGet(): Unit
         subtractor
       try
         Managed.use(Mat()): fgMask =>
           Cv.orThrow("BackgroundSubtractorMOG2.apply")(model.get.apply(image.mat, fgMask, learningRate))
-          // MOG2 marks 0 = background, 255 = foreground, 127 = shadow; keep only strong foreground.
           fgMask
-            .threshold(200, 255)
+            .threshold(ForegroundCut, 255)
             .image
             .use: mask =>
-              mask.morphology(MorphOp.Open, radius = 2).use(cleaned => measure(cleaned, minArea, motionRatio))
-      finally
-        gate.synchronized:
-          if appliesInFlight.decrementAndGet() == 0 then gate.notifyAll()
+              mask
+                .morphology(MorphOp.Open, radius = NoiseOpenRadius)
+                .use(cleaned => measure(cleaned, minArea, motionRatio))
+      finally gate.exit()
 
     def reset(): Unit =
       // Build the replacement BEFORE releasing the old model: if the native factory throws, the
       // detector is left holding its previous (still valid) model rather than a spent handle.
       // The swap drops the old model before its release, and that release waits until apply returns.
       // A closed detector stays closed: reset is a no-op, and a model built while close raced it is freed.
-      if !gate.synchronized(closed) then
+      if !gate.locked(closed) then
         val fresh = Managed(rebuild())
         val replaced =
-          try
-            gate.synchronized:
-              while appliesInFlight.get() > 0 do gate.wait()
+          Cleanup.releasingOnFailure(fresh.release()):
+            gate.drain:
               if closed then None
               else
                 val current = subtractor
                 subtractor = fresh
                 Some(current)
-          catch
-            case interrupted: InterruptedException =>
-              fresh.release()
-              Thread.currentThread().interrupt()
-              throw interrupted
         replaced match
           case Some(old) => old.release()
           case None => fresh.release()
 
     override def close(): Unit =
+      gate.locked:
+        closed = true
       val native =
-        try
-          gate.synchronized:
-            closed = true
-            while appliesInFlight.get() > 0 do gate.wait()
-            if subtractor.isReleased then None
-            else Some(subtractor.take())
-        catch
-          case interrupted: InterruptedException =>
-            Thread.currentThread().interrupt()
-            throw interrupted
+        gate.drain:
+          if subtractor.isReleased then None
+          else Some(subtractor.take())
       native.foreach(model => Releasable.nativeHandle[BackgroundSubtractorMOG2].release(model))

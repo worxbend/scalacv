@@ -50,18 +50,16 @@ def fetch_bytes(request, deadline, *, open_url, clock, sleep) -> bytes:
     while True:
         try:
             with open_url(request, timeout=30) as response:
-                downloaded = response.read()
-            return downloaded
+                return response.read()
         except urllib.error.HTTPError as error:
             if error.code not in TRANSIENT_HTTP_STATUSES:
                 raise
-            if clock() >= deadline:
-                raise RuntimeError(f"could not fetch {request.full_url} before the deadline") from error
-            sleep(5)
+            failure = error
         except TRANSIENT_TRANSPORT_ERRORS as error:
-            if clock() >= deadline:
-                raise RuntimeError(f"could not fetch {request.full_url} before the deadline") from error
-            sleep(5)
+            failure = error
+        if clock() >= deadline:
+            raise RuntimeError(f"could not fetch {request.full_url} before the deadline") from failure
+        sleep(5)
 
 
 def verify_files(files, repository, headers, *, open_url, clock, sleep) -> None:

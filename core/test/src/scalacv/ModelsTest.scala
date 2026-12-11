@@ -84,6 +84,11 @@ class ModelsTest extends munit.FunSuite:
         mismatch.isInstanceOf[CvError.LoadFailed],
         s"a checksum mismatch must fail as LoadFailed, got $mismatch"
       )
+      assert(
+        mismatch.getMessage.contains(src.toUri.toString),
+        s"names the mirror URL: ${mismatch.getMessage}"
+      )
+      assert(!mismatch.getMessage.contains(".part"), s"does not name the temp file: ${mismatch.getMessage}")
       val missing = ModelSpec.unverified("n.bin", Seq("file:///no/such/model.bin"))
       val unreachable = Models.fetch(missing, into).leftOrFail
       assert(

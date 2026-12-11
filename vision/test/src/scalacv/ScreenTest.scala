@@ -1,5 +1,7 @@
 package scalacv
 
+import scala.util.Using
+
 import org.opencv.core as cv
 import org.opencv.core.{CvType, Mat}
 
@@ -34,12 +36,12 @@ class ScreenTest extends munit.FunSuite:
       template.close()
 
   test("a template larger than the image is rejected"):
-    val screen = Image.blank(30, 30)
-    val template = Image.blank(50, 50)
-    try intercept[IllegalArgumentException](Screen.locate(screen, template))
-    finally
-      screen.close()
-      template.close()
+    Using
+      .Manager: use =>
+        val screen = use(Image.blank(30, 30))
+        val template = use(Image.blank(50, 50))
+        intercept[IllegalArgumentException](Screen.locate(screen, template))
+      .get
 
   test("diff reports the region that changed between two captures"):
     val before = Image.blank(120, 120, Scalar(50, 50, 50))
@@ -55,29 +57,29 @@ class ScreenTest extends munit.FunSuite:
       after.close()
 
   test("diff on same-size-only inputs rejects a mismatch"):
-    val a = Image.blank(40, 40)
-    val b = Image.blank(50, 50)
-    try intercept[IllegalArgumentException](Screen.diff(a, b))
-    finally
-      a.close()
-      b.close()
+    Using
+      .Manager: use =>
+        val a = use(Image.blank(40, 40))
+        val b = use(Image.blank(50, 50))
+        intercept[IllegalArgumentException](Screen.diff(a, b))
+      .get
 
   test("diff rejects same-size captures whose depth differs"):
     // absdiff would fail natively on CV_8U vs CV_32F; the check belongs up front, as an IAE.
-    val a = Image.blank(40, 40)
-    val b = Image.wrap(Managed(Mat(40, 40, CvType.CV_32FC3, cv.Scalar.all(0))))
-    try intercept[IllegalArgumentException](Screen.diff(a, b))
-    finally
-      a.close()
-      b.close()
+    Using
+      .Manager: use =>
+        val a = use(Image.blank(40, 40))
+        val b = use(Image.wrap(Managed(Mat(40, 40, CvType.CV_32FC3, cv.Scalar.all(0)))))
+        intercept[IllegalArgumentException](Screen.diff(a, b))
+      .get
 
   test("diff rejects same-size captures whose channel counts differ"):
-    val a = Image.blank(40, 40)
-    val b = Image.blank(40, 40, Scalar.Black, channels = 1)
-    try intercept[IllegalArgumentException](Screen.diff(a, b))
-    finally
-      a.close()
-      b.close()
+    Using
+      .Manager: use =>
+        val a = use(Image.blank(40, 40))
+        val b = use(Image.blank(40, 40, Scalar.Black, channels = 1))
+        intercept[IllegalArgumentException](Screen.diff(a, b))
+      .get
 
   /** Two pixel-identical squares on one grey screen, so both correlation peaks score the same. */
   private def screenWithTwoSquares(): Image =
@@ -194,17 +196,16 @@ class ScreenTest extends munit.FunSuite:
       after.close()
 
   test("diff rejects a threshold outside [0, 255] and a negative minArea, as frameDifference does"):
-    val before = Image.blank(40, 40)
-    val after = Image.blank(40, 40)
-    try
-      intercept[IllegalArgumentException](Screen.diff(before, after, threshold = -1)): Unit
-      intercept[IllegalArgumentException](Screen.diff(before, after, threshold = 256)): Unit
-      intercept[IllegalArgumentException](Screen.diff(before, after, minArea = -1)): Unit
-      Screen.diff(before, after, threshold = 0): Unit // both bounds are accepted
-      Screen.diff(before, after, threshold = 255): Unit
-    finally
-      before.close()
-      after.close()
+    Using
+      .Manager: use =>
+        val before = use(Image.blank(40, 40))
+        val after = use(Image.blank(40, 40))
+        intercept[IllegalArgumentException](Screen.diff(before, after, threshold = -1)): Unit
+        intercept[IllegalArgumentException](Screen.diff(before, after, threshold = 256)): Unit
+        intercept[IllegalArgumentException](Screen.diff(before, after, minArea = -1)): Unit
+        Screen.diff(before, after, threshold = 0): Unit // both bounds are accepted
+        Screen.diff(before, after, threshold = 255): Unit
+      .get
 
   test("locate, findAll and diff borrow their inputs"):
     val screen = screenWithSquareAt(40, 30)

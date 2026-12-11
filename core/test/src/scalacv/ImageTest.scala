@@ -2,6 +2,8 @@ package scalacv
 
 import java.nio.file.Files
 
+import scala.util.Using
+
 import org.opencv.core.{Core, CvType, Mat}
 
 import scalacv.TestEither.orFail
@@ -319,16 +321,16 @@ class ImageTest extends munit.FunSuite:
       assertEquals(lit(turned), 1, s"$rotation must move the pixel, not copy it")
 
   test("blend weights this image by `weight` and the borrowed other by its complement"):
-    val a = Image.blank(8, 8, Scalar(100, 100, 100))
-    val b = Image.blank(8, 8, Scalar(200, 200, 200))
-    try
-      for (weight, expected) <- Seq((0.25, 175.0), (1.0, 100.0), (0.0, 200.0)) do
-        val mixed = a.copy.blend(b, weight)
-        try assertEquals(pixel(mixed, 4, 4), Seq(expected, expected, expected), s"weight $weight")
-        finally mixed.close()
-      assertEquals(b.width, 8) // borrowed by every blend, never consumed
-    finally
-      a.close(); b.close()
+    Using
+      .Manager: use =>
+        val a = use(Image.blank(8, 8, Scalar(100, 100, 100)))
+        val b = use(Image.blank(8, 8, Scalar(200, 200, 200)))
+        for (weight, expected) <- Seq((0.25, 175.0), (1.0, 100.0), (0.0, 200.0)) do
+          val mixed = a.copy.blend(b, weight)
+          try assertEquals(pixel(mixed, 4, 4), Seq(expected, expected, expected), s"weight $weight")
+          finally mixed.close()
+        assertEquals(b.width, 8) // borrowed by every blend, never consumed
+      .get
 
   test("adjust scales by contrast and offsets by brightness; invert is 255 - v"):
     val flat = Image.blank(8, 8, Scalar(100, 100, 100))
