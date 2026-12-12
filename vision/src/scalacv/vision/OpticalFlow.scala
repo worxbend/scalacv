@@ -64,11 +64,10 @@ object OpticalFlow:
       quality: Double = DefaultQuality,
       minDistance: Double = DefaultMinDistance
   ): Seq[Point] =
-    Managed.use(MatOfPoint()): corners =>
-      Cv.orThrow("goodFeaturesToTrack")(
+    Cv.orThrow("goodFeaturesToTrack"):
+      Managed.use(MatOfPoint()): corners =>
         Imgproc.goodFeaturesToTrack(gray, corners, maxPoints, quality, minDistance)
-      )
-      corners.toArray.map(Point.from).toSeq
+        corners.toArray.map(Point.from).toSeq
 
   /** Follows `points` from `previous` to `current` with pyramidal Lucas–Kanade. The returned [[Track]]s are
     * in the same order as `points`; a point the tracker lost has `found == false` (ignore its `to`).

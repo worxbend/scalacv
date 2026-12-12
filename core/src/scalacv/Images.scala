@@ -234,11 +234,9 @@ object Images:
     * failure names `label`, the file or extension the caller passed.
     */
   private def requireWriter(probe: String, label: String): Either[CvError, Unit] =
-    Either.cond(
-      Imgcodecs.haveImageWriter(probe),
-      (),
-      CvError.EncodeFailed(label, "no encoder is registered for this extension")
-    )
+    Cv.attempt("haveImageWriter")(Imgcodecs.haveImageWriter(probe))
+      .flatMap: supported =>
+        Either.cond(supported, (), CvError.EncodeFailed(label, "no encoder is registered for this extension"))
 
   /** Turns the Mat a decoder handed back into either an owned [[Managed]] or a `DecodeFailed`.
     *

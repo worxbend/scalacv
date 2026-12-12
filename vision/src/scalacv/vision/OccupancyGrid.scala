@@ -141,21 +141,22 @@ final class OccupancyGrid private (val cols: Int, val rows: Int, val resolution:
     val dx = x1.subtract(x0)
     val dy = y1.subtract(y0)
     clipFractions(dx, dy, x0, y0).map: interval =>
-      def endpoint(origin: Decimal, delta: Decimal, t: Fraction, max: Int): Int =
-        val v =
-          origin
-            .multiply(t.denominator)
-            .add(delta.multiply(t.numerator))
-            .divide(t.denominator, MathContext.DECIMAL128)
-            .doubleValue()
-        math.max(0L, math.min(max.toLong, math.round(v))).toInt
-      val ax = endpoint(x0, dx, interval.enter, cols - 1)
-      val ay = endpoint(y0, dy, interval.enter, rows - 1)
-      val bx = endpoint(x0, dx, interval.leave, cols - 1)
-      val by = endpoint(y0, dy, interval.leave, rows - 1)
+      val ax = rayEndpoint(x0, dx, interval.enter, cols - 1)
+      val ay = rayEndpoint(y0, dy, interval.enter, rows - 1)
+      val bx = rayEndpoint(x0, dx, interval.leave, cols - 1)
+      val by = rayEndpoint(y0, dy, interval.leave, rows - 1)
       val hitInside =
         x1.signum() >= 0 && x1.compareTo(maxX) <= 0 && y1.signum() >= 0 && y1.compareTo(maxY) <= 0
       ClippedRay(ax, ay, bx, by, hitInside)
+
+  private def rayEndpoint(origin: Decimal, delta: Decimal, t: Fraction, max: Int): Int =
+    val v =
+      origin
+        .multiply(t.denominator)
+        .add(delta.multiply(t.numerator))
+        .divide(t.denominator, MathContext.DECIMAL128)
+        .doubleValue()
+    math.max(0L, math.min(max.toLong, math.round(v))).toInt
 
   private def clipFractions(
       dx: Decimal,

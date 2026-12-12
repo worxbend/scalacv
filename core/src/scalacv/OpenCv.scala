@@ -286,14 +286,14 @@ object OpenCv:
     root match
       case null => true
       case r =>
-        try
-          val rootPath = r.getCanonicalPath
-          val prefix = if rootPath.endsWith(File.separator) then rootPath else rootPath + File.separator
-          f.getCanonicalPath.startsWith(prefix)
-        catch
-          case interrupted: Interrupts.InterruptedIo =>
-            Interrupts.rethrow(interrupted)
-          case _: IOException => false
+        val contained =
+          for
+            rootPath <- canonicalPathOf(r)
+            filePath <- canonicalPathOf(f)
+          yield
+            val prefix = if rootPath.endsWith(File.separator) then rootPath else rootPath + File.separator
+            filePath.startsWith(prefix)
+        contained.getOrElse(false)
 
   /** The library-name prefix comes from javacpp rather than being hardcoded, because Windows has none: module
     * libraries are `libopencv_core.so.413` on Linux, `libopencv_core.413.dylib` on macOS and

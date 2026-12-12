@@ -105,10 +105,10 @@ object Undistorter:
     )
     // Iterator copying also snapshots immutable views with externally mutable backing storage.
     val snapshot = intrinsics.copy(distortion = intrinsics.distortion.iterator.toVector)
-    val map1 = Managed(Mat())
+    val map1 = Managed(Cv.orThrow("prepare undistort")(Mat()))
     Cleanup.releasingOnFailure(map1.release()):
       acquired(map1.get)
-      val map2 = Managed(Mat())
+      val map2 = Managed(Cv.orThrow("prepare undistort")(Mat()))
       Cleanup.releasingOnFailure(map2.release()):
         acquired(map2.get)
         Cv.orThrow("prepare undistort")(fillMaps(snapshot, size, map1.get, map2.get, observe))

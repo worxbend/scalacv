@@ -132,27 +132,27 @@ def readImage(path: Path, flags: ImreadFlags): IO[CvError, Image] =
   * }}}
   */
 def imageScoped(path: String, flags: ImreadFlags = ImreadFlags.Color): ZIO[Scope, CvError, Image] =
-  scopedImage(readImage(path, flags))
+  scopedImage(fromCv(Image.read(path, flags)))
 
 /** The `String` `imageScoped` for a `java.nio.file.Path`, decoding as colour. */
 def imageScoped(path: Path): ZIO[Scope, CvError, Image] = imageScoped(path, ImreadFlags.Color)
 
 /** The `String` `imageScoped` for a `java.nio.file.Path`. */
 def imageScoped(path: Path, flags: ImreadFlags): ZIO[Scope, CvError, Image] =
-  scopedImage(readImage(path, flags))
+  scopedImage(fromCv(Image.read(path, flags)))
 
 /** Registers the image `read` produces with the current `Scope`, closing it and its descendants at scope end.
+  * Runs both the decode and scope adoption inside a single blocking-executor shift.
   */
 private def scopedImage(read: IO[CvError, Image]): ZIO[Scope, CvError, Image] =
   ZIO
     .acquireRelease(
-      read.flatMap { image =>
-        // Populate on the blocking pool so rollback `image.close()` stays off the compute pool too.
-        ZIO.succeedBlocking {
+      ZIO.blocking:
+        read.map { image =>
+          // Populate before registering: an already closed ZIO scope runs its finalizer immediately.
           val scope = new Image.Scope
           Cleanup.releasingOnFailure(image.close())((scope, scope.own(image)))
         }
-      }
     ) { case (scope, _) => nativeFinalizer(scope.close()) }
     .map((_, image) => image)
 

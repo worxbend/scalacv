@@ -218,7 +218,8 @@ object ObjectTracker:
   private def center(r: Rect): Point = Point(r.x + r.width / 2.0, r.y + r.height / 2.0)
 
   private def centeredRect(c: Point, width: Int, height: Int): Rect =
-    Rect(math.round(c.x - width / 2.0).toInt, math.round(c.y - height / 2.0).toInt, width, height)
+    def clampInt(v: Long): Int = math.max(Int.MinValue.toLong, math.min(Int.MaxValue.toLong, v)).toInt
+    Rect(clampInt(math.round(c.x - width / 2.0)), clampInt(math.round(c.y - height / 2.0)), width, height)
 
   /** Intersection-over-union of two boxes: 0 when disjoint, 1 when identical. */
   private[scalacv] def iou(a: Rect, b: Rect): Double =

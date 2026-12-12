@@ -99,16 +99,10 @@ object VisualOdometry:
     else
       Cv.attempt("visual odometry") {
         Managed.scope: own =>
-          val pts1 = own(MatOfPoint2f())
-          pts1.fromArray(from.map(_.toCv)*)
-          val pts2 = own(MatOfPoint2f())
-          pts2.fromArray(to.map(_.toCv)*)
           val camera = own(intrinsics.cameraMatrix)
           val distortion = own(intrinsics.distCoeffs)
-          val a = own(MatOfPoint2f())
-          val b = own(MatOfPoint2f())
-          Calib3d.undistortPoints(pts1, a, camera, distortion)
-          Calib3d.undistortPoints(pts2, b, camera, distortion)
+          val a = undistort(from, camera, distortion, own)
+          val b = undistort(to, camera, distortion, own)
           val identity = own(Mat.eye(3, 3, CvType.CV_64F))
           val robustMask = own(Mat())
           val essential = own(
@@ -131,6 +125,18 @@ object VisualOdometry:
               recoveredMotion(essential, row, robustMask, normalized, identity)
             candidates.sortBy(-_.inliers)
       }.getOrElse(Seq.empty) // solvers CV_Assert on degenerate input: that means no candidates
+
+  private def undistort(
+      points: Seq[Point],
+      camera: Mat,
+      distortion: org.opencv.core.MatOfDouble,
+      own: Managed.Scope
+  ): MatOfPoint2f =
+    val src = own(MatOfPoint2f())
+    src.fromArray(points.map(_.toCv)*)
+    val dst = own(MatOfPoint2f())
+    Calib3d.undistortPoints(src, dst, camera, distortion)
+    dst
 
   /** Whether the pairs can pin down a motion at all: enough finite, distinct points on each side, and at
     * least one pair that actually moved (otherwise translation is unobservable).

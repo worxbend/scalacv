@@ -222,7 +222,9 @@ object Managed:
   final class Scope private[Managed] (manager: Using.Manager):
 
     /** Takes ownership of `a` for the rest of the enclosing [[Managed.scope]] and returns it for use. */
-    def apply[A](a: A)(using Releasable[A]): A = manager(Managed(a)).get
+    def apply[A](a: A)(using Releasable[A]): A =
+      val handle = Managed(a)
+      Cleanup.releasingOnFailure(handle.release())(manager(handle).get)
 
     /** [[apply]] for a value that arrives already wrapped — the `Managed[Mat]` every mid-level `Ops` call
       * hands back. The scope takes over that handle rather than making a second one, so the Mat is still
