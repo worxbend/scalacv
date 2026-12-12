@@ -13,8 +13,14 @@ final case class OcrResult(text: String, words: Seq[OcrWord] = Seq.empty):
   /** True when nothing legible was found. */
   def isEmpty: Boolean = text.trim.isEmpty
 
-  /** Words at or above `minConfidence`. */
-  def confident(minConfidence: Float = 0.5f): Seq[OcrWord] = words.filter(_.confidence >= minConfidence)
+  /** Words at or above `minConfidence`.
+    *
+    * @throws IllegalArgumentException
+    *   if `minConfidence` is NaN.
+    */
+  def confident(minConfidence: Float = 0.5f): Seq[OcrWord] =
+    require(!minConfidence.isNaN, "minConfidence cannot be NaN")
+    words.filter(_.confidence >= minConfidence)
 
 /** A pluggable OCR engine.
   *
@@ -79,6 +85,7 @@ extension (img: Image)
   def forOcr(denoise: Int = 1, blockSize: Int = 15, c: Double = 10): Image =
     if denoise > 0 then Preconditions.requireKernelRadius("medianBlur", denoise)
     Preconditions.requireAdaptiveBlockSize(blockSize)
+    require(c.isFinite, s"adaptiveThreshold c must be finite, got $c")
     val gray = if img.channels >= 3 then img.gray else img
     val cleaned = if denoise > 0 then gray.medianBlur(denoise) else gray
     cleaned.adaptiveThreshold(blockSize = blockSize, c = c).deskew()

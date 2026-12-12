@@ -185,12 +185,12 @@ object ScalacvZioSpec extends ZIOSpecDefault:
             *> previous.set(Some(view))
           }.runCount
           last <- previous.get
-          afterEnd <- ZIO.attempt(last.get.dataAddr()).either
+          afterEnd <- ZIO.foreach(last)(view => ZIO.attempt(view.dataAddr()).either)
           n <- violations.get
         yield assertTrue(pulled == FrameCount.toLong) &&
           assertTrue(n == 0) &&
           // The stream is over and its scope has closed: the final frame's view is spent too.
-          assertTrue(afterEnd.swap.exists(_.isInstanceOf[IllegalStateException]))
+          assertTrue(afterEnd.exists(_.swap.exists(_.isInstanceOf[IllegalStateException])))
     ,
 
     test(

@@ -49,7 +49,7 @@ final class Tracker private (private val handle: Managed[CvTracker], kind: Track
   private var started = false
 
   /** The smallest box side MIL accepts: its native init hangs instead of failing on anything narrower or
-    * shorter. A class member for the same reason as [[farEdgeFits]].
+    * shorter. Kept on the class so no companion-private accessor leaks onto the JVM-visible surface.
     */
   private val MinMilSide = 5
 

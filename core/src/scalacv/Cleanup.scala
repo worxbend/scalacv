@@ -54,16 +54,14 @@ private[scalacv] object Cleanup:
     * result type is free, so a body may wrap the kept value (in an `Either`, say) before returning it.
     */
   def producing[A, B](release: A => Unit)(body: (A => A) => B): B =
-    var kept: Option[A] = None
+    var kept = List.empty[A]
     try
       body: produced =>
-        kept = Some(produced)
+        kept = produced :: kept
         produced
     catch
       case error: Throwable =>
-        kept match
-          case Some(produced) => rethrowAfterRelease(error)(release(produced))
-          case None => throw error
+        throw releaseEach(kept, Some(error))(release).getOrElse(error)
 
   /** Runs `release`, then throws `primary` — or, when the release throws as well, whichever of the two
     * [[preferFailure]] ranks higher, with the other suppressed on it.

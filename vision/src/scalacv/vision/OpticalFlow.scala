@@ -92,6 +92,10 @@ object OpticalFlow:
     val seeds = points.toIndexedSeq
     if seeds.isEmpty then Seq.empty
     else
+      require(
+        seeds.forall(p => p.x.toFloat.isFinite && p.y.toFloat.isFinite),
+        "OpticalFlow.track requires finite seed points within Float range"
+      )
       // The whole scope runs inside orThrow, as in Pnp.solve: staging the seed points is native work that
       // can fail too, and so can the scope's releases.
       Cv.orThrow("calcOpticalFlowPyrLK"):

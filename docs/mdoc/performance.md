@@ -60,13 +60,14 @@ val edges = src.gaussianBlur(Size(5, 5), 1.5).get.canny(50, 150) // the blur's M
 
 ```scala mdoc:silent
 // Each intermediate is freed as the next stage consumes it; only the final Mat survives.
-val chained: Managed[Mat] =
-  Mats.chain(Mat(64, 64, CvType.CV_8UC3))(
-    _.cvtColor(ColorConversion.BgrToGray),
-    _.gaussianBlur(Size(5, 5), 1.5),
-    _.canny(50, 150)
-  )
-chained.release()
+Managed.use(Mat(64, 64, CvType.CV_8UC3)): src =>
+  val chained: Managed[Mat] =
+    Mats.chain(src)(
+      _.cvtColor(ColorConversion.BgrToGray),
+      _.gaussianBlur(Size(5, 5), 1.5),
+      _.canny(50, 150)
+    )
+  chained.release()
 ```
 
 Note `Mats.chain` **borrows** its source (never releases it — it belongs to whoever created it) and releases every intermediate it allocates, including on the exception path. You own only the final result.

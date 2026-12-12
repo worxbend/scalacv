@@ -123,6 +123,11 @@ object Dnn:
       crop: Boolean = false
   ): Managed[Mat] =
     require(!mat.empty(), "Dnn.blobFromImage needs a non-empty image")
+    require(scaleFactor.isFinite, s"Dnn.blobFromImage needs a finite scaleFactor, got $scaleFactor")
+    require(
+      mean.v0.isFinite && mean.v1.isFinite && mean.v2.isFinite && mean.v3.isFinite,
+      s"Dnn.blobFromImage needs a finite mean, got $mean"
+    )
     require(
       size.forall(s =>
         s.width.isFinite && s.height.isFinite && s.width <= Int.MaxValue && s.height <= Int.MaxValue

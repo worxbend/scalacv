@@ -76,8 +76,9 @@ class GraphicsTest extends munit.FunSuite:
   test("draw overlays a picture on an existing image and consumes it"):
     val base = Image.blank(100, 100, Scalar.Black)
     val out = base.draw(Picture.marker(Point(50, 50), Color.Green, radius = 6))
-    intercept[IllegalStateException](base.width) // base was consumed
-    try assert(px(out, 50, 50)(1) > 150, s"marker should be green, got ${px(out, 50, 50).toList}")
+    try
+      intercept[IllegalStateException](base.width) // base was consumed
+      assert(px(out, 50, 50)(1) > 150, s"marker should be green, got ${px(out, 50, 50).toList}")
     finally out.close()
 
   test("translate moves a shape"):

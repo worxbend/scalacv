@@ -105,8 +105,12 @@ final class Gallery private (private val entries: Vector[Gallery.Enrolled]):
 
   /** The best match for `embedding` at or above `threshold` cosine similarity, or `None` if no one is close
     * enough. The default threshold is SFace's recommended 0.363.
+    *
+    * @throws IllegalArgumentException
+    *   if `threshold` is NaN, or if `embedding` has a different dimension from an enrolled embedding.
     */
   def identify(embedding: FaceEmbedding, threshold: Double = Gallery.CosineThreshold): Option[FaceMatch] =
+    require(!threshold.isNaN, "identify threshold cannot be NaN")
     entries.iterator
       .map(enrolled => FaceMatch(enrolled.name, enrolled.embedding.cosineSimilarity(embedding)))
       .filter(_.similarity >= threshold)

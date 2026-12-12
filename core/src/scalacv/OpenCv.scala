@@ -80,7 +80,7 @@ object OpenCv:
         Interrupts.rethrow(interrupted)
       case e: IOException =>
         throw CvError.NativesMissing(
-          s"could not extract the OpenCV natives for ${Loader.getPlatform} into the javacpp cache: " +
+          s"could not extract the OpenCV natives for $platformOrUnknown into the javacpp cache: " +
             s"${Causes.describe(e)}. Check that ~/.javacpp (or -Dorg.bytedeco.javacpp.cachedir) is writable.",
           e
         )
@@ -242,12 +242,28 @@ object OpenCv:
       LinuxMissing.findFirstMatchIn(m).map(_.group(1)).orElse(MacMissing.findFirstMatchIn(m).map(_.group(1)))
 
   /** javacpp hands back a mix of files and directories depending on the resource layout. `root` is the
-    * directory the walk started in; libraries that escape it are dropped — see [[withinRoot]].
+    * directory the walk started in; libraries and subdirectories that escape it are dropped — see
+    * [[withinRoot]] — and canonical directory paths are tracked so a symlink cycle cannot overflow the stack.
     */
   private[scalacv] def collectLibs(root: File | Null, f: File): Seq[File] =
-    if f.isDirectory then Option(f.listFiles).toSeq.flatten.flatMap(collectLibs(root, _))
-    else if isNativeLib(f.getName) && withinRoot(root, f) then Seq(f)
-    else Seq.empty
+    val rootCanonical = Option(root).flatMap(canonicalPathOf)
+    def walk(entry: File, visited: Set[String]): Seq[File] =
+      if entry.isDirectory then
+        canonicalPathOf(entry) match
+          case Some(canon)
+              if !visited.contains(canon) && (rootCanonical.contains(canon) || withinRoot(root, entry)) =>
+            val nextVisited = visited + canon
+            Option(entry.listFiles).toSeq.flatten.flatMap(walk(_, nextVisited))
+          case _ => Seq.empty
+      else if isNativeLib(entry.getName) && withinRoot(root, entry) then Seq(entry)
+      else Seq.empty
+    walk(f, Set.empty)
+
+  private def canonicalPathOf(f: File): Option[String] =
+    try Some(f.getCanonicalPath)
+    catch
+      case interrupted: Interrupts.InterruptedIo => Interrupts.rethrow(interrupted)
+      case _: IOException => None
 
   /** Whether `f` really lives under `root`, with symlinks resolved.
     *
@@ -315,12 +331,13 @@ object OpenCv:
          |bundle.""".stripMargin
     else nativesNotOnClasspathHelp(cause)
 
+  private def platformOrUnknown: String =
+    try Loader.getPlatform
+    catch case _: (RuntimeException | LinkageError) => "<your-platform>"
+
   /** The genuine "add the dependency" case, split out so the classloader message above reads as prose. */
   private def nativesNotOnClasspathHelp(cause: String | Null): String =
-    val plat =
-      try Loader.getPlatform
-      catch
-        case _: (RuntimeException | LinkageError) => "<your-platform>"
+    val plat = platformOrUnknown
     // The versions come from Build, which is generated from the build's own Deps block: a hard-coded
     // number here would keep telling users to add whatever release was current when this text was
     // written, which for a "your classpath is wrong" message is the one thing it must not do.

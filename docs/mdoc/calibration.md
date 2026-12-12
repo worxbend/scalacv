@@ -124,15 +124,16 @@ well-posed — to [`fromChessboard`](/api/core/scalacv/vision/Calibration$.html)
 drops the frames where it is not fully visible, and runs OpenCV's calibration to recover the camera:
 
 ```scala mdoc:compile-only
-val frames: Seq[Image] = (1 to 15).flatMap(i => Image.read(s"calib/$i.jpg").toOption)
+Managed.scope: own =>
+  val frames: Seq[Image] = (1 to 15).flatMap(i => Image.read(s"calib/$i.jpg").toOption.map(own(_)))
 
-Calibration.fromChessboard(frames, board, minViews = 8) match
-  case Right(calib) =>
-    val i = calib.intrinsics
-    println(f"fx=${i.fx}%.1f fy=${i.fy}%.1f  centre=(${i.cx}%.1f, ${i.cy}%.1f)")
-    println(f"RMS reprojection error: ${calib.reprojectionError}%.3f px")
-  case Left(err) =>
-    System.err.println(err.getMessage) // too few views showed the board, or the solver failed
+  Calibration.fromChessboard(frames, board, minViews = 8) match
+    case Right(calib) =>
+      val i = calib.intrinsics
+      println(f"fx=${i.fx}%.1f fy=${i.fy}%.1f  centre=(${i.cx}%.1f, ${i.cy}%.1f)")
+      println(f"RMS reprojection error: ${calib.reprojectionError}%.3f px")
+    case Left(err) =>
+      System.err.println(err.getMessage) // too few views showed the board, or the solver failed
 ```
 
 `minViews` is your floor on how many views must actually contain the whole board:

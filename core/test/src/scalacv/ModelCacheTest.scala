@@ -191,7 +191,7 @@ class ModelCacheTest extends munit.FunSuite:
         .groupBy(bytes => ModelCache.lockFileName(hash(bytes)))
         .values
         .find(_.size > 1)
-        .get
+        .orFail("a lock-stripe collision pair")
         .take(2)
       val firstBytes = pair.head
       val secondBytes = pair(1)

@@ -95,12 +95,12 @@ class CoreOwnershipRegressionTest extends munit.FunSuite:
 
   test("scope stores only active owners during a long consuming chain"):
     val scope = new Image.Scope
-    var image = scope.own(Image.blank(2, 2))
     try
-      for _ <- 0 until 10000 do
-        image = image.blur(0)
+      val finalImage = (0 until 10000).foldLeft(scope.own(Image.blank(2, 2))): (current, _) =>
+        val next = current.blur(0)
         assertEquals(scope.activeCount, 1)
-      image.close()
+        next
+      finalImage.close()
       assertEquals(scope.activeCount, 0)
     finally scope.close()
 

@@ -121,15 +121,17 @@ object DisparityMeasurement:
           Cv.orThrow("DisparityMeasurement.fromPixels")(Mat.zeros(pixels.rows, pixels.cols, CvType.CV_8UC1))
         )
       Cleanup.releasingOnFailure(mask.release()):
+        val maskMat = mask.get
         val row = new Array[Float](pixels.cols)
         val valid = new Array[Byte](pixels.cols)
-        for y <- 0 until pixels.rows do
-          pixels.get(y, 0, row)
-          for x <- row.indices do
-            valid(x) = (if row(x).isFinite && row(x) > 0 then 255 else 0).toByte
-            if valid(x) == 0 then row(x) = 0
-          pixels.put(y, 0, row)
-          mask.get.put(y, 0, valid)
+        Cv.orThrow("DisparityMeasurement.fromPixels"):
+          for y <- 0 until pixels.rows do
+            pixels.get(y, 0, row)
+            for x <- row.indices do
+              valid(x) = (if row(x).isFinite && row(x) > 0 then 255 else 0).toByte
+              if valid(x) == 0 then row(x) = 0
+            pixels.put(y, 0, row)
+            maskMat.put(y, 0, valid)
         new DisparityMeasurement(values, mask)
 
   private def requirePixels(pixels: Mat): Unit =

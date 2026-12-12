@@ -34,15 +34,12 @@ class OcrTest extends munit.FunSuite:
     finally binary.close()
 
   test("deskew straightens a rotated document"):
-    val doc = document()
-    val uprightRatio = horizontalRatio(doc) // borrows doc
-    // Rotate on a WHITE background, as a real skewed scan would be (a black fill would look like ink).
-    val skewed = Image.wrap(doc.mat.rotated(12.0, color = Scalar.White))
-    doc.close()
-    val skewedRatio = horizontalRatio(skewed)
-    val deskewed = skewed.deskew() // consumes skewed
-    val deskewedRatio = horizontalRatio(deskewed)
-    deskewed.close()
+    val (uprightRatio, skewed) = scala.util.Using.resource(document()): doc =>
+      val upright = horizontalRatio(doc) // borrows doc
+      // Rotate on a WHITE background, as a real skewed scan would be (a black fill would look like ink).
+      (upright, Image.wrap(doc.mat.rotated(12.0, color = Scalar.White)))
+    val skewedRatio = Cleanup.releasingOnFailure(skewed.close())(horizontalRatio(skewed))
+    val deskewedRatio = scala.util.Using.resource(skewed.deskew())(horizontalRatio) // consumes skewed
     assert(
       skewedRatio < uprightRatio,
       s"rotation should tilt the bars (skewed $skewedRatio vs upright $uprightRatio)"

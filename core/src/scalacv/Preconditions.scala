@@ -72,6 +72,10 @@ private[scalacv] object Preconditions:
       requireOddKernelWithHint(op, kernel, hint = " (or Size(0, 0) to derive it from sigma)")
 
   private def requireOddKernelWithHint(op: String, kernel: Size, hint: String): Unit =
+    require(
+      kernel.width <= Int.MaxValue && kernel.height <= Int.MaxValue,
+      s"$op needs a kernel within Int.MaxValue pixels$hint, got $kernel"
+    )
     val w = kernel.width.toInt
     val h = kernel.height.toInt
     require(
@@ -158,6 +162,8 @@ private[scalacv] object Preconditions:
   /** Whether `n` is one of the image channel counts (1, 3 or 4) that blank, encode and AWT interop accept. */
   def isImageChannelCount(n: Int): Boolean = ImageChannelCounts.contains(n)
 
-  /** `op` needs a finite text `scale`; native code would otherwise render garbage or nothing. */
+  /** `op` needs a finite, non-negative text `scale`; native code would otherwise render garbage or inverted
+    * glyphs.
+    */
   def requireFiniteScale(op: String, scale: Double): Unit =
-    require(scale.isFinite, s"$op: scale must be finite, got $scale")
+    require(scale.isFinite && scale >= 0, s"$op: scale must be finite and non-negative, got $scale")

@@ -93,10 +93,11 @@ object PoseEstimator:
     )
     Cv.orThrow("PoseEstimator.decode"):
       Managed.use(output.reshape(1, k)): flat => // k rows x 3 cols (y, x, score)
+        val names = topology.names.toIndexedSeq
         val row = Array.ofDim[Float](3)
         val kps = (0 until k).map: i =>
           flat.get(i, 0, row)
-          Keypoint(topology.names(i), Point(row(1) * imageSize.width, row(0) * imageSize.height), row(2))
+          Keypoint(names(i), Point(row(1) * imageSize.width, row(0) * imageSize.height), row(2))
         Pose(kps, topology)
 
   /** `[1, K, H, W]` — one heatmap per keypoint; each keypoint is the arg-max of its plane. OpenPose. */
@@ -125,6 +126,7 @@ object PoseEstimator:
       )
     Cv.orThrow("PoseEstimator.decode"):
       Managed.use(output.reshape(1, k)): flat => // k rows x (h*w) cols
+        val names = topology.names.toIndexedSeq
         val plane = Array.ofDim[Float](h * w)
         val kps = (0 until k).map: c =>
           flat.get(c, 0, plane)
@@ -132,7 +134,7 @@ object PoseEstimator:
           val py = best / w
           val px = best % w
           Keypoint(
-            topology.names(c),
+            names(c),
             Point(px.toDouble / w * imageSize.width, py.toDouble / h * imageSize.height),
             score
           )

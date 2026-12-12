@@ -467,10 +467,10 @@ class CameraTest extends SuiteTempDirectories:
       .usingFile(file.toString): cam =>
         val capture = cam.capture
         capture.setExceptionMode(true)
-        var inside = true
-        Video.frames(capture): it =>
-          inside = capture.getExceptionMode
+        val inside = Video.frames(capture): it =>
+          val mode = capture.getExceptionMode
           it.next()
+          mode
         assert(!inside, "the loop needs exception mode off to tell end-of-file from a broken stream")
         assert(capture.getExceptionMode, "the caller's exception mode must be restored")
 

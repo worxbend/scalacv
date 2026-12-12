@@ -136,9 +136,9 @@ object VisualOdometry:
     * least one pair that actually moved (otherwise translation is unobservable).
     */
   private def observable(from: Seq[Point], to: Seq[Point]): Boolean =
-    !(from.size < MinCorrespondences || !(from ++ to).forall(_.isFinite) ||
+    !(from.size < MinCorrespondences || !from.forall(_.isFinite) || !to.forall(_.isFinite) ||
       from.distinct.size < MinCorrespondences || to.distinct.size < MinCorrespondences ||
-      from.zip(to).forall((a, b) => math.hypot(a.x - b.x, a.y - b.y) < StaticTolerance))
+      from.lazyZip(to).forall((a, b) => math.hypot(a.x - b.x, a.y - b.y) < StaticTolerance))
 
   /** The undistorted point pairs of one estimate, both as the native Mats the solver takes and as the arrays
     * the parallax gate reads.
@@ -172,10 +172,14 @@ object VisualOdometry:
         val parallax =
           inlierParallax(r, points, inlierFlags(mask, math.min(points.from.length, points.to.length)))
         val usable = r.flatten.forall(_.isFinite) && t.forall(_.isFinite) && parallax.nonEmpty && {
-          val median = parallax.sorted.apply(parallax.length / 2)
+          java.util.Arrays.sort(parallax)
+          val median = parallax(parallax.length / 2)
           median.isFinite && median > MinMedianParallax
         }
-        Option.when(usable)(CameraMotion(r, t, support))
+        if !usable then None
+        else
+          try Some(CameraMotion(r, t, support))
+          catch case _: IllegalArgumentException => None
 
   /** Whether each of the first `count` rows of the `N x 1` recovery mask marks an inlier. A continuous
     * single-channel `CV_8U` mask, the shape `recoverPose` writes, is read in one native call; any other shape

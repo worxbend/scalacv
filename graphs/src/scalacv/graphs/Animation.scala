@@ -244,15 +244,20 @@ object Animation:
       loop: Boolean = true
   )(frame: Int => Picture): Either[CvError, Long] =
     requireFrameCount("frames", frames)
-    require(fps > 0, s"fps must be positive, got $fps")
+    require(fps.isFinite && fps > 0, s"fps must be positive, got $fps")
     if frames == 0 then Right(0L)
     else
       val images = renderAll(frames)(renderer(width, height, background)(frame))
       Cleanup.releasingAfter(closeAll(images)):
-        val result = encodeGif(path, images, fps, loop)
-        // A returned-false or CvException encode can still leave a half-written GIF behind; drop it.
-        result.left.foreach(deletePartial(path, _))
-        result
+        try
+          val result = encodeGif(path, images, fps, loop)
+          // A returned-false or CvException encode can still leave a half-written GIF behind; drop it.
+          result.left.foreach(deletePartial(path, _))
+          result
+        catch
+          case failure: Throwable =>
+            deletePartial(path, failure)
+            throw failure
 
   /** The `String` [[gif]] for a `java.nio.file.Path`, with the default fps, background and loop. OpenCV
     * writes images by native path string, so the `Path` must be on the default filesystem.

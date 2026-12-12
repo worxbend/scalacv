@@ -36,7 +36,10 @@ final class Kalman private (private val handle: Managed[KalmanFilter]) extends A
     *   if the native correction fails.
     */
   def correct(measurement: Point): Point =
-    require(measurement.isFinite, s"measurement must be finite, got $measurement")
+    require(
+      measurement.x.toFloat.isFinite && measurement.y.toFloat.isFinite,
+      s"measurement must be finite within Float range, got $measurement"
+    )
     val filter = handle.get
     val staged = Mats.fillNative("KalmanFilter.correct")(Mat(2, 1, CvType.CV_32F)):
       _.put(0, 0, measurement.x, measurement.y): Unit
@@ -63,14 +66,17 @@ object Kalman:
     *   if OpenCV cannot create or set up the native filter.
     */
   def point(initial: Point, processNoise: Double = 1e-2, measurementNoise: Double = 1e-1): Kalman =
-    require(initial.isFinite, s"initial must be finite, got $initial")
     require(
-      processNoise.isFinite && processNoise > 0,
-      s"processNoise must be finite and positive, got $processNoise"
+      initial.x.toFloat.isFinite && initial.y.toFloat.isFinite,
+      s"initial must be finite within Float range, got $initial"
     )
     require(
-      measurementNoise.isFinite && measurementNoise > 0,
-      s"measurementNoise must be finite and positive, got $measurementNoise"
+      processNoise.toFloat.isFinite && processNoise.toFloat > 0,
+      s"processNoise must be finite and positive within Float range, got $processNoise"
+    )
+    require(
+      measurementNoise.toFloat.isFinite && measurementNoise.toFloat > 0,
+      s"measurementNoise must be finite and positive within Float range, got $measurementNoise"
     )
     // Owned from construction: if any of the get_*/put setup below throws, the filter is freed rather than
     // stranded (it holds no public release(), so a leak would need the delete bridge to reclaim).

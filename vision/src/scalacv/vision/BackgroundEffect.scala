@@ -25,6 +25,7 @@ object BackgroundEffect:
     * owned `CV_8UC3` Mat.
     */
   private def requireCompositeInputs(fg: Mat, mask: Mat, feather: Int): Size =
+    require(!fg.empty(), "the image cannot be empty")
     require(
       mask.rows == fg.rows && mask.cols == fg.cols,
       s"the mask (${mask.cols}x${mask.rows}) must match the image (${fg.cols}x${fg.rows})"

@@ -128,6 +128,10 @@ extension (self: Mat)
       l2Gradient: Boolean = false
   ): Managed[Mat] =
     require(
+      threshold1.isFinite && threshold2.isFinite,
+      s"canny thresholds must be finite, got threshold1=$threshold1 threshold2=$threshold2"
+    )
+    require(
       apertureSize == 3 || apertureSize == 5 || apertureSize == 7,
       s"canny apertureSize must be 3, 5 or 7, not $apertureSize"
     )
@@ -153,6 +157,10 @@ extension (self: Mat)
       delta: Double = 0,
       border: BorderType = BorderType.Reflect101
   ): Managed[Mat] =
+    require(
+      scale.isFinite && delta.isFinite,
+      s"sobel scale and delta must be finite, got scale=$scale delta=$delta"
+    )
     require(dx >= 0 && dy >= 0 && (dx + dy) > 0, s"sobel needs a derivative order: dx=$dx dy=$dy")
     require(
       kernelSize == ScharrKernel || (kernelSize > 0 && kernelSize % 2 == 1),
@@ -185,6 +193,10 @@ extension (self: Mat)
       border: BorderType = BorderType.Reflect101
   ): Managed[Mat] =
     require(
+      scale.isFinite && delta.isFinite,
+      s"laplacian scale and delta must be finite, got scale=$scale delta=$delta"
+    )
+    require(
       kernelSize > 0 && kernelSize % 2 == 1,
       s"laplacian kernelSize must be odd and positive, not $kernelSize"
     )
@@ -212,6 +224,10 @@ extension (self: Mat)
       maxValue: Double = 255,
       kind: Threshold = Threshold.Binary
   ): Thresholded =
+    require(
+      value.isFinite && maxValue.isFinite,
+      s"threshold value and maxValue must be finite, got value=$value maxValue=$maxValue"
+    )
     val (out, computed) =
       Mats.produceWith("threshold")(dst => Imgproc.threshold(self, dst, value, maxValue, kind.cvValue))
     Thresholded(out, ThresholdResult(computed))
@@ -230,6 +246,10 @@ extension (self: Mat)
     *   if `size` truncates to less than 1x1 pixel.
     */
   def resize(size: Size, interpolation: Interpolation = Interpolation.Linear): Managed[Mat] =
+    require(
+      size.width <= Int.MaxValue && size.height <= Int.MaxValue,
+      s"resize target exceeds Int.MaxValue pixels, got $size"
+    )
     val w = size.width.toInt
     val h = size.height.toInt
     require(w > 0 && h > 0, s"resize needs a target of at least 1x1 pixel; $size truncates to ${w}x$h")
@@ -283,6 +303,10 @@ extension (self: Mat)
     * something displayable without losing the negative lobe.
     */
   def convertScaleAbs(alpha: Double = 1, beta: Double = 0): Managed[Mat] =
+    require(
+      alpha.isFinite && beta.isFinite,
+      s"convertScaleAbs alpha and beta must be finite, got alpha=$alpha beta=$beta"
+    )
     Mats.produce("convertScaleAbs")(Core.convertScaleAbs(self, _, alpha, beta))
 
   /** Weighted sum: `self * alpha + other * beta + gamma`.
@@ -290,6 +314,10 @@ extension (self: Mat)
     * `other` is borrowed, exactly like the receiver — it is neither released nor aliased.
     */
   def addWeighted(alpha: Double, other: Mat, beta: Double, gamma: Double = 0): Managed[Mat] =
+    require(
+      alpha.isFinite && beta.isFinite && gamma.isFinite,
+      s"addWeighted weights must be finite, got alpha=$alpha beta=$beta gamma=$gamma"
+    )
     Mats.produce("addWeighted")(Core.addWeighted(self, alpha, other, beta, gamma, _))
 
   /** Median blur — each pixel becomes the median of its `ksize`×`ksize` neighbourhood. The standard cure for
@@ -306,6 +334,10 @@ extension (self: Mat)
     * Gaussian. `diameter` ≤ 0 lets OpenCV derive it from `sigmaSpace`.
     */
   def bilateralFilter(diameter: Int, sigmaColor: Double, sigmaSpace: Double): Managed[Mat] =
+    require(
+      sigmaColor.isFinite && sigmaSpace.isFinite,
+      s"bilateralFilter sigmas must be finite, got sigmaColor=$sigmaColor sigmaSpace=$sigmaSpace"
+    )
     Mats.produce("bilateralFilter")(Imgproc.bilateralFilter(self, _, diameter, sigmaColor, sigmaSpace))
 
   /** Adaptive threshold — a threshold computed per neighbourhood rather than once for the whole image, which
@@ -331,6 +363,10 @@ extension (self: Mat)
       c: Double = 2.0,
       mode: Threshold.Mode = Threshold.Mode.Binary
   ): Managed[Mat] =
+    require(
+      maxValue.isFinite && c.isFinite,
+      s"adaptiveThreshold maxValue and c must be finite, got maxValue=$maxValue c=$c"
+    )
     Preconditions.requireAdaptiveBlockSize(blockSize)
     require(
       mode == Threshold.Mode.Binary || mode == Threshold.Mode.BinaryInv,
@@ -489,6 +525,10 @@ extension (self: Mat)
       beta: Double = 255,
       depth: OutputDepth = OutputDepth.Unsigned8
   ): Managed[Mat] =
+    require(
+      alpha.isFinite && beta.isFinite,
+      s"normalize alpha and beta must be finite, got alpha=$alpha beta=$beta"
+    )
     Mats.produce("normalize")(Core.normalize(self, _, alpha, beta, Core.NORM_MINMAX, depth.cvValue))
 
   /** Extracts a single channel as its own image.

@@ -148,12 +148,15 @@ final class PictureLayout(val textMeasurer: TextMeasurer):
     )
     val m = textMeasurer.measure(text, font, fontScale)
     require(
-      m.size.width.isFinite && m.size.height.isFinite,
-      s"measured text size must be finite, got ${m.size}"
+      m.size.width <= Int.MaxValue && m.size.height <= Int.MaxValue,
+      s"measured text size exceeds Int range, got ${m.size}"
     )
     val w = m.size.width.round + 2L * padding
-    val h = m.size.height.round + m.baseline + 2L * padding
-    require(isWithinIntRange(w) && isWithinIntRange(h), s"label box size exceeds the Int range, got ${w}x$h")
+    val h = m.size.height.round + m.baseline.toLong + 2L * padding
+    require(
+      w >= 0 && w <= Int.MaxValue && h >= 0 && h <= Int.MaxValue,
+      s"label box size exceeds the Int range, got ${w}x$h"
+    )
     val box = Rect(at.x.round.toInt, at.y.round.toInt, w.toInt, h.toInt)
     val baseline = Point(at.x + padding, at.y + padding + m.size.height)
     Picture

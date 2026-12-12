@@ -20,6 +20,11 @@ private[scalacv] final class NativeScope extends AutoCloseable:
     require(!handle.isReleased, "cannot acquire a spent handle")
     require(handle.region.forall(_ eq this), "the handle already belongs to another scope")
     handle.region = Some(this)
+    // Re-check after publishing `region`: if another thread spent `handle` between the first check and the
+    // write, its `unregister()` saw `region == None` and skipped `forget`, so we must not retain it.
+    if handle.isReleased then
+      handle.region = None
+      throw IllegalArgumentException("requirement failed: cannot acquire a spent handle")
     active.add(handle): Unit
     handle
 

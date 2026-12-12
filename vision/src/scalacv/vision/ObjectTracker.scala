@@ -62,7 +62,7 @@ final class ObjectTracker private (
   // correct (and the rest of the update) before freeing filters, and does not hold this lock
   // across those native calls.
   private val gate = InFlightGate()
-  private var nextId = 0
+  @volatile private var nextId = 0
   // No Managed handle wraps this class (unlike Tracker and Kalman, whose handle.get throws after release),
   // so the closed state needs its own flag: without it, update after close would happily spawn tracks and
   // allocate fresh native KalmanFilters on a dead object — a native leak, not a crash.

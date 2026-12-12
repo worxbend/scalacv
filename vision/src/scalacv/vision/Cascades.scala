@@ -214,6 +214,7 @@ extension (mat: Mat)
       minNeighbors: Int = Cascades.DefaultMinNeighbors,
       minSize: Option[Size] = None
   ): Seq[Rect] =
+    require(scaleFactor.isFinite, s"scaleFactor must be finite, was $scaleFactor")
     require(scaleFactor > 1.0, s"scaleFactor must be greater than 1, was $scaleFactor")
     require(minNeighbors >= 0, s"minNeighbors cannot be negative, was $minNeighbors")
     Managed.use(MatOfRect()): out =>

@@ -164,12 +164,7 @@ private[graphs] object Graphics:
         length: Double,
         margin: Double
     ): Option[(Point, Point)] =
-      val (start, end) = clipInterval(from, unit, length, margin)
-      if end >= start then
-        require(
-          math.ulp(length) <= MinDashResolution,
-          s"segment clipping exceeds floating-point resolution, got length $length"
-        )
+      val (start, end) = clipChecked(from, unit, length, margin, "segment")
       if end > start then
         val clippedFrom = along(from, unit, start)
         val clippedTo = along(from, unit, end)
@@ -188,16 +183,7 @@ private[graphs] object Graphics:
       if length > 0 then
         val unit = unitOf(delta, length)
         val margin = inkMargin(stroke.width)
-        val (start, end) = clipInterval(from, unit, length, margin)
-        // Check even a collapsed interval: at astronomical distances both clip boundaries can round
-        // to the same Double, silently hiding an intersecting edge. Require quarter-pixel distance
-        // resolution for potentially visible edges, in either direction; proven offscreen edges still
-        // skip raster work and advance phase. Checking length also protects phase on following edges.
-        if end >= start then
-          require(
-            math.ulp(length) <= MinDashResolution,
-            s"dash clipping exceeds floating-point resolution, got length $length"
-          )
+        val (start, end) = clipChecked(from, unit, length, margin, "dash")
         if end > start then
           val anchor = along(from, unit, start)
           val visible = end - start
@@ -207,9 +193,32 @@ private[graphs] object Graphics:
             visible <= maxVisible * VisibleLengthSlack,
             s"dash clipping exceeds floating-point resolution, got visible length $visible"
           )
-          require(anchor.isFinite, s"dash clipping must produce finite coordinates, got $anchor")
+          val endPoint = along(anchor, unit, visible)
+          require(
+            Preconditions.inRasterRange(anchor) && Preconditions.inRasterRange(endPoint),
+            s"dash clipping exceeds raster range, got $anchor to $endPoint"
+          )
           emitDashes(target, anchor, unit, visible, (phase + start % period) % period, stroke)
       (phase + length % period) % period
+
+    private def clipChecked(
+        from: Point,
+        unit: Point,
+        length: Double,
+        margin: Double,
+        kind: String
+    ): (Double, Double) =
+      val (start, end) = clipInterval(from, unit, length, margin)
+      // Check even a collapsed interval: at astronomical distances both clip boundaries can round
+      // to the same Double, silently hiding an intersecting edge. Require quarter-pixel distance
+      // resolution for potentially visible edges, in either direction; proven offscreen edges still
+      // skip raster work and advance phase.
+      if end >= start then
+        require(
+          math.ulp(length) <= MinDashResolution,
+          s"$kind clipping exceeds floating-point resolution, got length $length"
+        )
+      (start, end)
 
     private def clipInterval(
         from: Point,

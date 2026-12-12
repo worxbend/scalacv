@@ -107,8 +107,9 @@ object Recorder:
     // Checked after truncation, the way VideoWriter reads it: Size(0.5, 0.5) is positive and opens a 0x0
     // writer.
     require(
-      size.width.toInt > 0 && size.height.toInt > 0,
-      s"a recorder needs a frame size of at least one whole pixel per side, got $size"
+      size.width <= Int.MaxValue && size.height <= Int.MaxValue &&
+        size.width.toInt > 0 && size.height.toInt > 0,
+      s"a recorder needs a frame size of at least one whole pixel per side within Int.MaxValue, got $size"
     )
     val vw = VideoWriter()
     // `vw` has no owner until `new Recorder`. `Cv.attempt` returns Left for an OpenCV failure but rethrows

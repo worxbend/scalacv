@@ -37,9 +37,10 @@ class GraphicsAlphaRoiTest extends munit.FunSuite:
 
   /** The independent reference: draw the shape opaque, then blend the whole image — the old algorithm. */
   private def referenceHash(build: Int => Picture): Long =
+    val pic = build(255)
     val bg = background()
     try
-      val layer = Image.wrap(Managed(bg.clone())).draw(build(255))
+      val layer = Image.wrap(Managed(bg.clone())).draw(pic)
       try
         val out = Mat()
         try
@@ -50,9 +51,10 @@ class GraphicsAlphaRoiTest extends munit.FunSuite:
     finally bg.release()
 
   private def actualHash(build: Int => Picture): Long =
+    val pic = build(alpha)
     val bg = background()
     try
-      val img = Image.wrap(Managed(bg.clone())).draw(build(alpha))
+      val img = Image.wrap(Managed(bg.clone())).draw(pic)
       try PixelHash.of(img.mat)
       finally img.close()
     finally bg.release()

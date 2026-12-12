@@ -33,6 +33,7 @@ object GestureRecognizer:
       pose.topology.size == PoseTopology.Hand21.size,
       s"gesture recognition needs a Hand21 pose (21 landmarks), got ${pose.topology.size}"
     )
+    require(!minScore.isNaN, "minScore cannot be NaN")
     val kp = pose.keypoints.toIndexedSeq
     val wrist = kp(PoseTopology.Hand21Wrist).point
 

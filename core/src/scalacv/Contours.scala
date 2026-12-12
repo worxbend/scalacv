@@ -49,6 +49,16 @@ final case class Contour(points: Seq[Point]):
     if isEmpty then Rect(0, 0, 0, 0)
     else
       Preconditions.requireRasterPoints("boundingRect", points)
+      val (minX, maxX, minY, maxY) =
+        points.foldLeft((Long.MaxValue, Long.MinValue, Long.MaxValue, Long.MinValue)):
+          case ((lx, hx, ly, hy), p) =>
+            val x = p.x.toInt.toLong
+            val y = p.y.toInt.toLong
+            (math.min(lx, x), math.max(hx, x), math.min(ly, y), math.max(hy, y))
+      require(
+        maxX - minX + 1L <= Int.MaxValue && maxY - minY + 1L <= Int.MaxValue,
+        s"boundingRect span exceeds Int.MaxValue: x=[$minX..$maxX], y=[$minY..$maxY]"
+      )
       withPoint2fMat(m => Rect.from(Cv.orThrow("boundingRect")(Imgproc.boundingRect(m))))
 
   /** Enclosed area in pixels, via the shoelace formula (`Imgproc.contourArea`).

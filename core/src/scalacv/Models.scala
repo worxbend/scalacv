@@ -3,7 +3,6 @@ package scalacv
 import java.io.IOException
 import java.net.URI
 import java.net.http.{HttpClient, HttpRequest, HttpResponse}
-import java.nio.channels.ClosedByInterruptException
 import java.nio.file.{Files, InvalidPathException, Path, StandardCopyOption}
 import java.security.MessageDigest
 import java.time.Duration
@@ -194,7 +193,8 @@ object Models:
             result.map(_ => ModelCache.entry(cacheRoot, key, spec.fileName))
         catch
           case interrupted: InterruptedException => Interrupts.rethrow(interrupted)
-          case interrupted: Interrupts.InterruptedLock => Interrupts.rethrowAsInterrupted(interrupted)
+          case interrupted: (Interrupts.InterruptedLock | Interrupts.InterruptedIo) =>
+            Interrupts.rethrowAsInterrupted(interrupted)
           case e: Exception =>
             Left(
               CvError.LoadFailed(cacheRoot.toString, s"could not access model cache: ${Causes.describe(e)}")
@@ -231,7 +231,7 @@ object Models:
     ModelCache.checkInterrupted()
     try Files.isRegularFile(target) && verify(spec, target).isRight
     catch
-      case interrupted: ClosedByInterruptException => Interrupts.rethrowAsInterrupted(interrupted)
+      case interrupted: Interrupts.InterruptedIo => Interrupts.rethrowAsInterrupted(interrupted)
       case _: IOException => false
 
   /** Checks a file against everything the spec pins, cheapest first.
