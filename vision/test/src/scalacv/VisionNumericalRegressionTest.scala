@@ -297,6 +297,14 @@ class VisionNumericalRegressionTest extends munit.FunSuite:
     val badValues = Seq(Double.NaN, Double.PositiveInfinity, Double.NegativeInfinity, 1e39, -1e39)
     val badPoints = badValues.flatMap(v => Seq(Point3(v, 0, 1), Point3(0, v, 1), Point3(0, 0, v)))
     for bad <- badPoints do
-      intercept[IllegalArgumentException](Ar.project(Seq(bad), pose, k))
-      intercept[IllegalArgumentException](Ar.project(Seq(Point3(0, 0, 1), bad), transform, k))
+      val e0 = intercept[IllegalArgumentException](Ar.project(Seq(bad), pose, k))
+      assert(
+        e0.getMessage.contains("Ar.project: points(0) must be finite and within Float range"),
+        e0.getMessage
+      )
+      val e1 = intercept[IllegalArgumentException](Ar.project(Seq(Point3(0, 0, 1), bad), transform, k))
+      assert(
+        e1.getMessage.contains("Ar.project: points(1) must be finite and within Float range"),
+        e1.getMessage
+      )
     assertEquals(Ar.project(Seq(Point3(0, 0, 2)), pose, k).size, 1)

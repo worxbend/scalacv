@@ -115,17 +115,13 @@ private[scalacv] object Pnp:
             isPoseAcceptable(own, obj, rvec, tvec, camera, distortion, imagePoints)
           Option.when(accepted)(decode(own, rvec, tvec))
 
-  private def fitsFloat32(p: Point3): Boolean =
-    p.x.toFloat.isFinite && p.y.toFloat.isFinite && p.z.toFloat.isFinite
-
-  private def fitsFloat32(p: Point): Boolean =
-    Preconditions.inFloatRange(p)
-
   private def isWellPosed(objectPoints: Seq[Point3], imagePoints: Seq[Point], solver: PnpSolver): Boolean =
-    if !objectPoints.forall(fitsFloat32) || !imagePoints.forall(fitsFloat32) then false
+    if !objectPoints.forall(Preconditions.inFloatRange) || !imagePoints.forall(Preconditions.inFloatRange)
+    then false
     else
-      val world = objectPoints.map(p => Vector(p.x, p.y, p.z))
-      val pixels = imagePoints.map(p => Vector(p.x, p.y, 0.0))
+      val world =
+        objectPoints.map(p => Vector(p.x.toFloat.toDouble, p.y.toFloat.toDouble, p.z.toFloat.toDouble))
+      val pixels = imagePoints.map(p => Vector(p.x.toFloat.toDouble, p.y.toFloat.toDouble, 0.0))
       val minimum = if solver == PnpSolver.SQPnP then MinPointsSqPnP else MinPointsDefault
       world.distinct.size >= minimum && pixels.distinct.size >= minimum &&
       hasPlane(world) && hasPlane(pixels)

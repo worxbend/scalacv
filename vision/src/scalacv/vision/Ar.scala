@@ -121,9 +121,6 @@ object Ar:
   def project(points: Seq[Point3], transform: RigidTransform, intrinsics: Intrinsics): Seq[Point] =
     projectVectors(points, transform.rotationVector, transform.translation, intrinsics)
 
-  private def inFloatRange(p: Point3): Boolean =
-    p.x.toFloat.isFinite && p.y.toFloat.isFinite && p.z.toFloat.isFinite
-
   private def projectVectors(
       points: Seq[Point3],
       rotationVector: Seq[Double],
@@ -132,11 +129,7 @@ object Ar:
   ): Seq[Point] =
     if points.isEmpty then Seq.empty
     else
-      val firstBad = points.indexWhere(p => !inFloatRange(p))
-      require(
-        firstBad < 0,
-        s"Ar.project: points($firstBad) must be finite and within Float range, got ${points(firstBad)}"
-      )
+      Preconditions.requireFloatPoint3s("Ar.project", points)
       // The whole scope runs inside orThrow, as in Pnp.solve: staging the points, the intrinsics and the
       // pose vectors is native work that can fail too, and so can the scope's releases.
       Cv.orThrow("projectPoints"):

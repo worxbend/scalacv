@@ -44,13 +44,43 @@ private[scalacv] object TinyOnnx:
     val tensorType = cat(vi(1, 1), ld(2, dims)) // elem_type = FLOAT
     ld(field, cat(str(1, name), ld(2, ld(1, tensorType))))
 
-  /** A model whose whole graph is `out = Relu(in)` over a tensor of `shape`. */
-  def relu(shape: Seq[Int]): Array[Byte] =
-    val node = ld(1, cat(str(1, "in"), str(2, "out"), str(3, "relu"), str(4, "Relu")))
-    val graph = cat(node, str(2, "g"), valueInfo(11, "in", shape), valueInfo(12, "out", shape))
+  private def model(graph: Array[Byte]): Array[Byte] =
     cat(
       vi(1, 7), // ir_version 7
       str(2, "scalacv"),
       ld(7, graph),
       ld(8, cat(str(1, ""), vi(2, 13))) // opset_import: default domain, version 13
     )
+
+  private def node(inputs: Seq[String], output: String, name: String, opType: String): Array[Byte] =
+    ld(1, cat((inputs.map(str(1, _)) :+ str(2, output) :+ str(3, name) :+ str(4, opType))*))
+
+  private def int64Tensor(name: String, values: Seq[Long]): Array[Byte] =
+    val buf = java.nio.ByteBuffer.allocate(values.size * 8).order(java.nio.ByteOrder.LITTLE_ENDIAN)
+    values.foreach(buf.putLong)
+    ld(5, cat(vi(1, values.size.toLong), vi(2, 7), str(8, name), ld(9, buf.array())))
+
+  /** A model whose whole graph is `out = Relu(in)` over a tensor of `shape`. */
+  def relu(shape: Seq[Int]): Array[Byte] =
+    val graph = cat(
+      node(Seq("in"), "out", "relu", "Relu"),
+      str(2, "g"),
+      valueInfo(11, "in", shape),
+      valueInfo(12, "out", shape)
+    )
+    model(graph)
+
+  /** An SFace-shaped `[1, 3, 112, 112] -> [1, 128]` graph whose output is all `NaN` (`0 / 0`). */
+  def sfaceNonFinite: Array[Byte] =
+    val graph = cat(
+      node(Seq("in", "shape"), "r", "reshape", "Reshape"),
+      node(Seq("r"), "p", "pool", "GlobalAveragePool"),
+      node(Seq("p"), "f", "flatten", "Flatten"),
+      node(Seq("f", "f"), "z", "sub", "Sub"),
+      node(Seq("z", "z"), "out", "div", "Div"),
+      str(2, "g"),
+      int64Tensor("shape", Seq(1L, 128L, 294L, 1L)),
+      valueInfo(11, "in", Seq(1, 3, 112, 112)),
+      valueInfo(12, "out", Seq(1, 128))
+    )
+    model(graph)

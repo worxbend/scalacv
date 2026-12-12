@@ -151,9 +151,12 @@ object Models:
               case interrupted: Interrupts.InterruptedIo => Interrupts.rethrowAsInterrupted(interrupted)
               case e: Exception =>
                 Left(
-                  CvError.LoadFailed(
-                    into.toString,
-                    s"could not create the download directory: ${Causes.describe(e)}"
+                  Causes.attaching(
+                    CvError.LoadFailed(
+                      into.toString,
+                      s"could not create the download directory: ${Causes.describe(e)}"
+                    ),
+                    e
                   )
                 )
           prepared.flatMap(_ => fetchFirst(spec, target, requestTimeout))
@@ -200,7 +203,13 @@ object Models:
             Interrupts.rethrowAsInterrupted(interrupted)
           case e: Exception =>
             Left(
-              CvError.LoadFailed(cacheRoot.toString, s"could not access model cache: ${Causes.describe(e)}")
+              Causes.attaching(
+                CvError.LoadFailed(
+                  cacheRoot.toString,
+                  s"could not access model cache: ${Causes.describe(e)}"
+                ),
+                e
+              )
             )
       case _ =>
         Left(
@@ -288,19 +297,16 @@ object Models:
     // Mirrors in order, stopping at the first success; the failures accumulate so the final message can list
     // every mirror that was tried.
     @tailrec
-    def loop(remaining: List[String], failures: Vector[String]): Either[CvError, Path] =
+    def loop(remaining: List[String], failures: Vector[CvError]): Either[CvError, Path] =
       remaining match
         case Nil =>
-          Left(
-            CvError.LoadFailed(
-              spec.fileName,
-              s"could not be downloaded from any source.\n  ${failures.mkString("\n  ")}"
-            )
-          )
+          val details =
+            s"could not be downloaded from any source.\n  ${failures.map(Causes.describe).mkString("\n  ")}"
+          Left(failures.foldLeft(CvError.LoadFailed(spec.fileName, details))(Causes.attaching))
         case url :: rest =>
           fetchOne(spec, url, target, requestTimeout) match
             case Right(path) => Right(path)
-            case Left(e) => loop(rest, failures :+ Causes.describe(e))
+            case Left(e) => loop(rest, failures :+ e)
     loop(spec.urls.toList, Vector.empty)
 
   /** Downloads one URL to a sibling temp file, verifies it, and only then moves it onto `target`.
@@ -337,7 +343,7 @@ object Models:
     catch
       case interrupted: InterruptedException => Interrupts.rethrow(interrupted)
       case interrupted: Interrupts.InterruptedIo => Interrupts.rethrowAsInterrupted(interrupted)
-      case e: Exception => Left(CvError.LoadFailed(url, Causes.describe(e)))
+      case e: Exception => Left(Causes.attaching(CvError.LoadFailed(url, Causes.describe(e)), e))
 
   /** Streams one URL onto `tmp`. `http(s)` goes through a timeout-bounded [[HttpClient]] so a stalled mirror
     * fails fast — surfacing as an exception that lets [[fetchFirst]] try the next mirror rather than hang

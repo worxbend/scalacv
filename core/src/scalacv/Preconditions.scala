@@ -149,21 +149,47 @@ private[scalacv] object Preconditions:
     val firstBad = points.indexWhere(p => !inRasterRange(p))
     if firstBad >= 0 then requireRasterPoint(op, s"points($firstBad)", points(firstBad))
 
+  private def inFloatRange(v: Double): Boolean =
+    v.isFinite && v >= -Float.MaxValue && v <= Float.MaxValue
+
   /** Whether native code can take `p` as single-precision `float` without narrowing to `±Infinity`. NaN and
     * the infinities are out of range too, so a `false` covers every coordinate the JNI `float` cast would
     * turn into a non-finite value.
     */
   def inFloatRange(p: Point): Boolean =
-    p.isFinite && p.x >= -Float.MaxValue && p.x <= Float.MaxValue && p.y >= -Float.MaxValue && p.y <= Float.MaxValue
+    inFloatRange(p.x) && inFloatRange(p.y)
+
+  /** Whether native code can take `p` as single-precision `float` without narrowing to `±Infinity`, across
+    * all three coordinates.
+    */
+  def inFloatRange(p: Point3): Boolean =
+    inFloatRange(p.x) && inFloatRange(p.y) && inFloatRange(p.z)
+
+  private def floatRangeMessage(op: String, name: String, point: Point | Point3): String =
+    s"$op: $name must be finite and within Float range, got $point"
+
+  private def requireAllFloat[A <: Point | Point3](
+      op: String,
+      points: Seq[A],
+      inRange: A => Boolean
+  ): Unit =
+    val firstBad = points.indexWhere(p => !inRange(p))
+    if firstBad >= 0 then
+      val bad = points(firstBad)
+      require(inRange(bad), floatRangeMessage(op, s"points($firstBad)", bad))
 
   /** `op` needs its point `name` to survive the JNI `float` cast: finite, and within `Float` range. */
   def requireFloatPoint(op: String, name: String, p: Point): Unit =
-    require(inFloatRange(p), s"$op: $name must be finite and within Float range, got $p")
+    require(inFloatRange(p), floatRangeMessage(op, name, p))
 
   /** `op` needs every point of `points` to survive the JNI `float` cast; see [[requireFloatPoint]]. */
   def requireFloatPoints(op: String, points: Seq[Point]): Unit =
-    val firstBad = points.indexWhere(p => !inFloatRange(p))
-    if firstBad >= 0 then requireFloatPoint(op, s"points($firstBad)", points(firstBad))
+    requireAllFloat(op, points, inFloatRange)
+
+  /** `op` needs every 3D point of `points` to survive the JNI `float` cast: finite, and within `Float` range.
+    */
+  def requireFloatPoint3s(op: String, points: Seq[Point3]): Unit =
+    requireAllFloat(op, points, inFloatRange)
 
   /** `op` needs `rect`'s far edge, `x + width` and `y + height`, to survive the JNI `int` math: OpenCV
     * computes it as an `int`, so a sum past `Int.MaxValue` wraps negative and draws somewhere else. The sums

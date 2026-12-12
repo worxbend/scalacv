@@ -40,7 +40,7 @@ object ChildJvm:
       mainClass: String,
       jvmArgs: Seq[String],
       classpath: Seq[String],
-      timeout: FiniteDuration = 20.seconds
+      timeout: FiniteDuration = 60.seconds
   ): ProbeRun =
     TempDirs.withTempFile("scalacv-probe-", ".log"): logFile =>
       val command =

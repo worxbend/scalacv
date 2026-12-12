@@ -1,8 +1,9 @@
 package scalacv
 
+import java.io.IOException
 import java.net.InetSocketAddress
 import java.nio.charset.StandardCharsets.UTF_8
-import java.nio.file.{Files, Path}
+import java.nio.file.{FileAlreadyExistsException, Files, Path}
 import java.security.MessageDigest
 import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.{ConcurrentLinkedQueue, Executors, TimeUnit}
@@ -351,3 +352,53 @@ class ModelsTest extends munit.FunSuite:
     buffer.clear()
     assertEquals(verifiedFromBuffer.urls, Seq("file:///first.bin"))
     assertEquals(unverifiedFromBuffer.urls, Seq("file:///first.bin"))
+
+  test("Models.fetch and fetchCached preserve underlying exceptions on getSuppressed"):
+    TempDirs.withTempFile("scalacv-not-a-dir", ""): notADir =>
+      val spec = ModelSpec("m.bin", Seq("file:///x"), "00" * 32)
+      Models.fetch(spec, notADir).leftOrFail match
+        case e: CvError.LoadFailed =>
+          assertEquals(e.resource, notADir.toString)
+          assert(e.details.startsWith("could not create the download directory: "), e.details)
+          assertEquals(e.getMessage, s"could not load '$notADir': ${e.details}")
+          assertEquals(e.getSuppressed.length, 1)
+          assert(e.getSuppressed.head.isInstanceOf[FileAlreadyExistsException], e.getSuppressed.toSeq)
+        case other => fail(s"expected LoadFailed, got $other", other)
+
+      Models.fetchCached(spec, notADir).leftOrFail match
+        case e: CvError.LoadFailed =>
+          assertEquals(e.resource, notADir.toString)
+          assert(e.details.startsWith("could not access model cache: "), e.details)
+          assertEquals(e.getMessage, s"could not load '$notADir': ${e.details}")
+          assertEquals(e.getSuppressed.length, 1)
+          assert(e.getSuppressed.head.isInstanceOf[FileAlreadyExistsException], e.getSuppressed.toSeq)
+        case other => fail(s"expected LoadFailed, got $other", other)
+
+  test("Models.fetch preserves per-mirror CvErrors and underlying download exceptions on getSuppressed"):
+    withModelSource("wrong content") { (src, _, into) =>
+      withHttpStatusServer(503): port =>
+        val dead = "file:///no/such/dir/missing.bin"
+        val httpUrl = s"http://127.0.0.1:$port/model.bin"
+        val mismatchUrl = src.toUri.toString
+        val spec = ModelSpec("m.bin", Seq(dead, httpUrl, mismatchUrl), "00" * 32)
+        Models.fetch(spec, into).leftOrFail match
+          case e: CvError.LoadFailed =>
+            assertEquals(e.resource, "m.bin")
+            assert(e.details.startsWith("could not be downloaded from any source.\n  "), e.details)
+            val mirrorErrors = e.getSuppressed.toVector.collect { case err: CvError.LoadFailed => err }
+            assertEquals(mirrorErrors.length, 3)
+            assertEquals(mirrorErrors.map(_.resource), Vector(dead, httpUrl, mismatchUrl))
+            assert(
+              mirrorErrors(0).getSuppressed.exists(_.isInstanceOf[IOException]),
+              mirrorErrors(0).getSuppressed.toSeq
+            )
+            assert(mirrorErrors(1).details.contains("HTTP 503"), mirrorErrors(1).details)
+            assert(
+              mirrorErrors(1).getSuppressed.exists(_.isInstanceOf[IOException]),
+              mirrorErrors(1).getSuppressed.toSeq
+            )
+            assert(mirrorErrors(2).details.contains("SHA-256 mismatch"), mirrorErrors(2).details)
+            val mirrorLines = mirrorErrors.map(Causes.describe).mkString("\n  ")
+            assertEquals(e.details, s"could not be downloaded from any source.\n  $mirrorLines")
+          case other => fail(s"expected LoadFailed, got $other", other)
+    }

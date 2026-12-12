@@ -30,7 +30,7 @@ extension (self: Mat)
     Managed.scopeProducing: own =>
       // Otsu-inverted, so the text becomes white and `findNonZero` reads the ink rather than the page.
       val bin = own.adopt(
-        Mats.grayscale(self).pipe(_.threshold(0, 255, Threshold.otsu(Threshold.Mode.BinaryInv)).image)
+        Mats.withGrayscale(self)(_.threshold(0, 255, Threshold.otsu(Threshold.Mode.BinaryInv)).image)
       )
       val coords = own(Mat())
       Cv.orThrow("deskew.findNonZero")(Core.findNonZero(bin, coords))

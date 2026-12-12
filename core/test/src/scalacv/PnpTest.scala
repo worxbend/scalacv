@@ -61,6 +61,21 @@ class PnpTest extends munit.FunSuite:
     assertEquals(translation(square, hugeImage), Right(None))
     assertEquals(translation(square, hugeImageNeg), Right(None))
 
+  test("Preconditions.inFloatRange and requireFloatPoint3s enforce Float.MaxValue bounds on Point3"):
+    val atMax = Point3(Float.MaxValue.toDouble, -Float.MaxValue.toDouble, 0.0)
+    assert(Preconditions.inFloatRange(atMax))
+    Preconditions.requireFloatPoint3s("PnpTest", Seq(atMax))
+
+    // Just past Float.MaxValue rounds to Float.MaxValue under .toFloat, so bounds check must reject it.
+    val justPastMax = Float.MaxValue.toDouble + 1e31
+    assert(justPastMax.toFloat.isFinite)
+    assert(!Preconditions.inFloatRange(Point3(0, 0, justPastMax)))
+    assert(!Preconditions.inFloatRange(Point3(0, -justPastMax, 0)))
+
+    val bad = Point3(0, Double.NaN, 1)
+    Rejects.rejects("PnpTest: points(1) must be finite and within Float range"):
+      Preconditions.requireFloatPoint3s("PnpTest", Seq(atMax, bad))
+
   test("extreme reprojection residuals are rejected by the reprojection gate"):
     // A self-intersecting bowtie at Float32-valid scale cannot be the perspective image of a square;
     // EPnP returns a pose whose reprojection error is ~1e37, exercising the scaled RMS and finite gate.
@@ -73,3 +88,13 @@ class PnpTest extends munit.FunSuite:
       Mats.readColumn(tvec, 3)
     )
     assertEquals(res, Right(None))
+
+  test("Double-distinct coordinates that collapse in Float32 are declined as ill-posed"):
+    val collapsedObjects = (0 until 4).map(i => Point3(1e10 + i, (i % 2).toDouble, 0.0))
+    val collinearObjectsInFloat32 = (0 until 4).map(i => Point3(1e10 + i, (i * i).toDouble, 0.0))
+    val collapsedImages = (0 until 4).map(i => Point(1e10 + i, (i % 2).toDouble))
+    val collinearImagesInFloat32 = (0 until 4).map(i => Point(1e10 + i, (i * i).toDouble))
+    assertEquals(translation(collapsedObjects, square.map(project)), Right(None))
+    assertEquals(translation(collinearObjectsInFloat32, square.map(project)), Right(None))
+    assertEquals(translation(square, collapsedImages), Right(None))
+    assertEquals(translation(square, collinearImagesInFloat32), Right(None))

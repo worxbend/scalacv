@@ -5,6 +5,7 @@ import java.nio.file.{FileSystems, Path}
 
 import scala.util.Using
 
+import scalacv.Rejects.rejects
 import scalacv.TestEither.{leftOrFail, orFail}
 import scalacv.VisionFixtures.embedding
 import scalacv.vision.*
@@ -27,6 +28,11 @@ class FaceRecognizerTest extends munit.FunSuite:
 
   test("comparing embeddings of different lengths is rejected"):
     intercept[IllegalArgumentException](embedding(1, 2).cosineSimilarity(embedding(1, 2, 3)))
+
+  test("FaceEmbedding rejects non-finite values"):
+    for bad <- Seq(Float.NaN, Float.PositiveInfinity, Float.NegativeInfinity) do
+      rejects("non-finite")(FaceEmbedding(Vector(bad)))
+      rejects("non-finite")(FaceEmbedding(Vector(1f, bad)))
 
   test("Gallery.identify returns the closest enrolled face above the threshold"):
     val gallery = Gallery.empty
@@ -83,6 +89,58 @@ class FaceRecognizerTest extends munit.FunSuite:
       assertEquals(flat.take(4).toSeq, Seq(1f, 2f, 3f, 4f))
       assertEquals(flat(4), 0f); assertEquals(flat(5), 1f) // first landmark (x=0, y=1)
       assertEquals(flat.last, 0.5f)
+
+  test("faceRow and embed reject non-finite or oversized Face inputs without Mat leaks"):
+    val validLandmarks =
+      Seq(Point(135, 140), Point(185, 140), Point(160, 165), Point(140, 190), Point(180, 190))
+    val validFace = Face(Rect(90, 90, 140, 140), validLandmarks, 0.9f)
+    val badLandmarkPoints = Seq(
+      Point(Double.NaN, 0),
+      Point(0, Double.PositiveInfinity),
+      Point(Double.NegativeInfinity, 0),
+      Point(1e300, 0),
+      Point(0, -1e300)
+    )
+    val badLandmarkFaces = badLandmarkPoints.map: p =>
+      validFace.copy(landmarks = validLandmarks.updated(2, p)) -> "Float range"
+    val badScoreFaces = Seq(Float.NaN, Float.PositiveInfinity, Float.NegativeInfinity).map: s =>
+      validFace.copy(score = s) -> s.toString
+    val badFaces = badLandmarkFaces ++ badScoreFaces
+
+    for (badFace, fragment) <- badFaces do
+      rejects(fragment):
+        val mat = FaceRecognizer.faceRow(badFace)
+        try mat
+        finally mat.release()
+
+    TempDirs.withTempFile("scalacv-sface-relu-", ".onnx", TinyOnnx.relu(Seq(1, 3, 112, 112))): model =>
+      Using.Manager { use =>
+        val rec = use(FaceRecognizer.load(model.toString).orFail)
+        val scene = use(drawFaceScene())
+        val addrBefore = scene.mat.dataAddr()
+        for (badFace, fragment) <- badFaces do
+          rejects(fragment)(rec.embed(scene, badFace))
+          assert(!scene.mat.empty(), "rejected embed must leave the scene alive")
+          assertEquals(scene.mat.dataAddr(), addrBefore)
+      }.get
+
+  test("embed rejects a 1x128 CV_32FC1 feature containing non-finite values as CvError.NativeCall"):
+    val validFace = Face(
+      Rect(90, 90, 140, 140),
+      Seq(Point(135, 140), Point(185, 140), Point(160, 165), Point(140, 190), Point(180, 190)),
+      1.0f
+    )
+    TempDirs.withTempFile("scalacv-sface-nan-", ".onnx", TinyOnnx.sfaceNonFinite): model =>
+      Using.Manager { use =>
+        val rec = use(FaceRecognizer.load(model.toString).orFail)
+        val scene = use(drawFaceScene())
+        val addrBefore = scene.mat.dataAddr()
+        val e = intercept[CvError.NativeCall](rec.embed(scene, validFace))
+        assert(e.getMessage.contains("decoding the FaceRecognizerSF feature"), e.getMessage)
+        assert(e.getMessage.contains("non-finite"), e.getMessage)
+        assert(e.getMessage.contains("SFace"), e.getMessage)
+        assert(!scene.mat.empty() && scene.mat.dataAddr() == addrBefore)
+      }.get
 
   test("load rejects a missing path with a Left, not an exception"):
     FaceRecognizer.load("/no/such/sface.onnx").leftOrFail match

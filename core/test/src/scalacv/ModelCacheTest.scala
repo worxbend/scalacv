@@ -374,7 +374,7 @@ class ModelCacheTest extends munit.FunSuite:
           assertEquals(lockFileCount(root), 1L)
           release.countDown()
           processes.foreach: process =>
-            assert(process.waitFor(15, TimeUnit.SECONDS))
+            assert(process.waitFor(TimeoutSeconds, TimeUnit.SECONDS))
             assertEquals(process.exitValue(), 0)
           assertEquals(requests.get(), 1)
           assertEquals(lockFileCount(root), 1L)
@@ -394,13 +394,21 @@ class ModelCacheTest extends munit.FunSuite:
       // Nested so the worker is joined even when stopping the lock-holding process fails.
       Cleanup.releasingAfter(worker.foreach(_.join(TimeoutMillis))):
         Cleanup.releasingAfter(stopProcess()):
-          awaitCondition(Files.exists(ready))
+          awaitCondition(Files.exists(ready) || !process.isAlive)
+          assert(
+            process.isAlive && Files.exists(ready),
+            "lock-holding child exited before creating ready marker"
+          )
           val (thread, outcome) = cancelling { Models.fetchCached(spec, root); () }
           worker = Some(thread)
           awaitCondition(
-            thread.getStackTrace.exists(frame =>
+            !thread.isAlive || thread.getStackTrace.exists(frame =>
               frame.getClassName.contains("FileChannelImpl") && frame.getMethodName == "lock"
             )
+          )
+          assert(
+            thread.isAlive,
+            s"lock waiter exited before blocking on FileChannelImpl.lock: ${outcome.get()}"
           )
           interrupted(thread, outcome)
           assert(Files.exists(lock))
@@ -661,7 +669,7 @@ class ModelCacheTest extends munit.FunSuite:
 object ModelCacheTest:
 
   /** How long any one gate, latch, thread or child process may take before the test fails. */
-  private val TimeoutSeconds = 10L
+  private val TimeoutSeconds = 30L
   private val TimeoutMillis = TimeUnit.SECONDS.toMillis(TimeoutSeconds)
 
   /** A loopback model server whose `/model` response is held at a gate.

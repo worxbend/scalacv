@@ -10,11 +10,13 @@ import scala.util.Using
 
 import org.opencv.core.{CvType, Mat, Point as CvPoint, Scalar as CvScalar, Size as CvSize}
 import org.opencv.imgproc.Imgproc
+import org.opencv.objdetect.CascadeClassifier
 
 import scalacv.Rejects.rejects
 import scalacv.TestEither.{leftOrFail, orFail}
 import scalacv.TestPlatform.cascadesShipped
 import scalacv.vision.*
+import scalacv.vision.Cascades.given
 
 /** The point of this suite is the *loud* failure.
   *
@@ -103,8 +105,11 @@ class CascadesTest extends munit.FunSuite:
     m.use: c =>
       Managed.use(blank(240, 320)): img =>
         assertEquals(img.detect(c), Seq.empty[Rect])
+        assertEquals(img.detect(c, minSize = None), Seq.empty[Rect])
         assertEquals(img.detect(c, scaleFactor = 1.3, minNeighbors = 5), Seq.empty[Rect])
         assertEquals(img.detect(c, minSize = Some(Size(40, 40))), Seq.empty[Rect])
+      Using.resource(Image.wrap(Managed(blank(240, 320)))): image =>
+        assertEquals(image.detectHaar(c, minSize = None), Seq.empty[Rect])
 
   test("detect rejects a scaleFactor that would never terminate"):
     assume(cascadesShipped, "this platform ships no Haar cascades")
@@ -113,6 +118,19 @@ class CascadesTest extends munit.FunSuite:
       Managed.use(blank(64, 64)): img =>
         rejects("scaleFactor must be greater than 1, was 1.0")(img.detect(c, scaleFactor = 1.0))
         rejects("minNeighbors cannot be negative, was -1")(img.detect(c, minNeighbors = -1))
+
+  test("detect and detectHaar reject zero, sub-pixel, and oversized minSize values"):
+    val invalidSizes = Seq(
+      "0x0" -> Size(0, 0),
+      "0x0" -> Size(0.5, 0.5),
+      "Int.MaxValue" -> Size(Int.MaxValue.toDouble + 1, 10)
+    )
+    Managed.use(CascadeClassifier()): classifier =>
+      Managed.use(blank(64, 64)): mat =>
+        Using.resource(Image.wrap(Managed(blank(64, 64)))): image =>
+          invalidSizes.foreach: (expectedFragment, minSize) =>
+            rejects(expectedFragment)(mat.detect(classifier, minSize = Some(minSize)))
+            rejects(expectedFragment)(image.detectHaar(classifier, minSize = Some(minSize)))
 
   test("detect on an empty Mat returns no rectangles rather than throwing"):
     assume(cascadesShipped, "this platform ships no Haar cascades")

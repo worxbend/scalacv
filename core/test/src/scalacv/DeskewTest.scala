@@ -45,3 +45,22 @@ class DeskewTest extends munit.FunSuite:
         assert(identical(untouched.get, page), "a 20 degree skew is beyond a 10 degree maxAngle")
       Using.resource(page.deskew(maxAngle = 45)): straightened =>
         assert(!identical(straightened.get, page), "a 20 degree skew is within 45 degrees, so it is rotated")
+
+  test("deskew rejects a 2-channel Mat"):
+    Managed.use(Mat(20, 20, CvType.CV_8UC2)): twoChannel =>
+      val e = intercept[IllegalArgumentException](twoChannel.deskew())
+      assert(e.getMessage.contains("2-channel"), e.getMessage)
+
+  test("deskew produces identical results on 1-channel and 3-channel inputs and keeps inputs intact"):
+    Managed.use(tiltedBar(15)): gray =>
+      Managed.use(gray.clone()): graySnapshot =>
+        Using.resource(gray.cvtColor(ColorConversion.GrayToBgr)): bgr =>
+          Using.resource(gray.deskew()): grayOut =>
+            Using.resource(bgr.get.deskew()): bgrOut =>
+              assert(identical(gray, graySnapshot), "1-channel receiver must not be mutated")
+              assertEquals(bgrOut.get.channels, 3)
+              Using.resource(grayOut.get.cvtColor(ColorConversion.GrayToBgr)): expectedBgr =>
+                assert(
+                  identical(bgrOut.get, expectedBgr.get),
+                  "3-channel deskew must match 1-channel deskew pixel-for-pixel"
+                )

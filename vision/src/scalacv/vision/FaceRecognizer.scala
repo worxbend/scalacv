@@ -14,10 +14,11 @@ import scalacv.*
   * every native object and is cheap to store in a [[Gallery]] or a database.
   *
   * @throws IllegalArgumentException
-  *   if `values` is empty.
+  *   if `values` is empty or contains non-finite values.
   */
 final case class FaceEmbedding(values: Vector[Float]):
   require(values.nonEmpty, "a face embedding cannot be empty")
+  require(values.forall(_.isFinite), "a face embedding cannot contain non-finite values")
 
   // Unboxed once: `identify` compares one query against every enrolled face, and indexing a Vector[Float]
   // boxes each element on every pass.
@@ -162,9 +163,11 @@ final class FaceRecognizer private (private val handle: Managed[FaceRecognizerSF
   /** Aligns and crops `face` out of `image` (using its landmarks) and returns its [[FaceEmbedding]]. The
     * image must be the BGR frame the face was detected in.
     *
+    * @throws IllegalArgumentException
+    *   if `face` has a non-finite score or landmarks outside `Float` range.
     * @throws CvError.NativeCall
-    *   if OpenCV rejects the input, or the feature is not a `CV_32F` row of `EmbeddingSize` — i.e. a model
-    *   that is not SFace.
+    *   if OpenCV rejects the input, or the feature is not a finite `CV_32F` row of `EmbeddingSize` — i.e. a
+    *   model that is not SFace.
     */
   def embed(image: Image, face: Face): FaceEmbedding =
     val sf = handle.get
@@ -174,22 +177,28 @@ final class FaceRecognizer private (private val handle: Managed[FaceRecognizerSF
       val feature = own(Mat())
       Cv.orThrow("FaceRecognizerSF.alignCrop")(sf.alignCrop(image.mat, row, aligned))
       Cv.orThrow("FaceRecognizerSF.feature")(sf.feature(aligned, feature))
-      // A model that is not SFace still runs `feature` — it just hands back a row of the wrong shape, which
-      // used to become a garbage-length embedding that compared fine against nothing. Mirror FaceDetect's
-      // column-count check: a wrong shape is a wrong model, reported as a NativeCall.
-      if feature.rows != 1 || feature.cols != FaceRecognizer.EmbeddingSize || feature
-          .`type`() != CvType.CV_32FC1
-      then
-        throw internal.ModelOutput.mismatch(
-          "decoding the FaceRecognizerSF feature",
-          s"expected a 1x${FaceRecognizer.EmbeddingSize} CV_32FC1 feature row but the model produced " +
-            s"${feature.rows}x${feature.cols} of ${CvType.typeToString(feature.`type`())}.",
-          "SFace"
-        )
-      // feature() reuses an internal buffer across calls, so copy the row out before it is overwritten.
-      val out = Array.ofDim[Float](feature.cols)
-      feature.get(0, 0, out)
-      FaceEmbedding(out.toVector)
+      decodeFeature(feature)
+
+  private def decodeFeature(feature: Mat): FaceEmbedding =
+    val op = "decoding the FaceRecognizerSF feature"
+    // A model that is not SFace still runs `feature` — it just hands back a row of the wrong shape, which
+    // used to become a garbage-length embedding that compared fine against nothing. Mirror FaceDetect's
+    // column-count check: a wrong shape is a wrong model, reported as a NativeCall.
+    if feature.rows != 1 || feature.cols != FaceRecognizer.EmbeddingSize || feature
+        .`type`() != CvType.CV_32FC1
+    then
+      throw internal.ModelOutput.mismatch(
+        op,
+        s"expected a 1x${FaceRecognizer.EmbeddingSize} CV_32FC1 feature row but the model produced " +
+          s"${feature.rows}x${feature.cols} of ${CvType.typeToString(feature.`type`())}.",
+        "SFace"
+      )
+    // feature() reuses an internal buffer across calls, so copy the row out before it is overwritten.
+    val out = Array.ofDim[Float](feature.cols)
+    Cv.orThrow(op)(feature.get(0, 0, out): Unit)
+    if !out.forall(_.isFinite) then
+      throw internal.ModelOutput.mismatch(op, "the feature row contains non-finite values.", "SFace")
+    FaceEmbedding(out.toVector)
 
   /** Releases the native recognizer. Idempotent. */
   def close(): Unit = handle.release()
@@ -259,6 +268,8 @@ object FaceRecognizer:
     * nobody ever saw and nobody can free.
     */
   private[scalacv] def faceRow(face: Face): Mat =
+    Preconditions.requireFloatPoints("FaceRecognizer.faceRow", face.landmarks)
+    require(face.score.isFinite, s"face score must be finite, got ${face.score}")
     val row = FaceDetect.toRow(face)
     Mats.fillNative("FaceRecognizer.faceRow")(Mat(1, FaceDetect.ResultColumns, CvType.CV_32F))(
       _.put(0, 0, row): Unit

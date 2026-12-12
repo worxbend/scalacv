@@ -217,7 +217,9 @@ extension (mat: Mat)
     * @param minSize
     *   objects smaller than this are ignored. Setting it is the cheapest speed-up available.
     * @throws IllegalArgumentException
-    *   if `scaleFactor` is not greater than 1 or `minNeighbors` is negative.
+    *   if `scaleFactor` is not greater than 1, `minNeighbors` is negative, or `minSize` is given but does not
+    *   truncate to at least 1×1 pixels within `Int.MaxValue` on each side (OpenCV treats `0x0` as no
+    *   minimum).
     * @throws CvError.NativeCall
     *   if OpenCV rejects the input or the classifier. An empty Mat is not rejected: it yields no rectangles.
     */
@@ -230,6 +232,7 @@ extension (mat: Mat)
     require(scaleFactor.isFinite, s"scaleFactor must be finite, was $scaleFactor")
     require(scaleFactor > 1.0, s"scaleFactor must be greater than 1, was $scaleFactor")
     require(minNeighbors >= 0, s"minNeighbors cannot be negative, was $minNeighbors")
+    minSize.foreach(Preconditions.requirePositiveRasterSize("detect", _, "minSize"))
     Managed.use(MatOfRect()): out =>
       Cv.orThrow("CascadeClassifier.detectMultiScale"):
         minSize match
@@ -250,6 +253,14 @@ extension (img: Image)
     * `Managed` is not expressible alongside this one — so keep the classifier inside its scope to keep the
     * spent-handle guard: `Cascades.load(name).map(_.use(c => image.detectHaar(c)))`. (The `FaceDetectorYN`
     * detector, `faces`, does take a `Managed` directly, since it has no defaults to collide.)
+    *
+    * @throws IllegalArgumentException
+    *   if `scaleFactor` is not greater than 1, `minNeighbors` is negative, or `minSize` is given but does not
+    *   truncate to at least 1×1 pixels within `Int.MaxValue` on each side (OpenCV treats `0x0` as no
+    *   minimum).
+    * @throws CvError.NativeCall
+    *   if OpenCV rejects the input or the classifier. An empty image is not rejected: it yields no
+    *   rectangles.
     */
   def detectHaar(
       classifier: CascadeClassifier,

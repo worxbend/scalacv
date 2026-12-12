@@ -1785,6 +1785,7 @@ object scalacv.Preconditions
   implements java.io.Serializable
   def defaultFileSystemPath(java.nio.file.Path): scala.util.Either<java.lang.String, java.lang.String>
   def inFloatRange(scalacv.Point): boolean
+  def inFloatRange(scalacv.Point3): boolean
   def inRasterRange(scalacv.Point): boolean
   def isImageChannelCount(int): boolean
   def kernelSide$default$3(): java.lang.String
@@ -1803,6 +1804,7 @@ object scalacv.Preconditions
   def requireFiniteEffectParams(java.lang.String, float, float): void
   def requireFiniteScale(java.lang.String, double): void
   def requireFloatPoint(java.lang.String, java.lang.String, scalacv.Point): void
+  def requireFloatPoint3s(java.lang.String, scala.collection.immutable.Seq<scalacv.Point3>): void
   def requireFloatPoints(java.lang.String, scala.collection.immutable.Seq<scalacv.Point>): void
   def requireGamma(double): void
   def requireGaussianBlur$default$4(): scalacv.BorderType
