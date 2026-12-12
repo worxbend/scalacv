@@ -466,6 +466,24 @@ object ScalacvZioSpec extends ZIOSpecDefault:
         yield assertTrue(count == FrameCount.toLong)
     ,
 
+    test("the Path captureScoped streams a real video, closes with the scope, and fails typed when missing"):
+      ZIO.scoped:
+        for
+          _ <- loadNatives
+          path <- writeSample()
+          options = CaptureOptions.withTimeout(5.seconds.asFiniteDuration)
+          count <- ZIO.scoped(captureScoped(path).flatMap(c => frameStream(c).runCount))
+          withOptions <- ZIO.scoped(captureScoped(path, options).flatMap(c => frameStream(c).runCount))
+          cap <- ZIO.scoped(captureScoped(path))
+          failed <- ZIO.scoped(captureScoped(Path.of(MissingVideo))).exit
+        yield assertTrue(
+          count == FrameCount.toLong,
+          withOptions == FrameCount.toLong,
+          !cap.isOpened,
+          failed.causeOption.exists(_.defects.isEmpty)
+        ) && assert(failed)(fails(openFailedFor(MissingVideo)))
+    ,
+
     test("processFrames on a capture that never opened fails with LoadFailed and clones nothing"):
       val releases = new ZioFixtures.CountingMatReleases
       given Releasable[Mat] = releases

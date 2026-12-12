@@ -89,6 +89,26 @@ class CameraTest extends SuiteTempDirectories:
       .orFail
     assertEquals(m, FrameCount)
 
+  test("frame.copy is closed when Camera.foreach returns, while frame.copy.detach stays alive across frames"):
+    val file = recordFixture()
+    val scopedCopies = scala.collection.mutable.ArrayBuffer.empty[Image]
+    val detachedCopies = scala.collection.mutable.ArrayBuffer.empty[Image]
+    Cleanup.releasingEachAfter(detachedCopies)(_.close()):
+      Camera
+        .usingFile(file.toString): cam =>
+          cam.foreach(attemptsPerFrame = 1): frame =>
+            if detachedCopies.size < 2 then
+              scopedCopies += frame.copy
+              detachedCopies += frame.copy.detach
+        .orFail
+      assertEquals(scopedCopies.size, 2)
+      assertEquals(detachedCopies.size, 2)
+      scopedCopies.foreach(copy => intercept[IllegalStateException](copy.width))
+      for (img, i) <- detachedCopies.zipWithIndex do
+        val grey = img.mat.get(40, 8)(0)
+        val expected = CoreScenes.identifiableGrey(i, GreyStep)
+        assert(math.abs(grey - expected) < 8, s"detached frame $i reads $grey, expected about $expected")
+
   test("snapshot grabs a single owned frame"):
     val file = recordFixture()
     Camera
@@ -389,6 +409,7 @@ class CameraTest extends SuiteTempDirectories:
     )
     // Positive, but truncates to 0x0 natively: the writer opens, then every write fails to match 0x0.
     rejects("at least one whole pixel per side")(Recorder.open(out.toString, Size(0.5, 0.5)))
+    rejects("Int.MaxValue")(Recorder.open(out.toString, Size(Int.MaxValue.toDouble + 1, 10)))
 
   test("a recorder borrows the frame it writes"):
     val out = suiteTempDirectory("scalacv-rec-borrow").resolve("out.avi")

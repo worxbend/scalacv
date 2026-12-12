@@ -1,7 +1,6 @@
 package scalacv
 
-import java.util.concurrent.TimeUnit
-
+import scala.concurrent.duration.*
 import scala.util.Using
 
 import org.opencv.core.Core
@@ -67,6 +66,17 @@ class GraphicsReviewGeometryTest extends munit.FunSuite:
     intercept[IllegalArgumentException](Chart.line(Seq(Double.NaN), 20, 20))
     intercept[IllegalArgumentException](Chart.pie(Seq(Double.PositiveInfinity), 20, 20))
     intercept[IllegalArgumentException](Picture.line(p, Point(Double.NaN, 0)))
+
+  test("List-backed polyline bounds and oversized bars reject cleanly"):
+    assertEquals(
+      Picture.polyline(List(Point(1, 2), Point(-3, 5), Point(4, 0))).bounds,
+      Some(Bounds(-3, 0, 4, 5))
+    )
+    assertEquals(Picture.polyline(List(Point(7, 9))).bounds, Some(Bounds(7, 9, 7, 9)))
+    assertEquals(Picture.polyline(List.empty).bounds, None)
+    assertEquals(Chart.bars(List(2.0, 1.0), 60, 50).bounds, Chart.bars(Vector(2.0, 1.0), 60, 50).bounds)
+    val oversized = intercept[IllegalArgumentException](Chart.bars(List.fill(10000)(1.0), 20, 20))
+    assert(oversized.getMessage.contains("got 10000 bars in width 20"), oversized.getMessage)
 
 class GraphicsReviewRasterTest extends munit.FunSuite:
   override def beforeAll(): Unit = OpenCv.load()
@@ -151,18 +161,13 @@ class GraphicsReviewRasterTest extends munit.FunSuite:
     }.get
 
   test("overflowing dash periods and distant off-canvas edges finish in a bounded subprocess"):
-    val cp = ChildJvm.classpathEntries(getClass.getClassLoader).mkString(java.io.File.pathSeparator)
-    val process =
-      new ProcessBuilder(ChildJvm.javaExecutable, "-cp", cp, "scalacv.GraphicsDashTimeoutProbe")
-        .inheritIO()
-        .start()
-    try
-      assert(process.waitFor(15, TimeUnit.SECONDS), "dash rendering timed out")
-      assertEquals(process.exitValue(), 0)
-    finally
-      if process.isAlive then
-        process.destroyForcibly()
-        process.waitFor()
+    val probe = ChildJvm.run(
+      "scalacv.GraphicsDashTimeoutProbe",
+      jvmArgs = Seq.empty,
+      classpath = ChildJvm.classpathEntries(getClass.getClassLoader),
+      timeout = 15.seconds
+    )
+    assertEquals(probe.exitCode, 0, probe.log)
 
 object GraphicsDashTimeoutProbe:
   def main(args: Array[String]): Unit =
@@ -175,6 +180,62 @@ object GraphicsDashTimeoutProbe:
     val short = Picture.line(Point(0, 10), Point(20, 10)).strokeDash(Dash(Int.MaxValue, 1)).render(32, 32)
     try assert(short.mat.get(10, 10)(0) > 200)
     finally short.close()
+
+class GraphicsListBackedRenderTest extends munit.FunSuite:
+  override def beforeAll(): Unit = OpenCv.load()
+
+  private def assertSamePixels(actualPic: Picture, expectedPic: Picture, w: Int, h: Int): Unit =
+    Using.Manager { use =>
+      val a = use(actualPic.render(w, h))
+      val b = use(expectedPic.render(w, h))
+      assertEquals(Core.norm(a.mat, b.mat, Core.NORM_INF), 0.0)
+    }.get
+
+  test("List-backed open, closed, dashed, and clipped paths render identically to Vector-backed paths"):
+    val pts = List(Point(8, 8), Point(52, 12), Point(44, 48), Point(12, 42))
+    val vecPts = pts.toVector
+    assertSamePixels(
+      Picture.polyline(pts).strokeColor(Color.White),
+      Picture.polyline(vecPts).strokeColor(Color.White),
+      64,
+      64
+    )
+    assertSamePixels(
+      Picture.polygon(pts).strokeColor(Color.White).noFill,
+      Picture.polygon(vecPts).strokeColor(Color.White).noFill,
+      64,
+      64
+    )
+    assertSamePixels(
+      Picture.polygon(pts).strokeDash(Dash(5, 4)).strokeColor(Color.Green).noFill,
+      Picture.polygon(vecPts).strokeDash(Dash(5, 4)).strokeColor(Color.Green).noFill,
+      64,
+      64
+    )
+    val twoPts = List(Point(10, 20), Point(50, 20))
+    assertSamePixels(
+      Picture.polygon(twoPts).strokeDash(Dash(6, 5)).strokeColor(Color.Red).noFill,
+      Picture.polygon(twoPts.toVector).strokeDash(Dash(6, 5)).strokeColor(Color.Red).noFill,
+      64,
+      40
+    )
+    val clippedPts = List(Point(-1e12, 16), Point(16, 16), Point(48, 32))
+    assertSamePixels(
+      Picture.polyline(clippedPts).strokeColor(Color.White),
+      Picture.polyline(clippedPts.toVector).strokeColor(Color.White),
+      64,
+      48
+    )
+
+  test("Chart.pie with List-backed values and palette renders identically to Vector-backed inputs"):
+    val values = List.fill(16)(1.0)
+    val palette = List(Color.White, Color.Red, Color.Green)
+    assertSamePixels(
+      Chart.pie(values, 80, 80, palette),
+      Chart.pie(values.toVector, 80, 80, palette.toVector),
+      80,
+      80
+    )
 
 class GraphicsPreconditionMessageTest extends munit.FunSuite:
 

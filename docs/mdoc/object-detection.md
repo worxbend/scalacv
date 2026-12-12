@@ -152,6 +152,7 @@ on the same footing with the exposed `given`:
 ```scala mdoc:compile-only
 import Cascades.given // given Releasable[CascadeClassifier]
 val custom = Managed(org.opencv.objdetect.CascadeClassifier("my-trained.xml"))
+custom.use(c => !c.empty())
 ```
 
 ### Detecting: the `detect` extension
@@ -427,9 +428,7 @@ val synthetic = Face(
   landmarks = Seq(Point(110, 90), Point(150, 90), Point(130, 110), Point(112, 140), Point(148, 140)),
   score = 0.99f
 )
-val annotated = canvas.markFaces(Seq(synthetic), color = Scalar.Green)
-val annotatedWidth = annotated.width
-annotated.close()
+val annotatedWidth = scala.util.Using.resource(canvas.markFaces(Seq(synthetic), color = Scalar.Green))(_.width)
 ```
 
 ```scala mdoc
@@ -456,29 +455,27 @@ the text is empty (but the corners still useful) when OpenCV located a symbol it
 It is self-contained — it builds and frees its own detector — so there is nothing to manage. Here
 is a full round-trip: encode a code, then decode it straight back, no fixture file needed:
 
-```scala mdoc:silent
+```scala mdoc
 import org.opencv.objdetect.QRCodeEncoder
 import org.opencv.imgproc.Imgproc
 import org.opencv.core.{Mat, Size => CvSize}
 
-val code = Mat()
-QRCodeEncoder.create().encode("scalacv: https://github.com/w0rxbend/scalacv", code)
+given Releasable[QRCodeEncoder] = Releasable.nativeHandle
 
-// The encoder emits a tiny 1-channel bitmap. Upscale it so the modules are detectable...
-val scaled = Mat()
-Imgproc.resize(code, scaled, CvSize(code.cols * 8, code.rows * 8), 0, 0, Imgproc.INTER_NEAREST)
+Managed.scope: own =>
+  val encoder = own(QRCodeEncoder.create())
+  val code    = own(Mat())
+  encoder.encode("scalacv: https://github.com/w0rxbend/scalacv", code)
 
-// ...and give it three channels, since detection expects a BGR image.
-val bgr = Mat()
-Imgproc.cvtColor(scaled, bgr, Imgproc.COLOR_GRAY2BGR)
-```
+  // The encoder emits a tiny 1-channel bitmap. Upscale it so the modules are detectable...
+  val scaled = own(Mat())
+  Imgproc.resize(code, scaled, CvSize(code.cols * 8, code.rows * 8), 0, 0, Imgproc.INTER_NEAREST)
 
-```scala mdoc
-Qr.detectAndDecode(bgr).map(_.text)
-```
+  // ...and give it three channels, since detection expects a BGR image.
+  val bgr = own(Mat())
+  Imgproc.cvtColor(scaled, bgr, Imgproc.COLOR_GRAY2BGR)
 
-```scala mdoc:invisible
-code.release(); scaled.release(); bgr.release()
+  Qr.detectAndDecode(bgr).map(_.text)
 ```
 
 An **empty** Mat is a programmer error and throws; an image with no QR code is simply an empty
@@ -533,24 +530,17 @@ border but **no quiet zone**, and the detector locates candidates by looking for
 *light* background — so it will not find the marker until you pad a white margin around it with
 `Core.copyMakeBorder`. With that, a full round-trip:
 
-```scala mdoc:silent
+```scala mdoc
 import org.opencv.core.{Core, Mat, Scalar => CvScalar}
 
 val dict = ArucoDictionary.Dict4x4_50
 
-// Render marker id 23, then add the white quiet zone the detector needs to find it.
-val marker = Aruco.generateMarker(dict, id = 23, sizePixels = 200)
-val bordered = Mat()
-Core.copyMakeBorder(marker.get, bordered, 40, 40, 40, 40, Core.BORDER_CONSTANT, CvScalar(255, 255, 255))
-marker.release()
-```
-
-```scala mdoc
-Aruco.detect(bordered, dict).map(_.id)
-```
-
-```scala mdoc:invisible
-bordered.release()
+Managed.scope: own =>
+  // Render marker id 23, then add the white quiet zone the detector needs to find it.
+  val marker   = own.adopt(Aruco.generateMarker(dict, id = 23, sizePixels = 200))
+  val bordered = own(Mat())
+  Core.copyMakeBorder(marker, bordered, 40, 40, 40, 40, Core.BORDER_CONSTANT, CvScalar(255, 255, 255))
+  Aruco.detect(bordered, dict).map(_.id)
 ```
 
 The id comes straight back. `detect` builds a fresh `ArucoDetector` per call (construction is

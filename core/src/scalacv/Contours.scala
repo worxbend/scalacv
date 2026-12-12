@@ -59,7 +59,8 @@ final case class Contour(points: Seq[Point]):
         maxX - minX + 1L <= Int.MaxValue && maxY - minY + 1L <= Int.MaxValue,
         s"boundingRect span exceeds Int.MaxValue: x=[$minX..$maxX], y=[$minY..$maxY]"
       )
-      withPoint2fMat(m => Rect.from(Cv.orThrow("boundingRect")(Imgproc.boundingRect(m))))
+      val computeRect: Mat => Rect = m => Rect.from(Cv.orThrow("boundingRect")(Imgproc.boundingRect(m)))
+      if isWholeRaster then withPointMat(computeRect) else withPoint2fMat(computeRect)
 
   /** Enclosed area in pixels, via the shoelace formula (`Imgproc.contourArea`).
     *
@@ -134,8 +135,11 @@ final case class Contour(points: Seq[Point]):
     val firstBad = points.indexWhere(p => !p.isFinite)
     require(firstBad < 0, s"$op: points($firstBad) must be finite, got ${points(firstBad)}")
 
+  private def isWholeRaster: Boolean =
+    points.forall(p => p.x.isWhole && p.y.isWhole && Preconditions.inRasterRange(p))
+
   private def hullIndices: IndexedSeq[Int] =
-    if points.forall(p => p.x.isWhole && p.y.isWhole && Preconditions.inRasterRange(p)) then
+    if isWholeRaster then
       withPointMat: m =>
         Managed(MatOfInt()).use: idx =>
           Cv.orThrow("convexHull")(Imgproc.convexHull(m, idx))
@@ -188,9 +192,9 @@ final case class Contour(points: Seq[Point]):
     */
   private lazy val cvPoints: Array[CvPoint] = points.iterator.map(_.toCv).toArray
 
-  /** Materialises the points as a native integer `MatOfPoint` for the duration of `f`, then frees it. Only
-    * for the one call whose Java binding accepts nothing else ([[convexHull]]): the copy truncates every
-    * coordinate toward zero.
+  /** Materialises the points as a native integer `MatOfPoint` for the duration of `f`, then frees it. Used by
+    * [[convexHull]] (whose Java binding accepts nothing else) and by [[boundingRect]] when all points are
+    * whole raster coordinates (avoiding Float32 rounding in `MatOfPoint2f` above `2^24`).
     */
   private def withPointMat[A](f: MatOfPoint => A): A =
     Managed(Mats.fillNative("Contour.points")(MatOfPoint())(_.fromArray(cvPoints*))).use(f)

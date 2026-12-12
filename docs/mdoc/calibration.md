@@ -99,15 +99,18 @@ frame, call `findCorners`, and only keep frames where it returns `Some`.
 ```scala mdoc:compile-only
 import scala.collection.mutable.ArrayBuffer
 
-val keep = ArrayBuffer.empty[Image]
-Camera.using(0) { cam =>
-  cam.foreach() { frame =>
-    Calibration.findCorners(frame, board) match
-      case Some(_) if keep.size < 15 => keep += frame.copy // a good view — bank a copy
-      case _                         => ()                 // no board (or enough already)
+Managed.scope: own =>
+  val keep = ArrayBuffer.empty[Image]
+  Camera.using(0) { cam =>
+    cam.foreach() { frame =>
+      Calibration.findCorners(frame, board) match
+        // `foreach` closes `frame` and any un-detached `.copy` when the callback returns;
+        // `.detach` escapes that per-frame scope, and `own.closing` closes `keep` at scope exit.
+        case Some(_) if keep.size < 15 => keep += own.closing(frame.copy.detach)
+        case _                         => () // no board (or enough already)
+    }
   }
-}
-// `keep` now holds up to 15 views spanning whatever angles you moved the board through.
+  // `keep` now holds up to 15 views spanning whatever angles you moved the board through.
 ```
 
 :::tip[Why `Option`, not `Either`?]
@@ -180,14 +183,10 @@ When too few views show the whole board the result is a
 exception, because how many boards a capture happened to catch is data, not a bug:
 
 ```scala mdoc
-{
-  val one = chessboard()
-  val out = Calibration.fromChessboard(Seq(one), board, minViews = 8) match
+scala.util.Using.resource(chessboard()): one =>
+  Calibration.fromChessboard(Seq(one), board, minViews = 8) match
     case Right(_)  => "calibrated"
     case Left(err) => s"failed: ${err.getMessage.take(40)}…"
-  one.close()
-  out
-}
 ```
 
 ## The camera model it produces

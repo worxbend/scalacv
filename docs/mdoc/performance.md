@@ -145,7 +145,7 @@ Perf claims in this repo are gated by a rule: **no optimization without a measur
 | `GraphicsAlphaBench` | `Graphics.alpha` cloning the whole Mat regardless of shape size | does the alpha tax scale with image size (waste) or shape size? |
 | `PictureBoundsBench` | repeated `beside` recomputing `bounds` — O(n²) layout | is quadratic layout slow at realistic N, or "cold"? |
 
-`BenchImages.hash` is the pixel-exact regression key: an optimization must produce a **bit-identical** hash, so a "faster" change that quietly alters output fails the gate. Absolute microseconds are machine-specific — the **deltas** reproduce.
+`PixelHash.of` is the pixel-exact regression key: an optimization must produce a **bit-identical** hash, so a "faster" change that quietly alters output fails the gate. Absolute microseconds are machine-specific — the **deltas** reproduce.
 
 ## Measuring memory (do it right)
 
@@ -197,7 +197,7 @@ For a **single sequential** pipeline, OpenCV's internal threading is usually the
 | copy every video frame you only read | `Video.frames` (borrowed) | zero per-frame allocation |
 | watch `Pointer.totalBytes()` for leaks | set `maxPhysicalBytes`, snapshot RSS | `totalBytes()` can't see `fastMalloc` |
 | fan pipelines across threads | cap `OMP`/`OPENBLAS`/`setNumThreads` | inner + outer pools oversubscribe |
-| claim a speedup | show a bench delta + identical `BenchImages.hash` | micros are machine-specific; deltas reproduce |
+| claim a speedup | show a bench delta + identical `PixelHash.of` | micros are machine-specific; deltas reproduce |
 
 ## Next
 

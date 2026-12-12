@@ -233,5 +233,40 @@ class OpenCvLoaderTest extends munit.FunSuite:
         List(real.toFile.getName)
       )
 
+  test("collectLibs walks subdirectories and keeps libraries when root is null"):
+    withTempTree: dir =>
+      val sub = Files.createDirectory(dir.resolve("sub"))
+      val lib = Files.createFile(sub.resolve("libopencv_core.so.413"))
+      assertEquals(
+        OpenCv.collectLibs(null, dir.toFile).map(_.getName),
+        List(lib.toFile.getName)
+      )
+
+  test("collectLibs drops directories and libraries when root canonicalization fails"):
+    withTempTree: dir =>
+      val sub = Files.createDirectory(dir.resolve("sub"))
+      Files.createFile(sub.resolve("libopencv_core.so.413")): Unit
+      val failingRoot = new CanonicalFailure(dir.toString, new IOException("denied"))
+      assertEquals(OpenCv.collectLibs(failingRoot, dir.toFile), Seq.empty)
+
+  test("collectLibs canonicalizes root once across subdirectories and libraries"):
+    withTempTree: dir =>
+      val root = Files.createDirectory(dir.resolve("linux-x86_64"))
+      val sub = Files.createDirectory(root.resolve("sub"))
+      val core = Files.createFile(root.resolve("libopencv_core.so.413"))
+      val imgproc = Files.createFile(sub.resolve("libopencv_imgproc.so.413"))
+      val countingRoot = new CountingCanonicalFile(root.toString)
+      assertEquals(
+        OpenCv.collectLibs(countingRoot, root.toFile).map(_.getName).sorted,
+        List(core.toFile.getName, imgproc.toFile.getName).sorted
+      )
+      assertEquals(countingRoot.canonicalCalls, 1)
+
   private final class CanonicalFailure(path: String, failure: IOException) extends File(path):
     override def getCanonicalPath: String = throw failure
+
+  private final class CountingCanonicalFile(path: String) extends File(path):
+    var canonicalCalls: Int = 0
+    override def getCanonicalPath: String =
+      canonicalCalls += 1
+      super.getCanonicalPath

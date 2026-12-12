@@ -160,6 +160,10 @@ class DnnTest extends munit.FunSuite:
       val e =
         intercept[IllegalArgumentException](Dnn.blobFromImage(src, size = Some(Size(0.5, 0.5))).release())
       assert(e.getMessage.contains("0x0"), e.getMessage)
+      val over = intercept[IllegalArgumentException](
+        Dnn.blobFromImage(src, size = Some(Size(10, Int.MaxValue.toDouble + 1))).release()
+      )
+      assert(over.getMessage.contains("Int.MaxValue"), over.getMessage)
 
   // ------------------------------------------------------------------ forward
 

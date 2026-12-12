@@ -90,7 +90,8 @@ Using a handle after a transform has spent it throws — in Scala, before anythi
 ```scala mdoc:crash
 val img = scene()
 val g = img.gray   // consumes img
-img.width          // img is spent: this throws IllegalStateException, it does not read freed memory
+try img.width      // img is spent: this throws IllegalStateException, it does not read freed memory
+finally g.close()
 ```
 
 :::note[Why it throws instead of crashing]
@@ -107,12 +108,9 @@ To feed one image into two chains, take a [`copy`](#branching-with-copy) first.
 Queries only read, so the image is still yours afterwards:
 
 ```scala mdoc
-val img = scene()
-(img.width, img.height, img.channels)
-```
-
-```scala mdoc:invisible
-img.close()
+scala.util.Using.resource(scene()) { img =>
+  (img.width, img.height, img.channels)
+}
 ```
 
 The full set of queries:
@@ -154,16 +152,16 @@ The fix is to decide *before* the terminal runs: check the destination up front,
 the original alive for the second attempt.
 
 ```scala mdoc:compile-only
-val source = scene()
-
-// Spend a *copy* on the write, so that a failure still leaves an image to fall back on.
-val written: Either[CvError, Unit] = source.copy.write("out/edges.png")
-
 val fallbackBytes: Option[Array[Byte]] =
-  if written.isRight then
-    source.close()                     // the file is on disk; release the spare we were holding
-    None
-  else source.bytes(".png").toOption   // the write failed — `source` is untouched, so encode in memory
+  scala.util.Using.resource(scene()) { source =>
+    // Spend a *copy* on the write, so that a failure still leaves an image to fall back on.
+    val written: Either[CvError, Unit] = source.copy.write("out/edges.png")
+
+    if written.isRight then
+      source.close()                     // the file is on disk; release the spare we were holding
+      None
+    else source.bytes(".png").toOption   // the write failed — `source` is untouched, so encode in memory
+  }
 ```
 :::
 
@@ -191,8 +189,8 @@ Image.decode(bytesFromSomewhere)   // from an in-memory image file (HTTP body, B
 ```
 
 ```scala mdoc:silent
-Image.blank(width = 320, height = 240)                  // a black canvas
-Image.blank(64, 64, color = Scalar.White, channels = 1) // a white 1-channel canvas
+Image.blank(width = 320, height = 240).close()                  // a black canvas
+Image.blank(64, 64, color = Scalar.White, channels = 1).close() // a white 1-channel canvas
 ```
 
 Both `read` and `decode` return `Either` because the outside world is where things go wrong — a missing
@@ -340,16 +338,18 @@ The catalog — `Filter.all` enumerates every one, handy for a contact sheet:
 The self-contained detectors need nothing from you — they build and free their own machinery:
 
 ```scala mdoc
-scene().qrCodes.size          // Seq[QrCode]
+scala.util.Using.resource(scene())(_.qrCodes.size)          // Seq[QrCode]
 ```
 
 `arucoMarkers(dictionary)` and `contours(...)` work the same way. `contours` is a *query*, so the image
 stays alive and you can draw the contours straight back onto it:
 
 ```scala mdoc:silent
-val binary = scene().gray.threshold(128)   // a binary image
-val found  = binary.contours()             // query: borrows, `binary` still alive
-val drawn  = binary.drawContours(found, Scalar.Red, Thickness.Filled).bytes(".png")
+val found = scala.util.Using.resource(scene().gray.threshold(128)) { binary =>
+  val contours = binary.contours() // query: borrows, `binary` still alive
+  val drawn    = binary.drawContours(contours, Scalar.Red, Thickness.Filled).bytes(".png")
+  contours
+}
 ```
 
 ```scala mdoc
@@ -443,10 +443,12 @@ scene().drawCrosshair(Point(80, 60)).close()
 mask is *borrowed* — `applyMask` does not consume it, so close it yourself.
 
 ```scala mdoc:silent
-val src        = scene()
-val mask       = src.copy.toHsv.inRange(Scalar(0, 0, 200), Scalar(180, 40, 255)) // bright pixels
-val onlyBright = src.applyMask(mask).bytes(".png")  // `src` consumed, `mask` borrowed
-mask.close()                                        // the borrowed mask is ours to free
+val onlyBright: Either[CvError, Array[Byte]] =
+  scala.util.Using.Manager { use =>
+    val src  = use(scene())
+    val mask = use(src.copy.toHsv.inRange(Scalar(0, 0, 200), Scalar(180, 40, 255))) // bright pixels
+    src.applyMask(mask).bytes(".png") // `src` consumed, `mask` borrowed and closed by Manager
+  }.get
 ```
 
 `blend` mixes two images of the same size and type. It computes
@@ -460,9 +462,10 @@ and 30% of the overlay. It defaults to `0.5`, an even mix, and a value outside `
 with an `IllegalArgumentException`.
 
 ```scala mdoc:silent
-val overlay   = Image.blank(160, 120, Scalar.White)                 // same size and type as scene()
-val washedOut = scene().blend(overlay, weight = 0.7).bytes(".png")  // 70% scene, 30% white
-overlay.close()                                                     // borrowed, so ours to free
+val washedOut: Either[CvError, Array[Byte]] =
+  scala.util.Using.resource(Image.blank(160, 120, Scalar.White)) { overlay => // same size and type as scene()
+    scene().blend(overlay, weight = 0.7).bytes(".png") // 70% scene, 30% white; overlay borrowed and closed
+  }
 ```
 
 :::warning[A borrowed mask is yours to close]
@@ -503,10 +506,14 @@ val crowdFaces: Either[CvError, Int] =
 Move semantics forbid using one image twice — so when you genuinely need to, take an independent deep copy:
 
 ```scala mdoc:silent
-val base   = scene()
-val branch = base.copy
-val a = base.gray.bytes(".png")             // consumes base
-val b = branch.canny(80, 160).bytes(".png") // consumes the copy
+val (a, b) = scala.util.Using.Manager { use =>
+  val base   = use(scene())
+  val branch = use(base.copy)
+  (
+    base.gray.bytes(".png"),             // consumes base
+    branch.canny(80, 160).bytes(".png")  // consumes the copy
+  )
+}.get
 ```
 
 :::tip[`copy` is the one deliberate pixel copy]
@@ -563,16 +570,16 @@ See [/notebooks](/notebooks) for using this in an interactive session.
 call or mid-level extension op that `Image` does not wrap; the image stays yours:
 
 ```scala mdoc:silent
-val img2 = scene()
+val (mean, sharpenedBytes) = scala.util.Using.resource(scene()) { img2 =>
+  // A raw org.opencv.* call on the borrowed Mat — the image still owns it.
+  val m = org.opencv.core.Core.mean(img2.mat)
 
-// A raw org.opencv.* call on the borrowed Mat — the image still owns it.
-val mean = org.opencv.core.Core.mean(img2.mat)
+  // Or a mid-level extension op, which returns an owned Managed[Mat]:
+  val bytes: Either[CvError, Array[Byte]] =
+    img2.mat.gaussianBlur(Size(3, 3)).use(Images.encode(_, ".png"))
 
-// Or a mid-level extension op, which returns an owned Managed[Mat]:
-val sharpenedBytes: Either[CvError, Array[Byte]] =
-  img2.mat.gaussianBlur(Size(3, 3)).use(Images.encode(_, ".png"))
-
-img2.close()
+  (m, bytes)
+}
 ```
 
 And `managed` hands the whole `Managed[Mat]` over when you want to manage the lifetime directly — this is a

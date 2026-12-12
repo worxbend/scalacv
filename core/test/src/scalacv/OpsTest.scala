@@ -351,6 +351,10 @@ class OpsTest extends munit.FunSuite:
       val e = intercept[IllegalArgumentException](colour.resize(Size(0.5, 0.5)))
       assert(e.getMessage.contains("1x1"), e.getMessage)
 
+  test("resize rejects a target exceeding Int.MaxValue pixels"):
+    withImages: (colour, _) =>
+      rejects("Int.MaxValue")(colour.resize(Size(Int.MaxValue.toDouble + 1, 10)))
+
   test("scaled applies independent x and y factors"):
     withImages: (colour, _) =>
       scoped: use =>

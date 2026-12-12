@@ -50,7 +50,7 @@ final class ObjectTracker private (
   private final class Trk(
       val id: Int,
       val kalman: Kalman,
-      // Its width and height are the track's size: predict re-centres the box, keeping both.
+      var size: (Int, Int),
       var box: Rect,
       var hits: Int,
       var age: Int,
@@ -114,7 +114,7 @@ final class ObjectTracker private (
   private def predictTracks(): Unit =
     tracks.foreach: t =>
       val c = t.kalman.predict()
-      t.box = ObjectTracker.centeredRect(c, t.box.width, t.box.height)
+      t.box = ObjectTracker.centeredRect(c, t.size)
       t.age += 1
       t.timeSinceUpdate += 1
 
@@ -123,6 +123,7 @@ final class ObjectTracker private (
       val det = detections(di)
       val t = tracks(ti)
       t.kalman.correct(ObjectTracker.center(det)): Unit
+      t.size = (det.width, det.height)
       t.box = det
       t.hits += 1
       t.timeSinceUpdate = 0
@@ -136,6 +137,7 @@ final class ObjectTracker private (
         tracks += Trk(
           id = nextId,
           kalman = Kalman.point(ObjectTracker.center(det)),
+          size = (det.width, det.height),
           box = det,
           hits = 1,
           age = 0,
@@ -217,9 +219,14 @@ object ObjectTracker:
 
   private def center(r: Rect): Point = Point(r.x + r.width / 2.0, r.y + r.height / 2.0)
 
-  private def centeredRect(c: Point, width: Int, height: Int): Rect =
+  private def centeredRect(c: Point, size: (Int, Int)): Rect =
     def clampInt(v: Long): Int = math.max(Int.MinValue.toLong, math.min(Int.MaxValue.toLong, v)).toInt
-    Rect(clampInt(math.round(c.x - width / 2.0)), clampInt(math.round(c.y - height / 2.0)), width, height)
+    Rect(
+      clampInt(math.round(c.x - size._1 / 2.0)),
+      clampInt(math.round(c.y - size._2 / 2.0)),
+      size._1,
+      size._2
+    )
 
   /** Intersection-over-union of two boxes: 0 when disjoint, 1 when identical. */
   private[scalacv] def iou(a: Rect, b: Rect): Double =

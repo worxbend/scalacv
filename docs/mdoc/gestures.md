@@ -145,7 +145,7 @@ compile-only — `handNet` is a `Net` you loaded with `Dnn.fromOnnx`:
 ```scala mdoc:compile-only
 Dnn.fromOnnx("models/hand_landmark.onnx").flatMap { managedNet =>
   managedNet.use { net =>
-    Image.read("hand.jpg").flatMap { img =>
+    Image.reading("hand.jpg") { img =>
       val gesture =
         Dnn.blobFromImage(img.mat, size = Some(Size(224, 224)), swapRB = true).use { blob =>
           Dnn.forward(net, blob).use { out =>
@@ -159,7 +159,7 @@ Dnn.fromOnnx("models/hand_landmark.onnx").flatMap { managedNet =>
           }
         }
       img.drawText(gesture.toString, Point(10, 30), Scalar.Green).write("gesture.png")
-    }
+    }.flatten
   }
 }
 ```
@@ -254,7 +254,7 @@ Dnn.fromOnnx("models/asl_fingerspelling.onnx").flatMap { managedSignNet =>
   managedSignNet.use { signNet =>
     Dnn.fromOnnx("models/hand_landmark.onnx").flatMap { managedHand =>
       managedHand.use { handModel =>
-        Image.read("letter.jpg").map { img =>
+        Image.reading("letter.jpg") { img =>
           Dnn.blobFromImage(img.mat, size = Some(Size(224, 224)), swapRB = true).use { blob =>
             Dnn.forward(handModel, blob).use { out =>
               val pose = PoseEstimator.decode(out, img.size, KeypointLayout.Regression, PoseTopology.Hand21)

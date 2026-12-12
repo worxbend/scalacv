@@ -163,6 +163,8 @@ class PoseTest extends munit.FunSuite:
     assertEquals(pose.confident(0.3f).map(_.name), Seq("a", "b"))
     // edge (0,1) survives (both confident); edge (1,2) drops (c is not confident)
     assertEquals(pose.bones(0.3f), Seq((Point(0, 0), Point(10, 0))))
+    rejects("minScore cannot be NaN")(pose.confident(Float.NaN))
+    rejects("minScore cannot be NaN")(pose.bones(Float.NaN))
 
   test("head pose converges on a frontal face and reports it as roughly centred"):
     HeadPose.estimate(frontalFace(FrameWidth / 2.0, FrameHeight / 2.0), FrameSize) match

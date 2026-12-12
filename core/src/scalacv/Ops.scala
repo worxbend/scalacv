@@ -246,13 +246,7 @@ extension (self: Mat)
     *   if `size` truncates to less than 1x1 pixel.
     */
   def resize(size: Size, interpolation: Interpolation = Interpolation.Linear): Managed[Mat] =
-    require(
-      size.width <= Int.MaxValue && size.height <= Int.MaxValue,
-      s"resize target exceeds Int.MaxValue pixels, got $size"
-    )
-    val w = size.width.toInt
-    val h = size.height.toInt
-    require(w > 0 && h > 0, s"resize needs a target of at least 1x1 pixel; $size truncates to ${w}x$h")
+    Preconditions.requirePositiveRasterSize("resize", size, "target")
     Mats.produce("resize"):
       Imgproc.resize(self, _, size.toCv, 0, 0, interpolation.cvValue)
 
@@ -641,6 +635,19 @@ private[scalacv] enum Canvas:
   * call (recorded in Deskew.scala's header) is that one shared rotation beats two copies of the same geometry
   * drifting apart.
   */
+private[scalacv] def warpAboutCenter(
+    src: Mat,
+    degrees: Double,
+    scale: Double,
+    expandCanvas: Boolean,
+    interpolation: Interpolation,
+    border: BorderType,
+    color: Scalar,
+    op: String
+): Managed[Mat] =
+  val canvas = if expandCanvas then Canvas.Expand else Canvas.KeepFrame
+  warpAboutCenter(src, degrees, scale, canvas, interpolation, border, color, op)
+
 private[scalacv] def warpAboutCenter(
     src: Mat,
     degrees: Double,

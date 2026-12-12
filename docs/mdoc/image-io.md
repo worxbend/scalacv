@@ -291,9 +291,9 @@ releases, `Image.decode(bytes)` reads back:
 
 ```scala mdoc:compile-only
 for
-  png  <- Image.read("photo.jpg").flatMap(_.gray.bytes(".png"))
-  back <- Image.decode(png)
-yield back.width
+  png   <- Image.read("photo.jpg").flatMap(_.gray.bytes(".png"))
+  width <- Image.decode(png).map(back => scala.util.Using.resource(back)(_.width))
+yield width
 ```
 
 ```scala mdoc:invisible
@@ -316,7 +316,7 @@ even if the body already consumed it, and even on an exception. Failure inside t
 `Left` rather than escaping the `Either`:
 
 ```scala mdoc:compile-only
-Image.reading("photo.jpg")(_.gray.canny(80, 160).write("edges.png"))
+Image.reading("photo.jpg")(_.gray.canny(80, 160).write("edges.png")).flatten
 ```
 
 `Image.decode(bytes)` mirrors it for in-memory input, and `Image.bytes(".png")` mirrors `encode` on the

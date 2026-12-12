@@ -65,11 +65,11 @@ Once velocity is learned, a bare `predict` reaches beyond the last reading — t
 going" property in one Boolean:
 
 ```scala mdoc:silent
-val sm = Kalman.point(Point(0, 0))
-val readings = Seq(10.0, 19.0, 31.0, 39.0, 51.0) // noisy, roughly +10 per step
-readings.foreach { x => sm.predict(); sm.correct(Point(x, 0)) }
-val extrapolated = sm.predict().x // one step past the last reading
-sm.close()
+val extrapolated = scala.util.Using.resource(Kalman.point(Point(0, 0))) { sm =>
+  val readings = Seq(10.0, 19.0, 31.0, 39.0, 51.0) // noisy, roughly +10 per step
+  readings.foreach { x => sm.predict(); sm.correct(Point(x, 0)) }
+  sm.predict().x // one step past the last reading
+}
 ```
 
 ```scala mdoc
@@ -228,10 +228,11 @@ readily tracks are formed, matched, and dropped:
 reported until it has been matched enough times.
 
 ```scala mdoc:silent
-val confirming = ObjectTracker.create(minHits = 2)
-val firstReport = confirming.update(Seq(Rect(10, 10, 20, 20))) // 1 hit — tracked, not yet confirmed
-val secondReport = confirming.update(Seq(Rect(12, 10, 20, 20))) // 2 hits — confirmed now
-confirming.close()
+val (firstReport, secondReport) = scala.util.Using.resource(ObjectTracker.create(minHits = 2)) { confirming =>
+  val r1 = confirming.update(Seq(Rect(10, 10, 20, 20))) // 1 hit — tracked, not yet confirmed
+  val r2 = confirming.update(Seq(Rect(12, 10, 20, 20))) // 2 hits — confirmed now
+  (r1, r2)
+}
 ```
 
 ```scala mdoc
@@ -247,13 +248,13 @@ transform it **consumes** the receiver and returns the annotated image — take 
 first if you need the original afterwards.
 
 ```scala mdoc:compile-only
-val liveTracker = ObjectTracker.create()
-Image.reading("frame.png"): frame =>
-  // Detections from whatever source — here, contour boxes from a threshold on a throwaway copy.
-  val detections = frame.copy.gray.threshold(128).contours().map(_.boundingRect)
-  val tracks = liveTracker.update(detections)
-  frame.drawTracks(tracks).write("annotated.png")
-liveTracker.close()
+scala.util.Using.resource(ObjectTracker.create()) { liveTracker =>
+  Image.reading("frame.png"): frame =>
+    // Detections from whatever source — here, contour boxes from a threshold on a throwaway copy.
+    val detections = scala.util.Using.resource(frame.copy.gray.threshold(128))(_.contours().map(_.boundingRect))
+    val tracks = liveTracker.update(detections)
+    frame.drawTracks(tracks).write("annotated.png")
+}
 ```
 
 `drawTracks` takes an optional `color` (defaults to `Scalar.Green`); see [Drawing](/drawing) for the full
@@ -278,19 +279,19 @@ because they need no model — see [Motion detection](/motion-detection) for the
 [Video & Camera](/video) for the frame loop:
 
 ```scala mdoc:compile-only
-val motion = MotionDetector.backgroundSubtraction(minArea = 300)
-val counter = ObjectTracker.create(iouThreshold = 0.2, maxAge = 10)
+scala.util.Using.Manager { use =>
+  val motion  = use(MotionDetector.backgroundSubtraction(minArea = 300))
+  val counter = use(ObjectTracker.create(iouThreshold = 0.2, maxAge = 10))
 
-Camera.usingFile("http://esp32-cam.local:81/stream") { cam =>
-  cam.foreach() { frame =>
-    val boxes = motion.detect(frame).regions // detect: what moved, where
-    val tracks = counter.update(boxes)       // track: stitch into stable ids
-    frame.copy.drawTracks(tracks).write("out.png")
+  Camera.usingFile("http://esp32-cam.local:81/stream") { cam =>
+    cam.foreach() { frame =>
+      val boxes = motion.detect(frame).regions // detect: what moved, where
+      val tracks = counter.update(boxes)       // track: stitch into stable ids
+      frame.copy.drawTracks(tracks).write("out.png")
+    }
   }
-}
-motion.close()
-counter.close()
-println(s"${counter.count} distinct objects passed")
+  println(s"${counter.count} distinct objects passed")
+}.get
 ```
 
 :::note[Ownership recap]

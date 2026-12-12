@@ -478,10 +478,15 @@ def freshest(cam: Camera, extra: Int): Option[Managed[Mat]] =
   if !got then None
   else
     val frame = Mat()
-    if cam.capture.retrieve(frame) && !frame.empty() then Some(Managed(frame))
-    else
-      frame.release()
-      None
+    try
+      if cam.capture.retrieve(frame) && !frame.empty() then Some(Managed(frame))
+      else
+        frame.release()
+        None
+    catch
+      case e: Throwable =>
+        frame.release()
+        throw e
 ```
 
 The caveat is the reason this is not a general answer: **`grab` blocks exactly like `read` when the
@@ -523,11 +528,13 @@ import scala.concurrent.duration.*
 // Right: a network source, where a read that never returns is the failure mode you actually face.
 val networkCam: Either[CvError, Camera] =
   Camera.openFile("rtsp://camera.local/stream", CaptureOptions.withTimeout(5.seconds))
+networkCam.foreach(_.close())
 
 // Wasteful: V4L2, AVFoundation and the built-in MJPEG reader ignore the read timeout, and the open
 // carrying the parameters may fail outright and have to be retried without them.
 val localCam: Either[CvError, Camera] =
   Camera.open(0, CaptureOptions.withTimeout(5.seconds))
+localCam.foreach(_.close())
 ```
 
 ## Shutting down a capture loop
@@ -578,18 +585,19 @@ what `Camera.usingFile`'s `finally` does for you inside `captureInto`.
 
 ### What ZIO does and does not change
 
-The [ZIO module](/zio) is the only path in the library that even attempts interruption:
-`frameStream` wraps its read in `ZIO.attemptBlockingInterrupt`. It is worth being clear about what
-that buys, because it is less than it sounds:
+The [ZIO module](/zio) runs its blocking calls on ZIO's blocking pool rather than a caller thread:
+`frameStream` wraps its read in `ZIO.attemptBlocking` (not `attemptBlockingInterrupt`, because a thread
+inside OpenCV's native `read` never observes a JVM `Thread.interrupt()` anyway). It is worth being clear
+about what that buys, because it is less than people assume:
 
 - **It does buy you** a blocked read parked on ZIO's *blocking* pool instead of the CPU-sized compute
   executor, so a wedged camera cannot starve the fibers doing your real work; and a `Scope` that
-  releases the buffer, the capture and the exception-mode restore on failure and interruption as
-  well as success.
-- **It does not buy you** cancellation. `attemptBlockingInterrupt` delivers a JVM
-  `Thread.interrupt()`, and a thread inside OpenCV's native read never observes one. Interrupting
-  the stream, or closing the scope around it, takes effect only once the in-flight read returns by
-  itself — the module's own documentation says so.
+  releases the buffer, the capture and the exception-mode restore on failure and interruption once that
+  read finishes.
+- **It does not buy you** cancellation. `attemptBlocking` does not interrupt the thread, and even a
+  JVM `Thread.interrupt()` is ignored inside OpenCV's native `read`. Interrupting the stream, or closing
+  the scope around it, takes effect only once the in-flight read returns by itself — the module's own
+  documentation says so.
 
 The honest summary is that nothing anywhere cancels a blocked `read`. Bound it at the source, or
 plan for a thread that may not come back.

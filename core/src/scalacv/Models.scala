@@ -36,6 +36,9 @@ import scala.util.Using
   * wrong, of course — but "SHA-256 mismatch" invites the reader to suspect tampering, whereas "expected
   * 232589 bytes, got 131" says what actually happened. It is also checked first, so it costs one `stat`
   * rather than a full digest of a file that was never the model.
+  *
+  * [[ModelSpec.apply]] and [[ModelSpec.unverified]] copy `urls` into a `Vector`, so a `Seq` over mutable
+  * storage (such as `ArraySeq.unsafeWrapArray`) cannot be edited after construction.
   */
 final case class ModelSpec private (
     fileName: String,
@@ -64,7 +67,7 @@ object ModelSpec:
       sha256: String,
       sizeBytes: Option[Long] = None
   ): ModelSpec =
-    new ModelSpec(fileName, urls, Some(sha256), sizeBytes)
+    new ModelSpec(fileName, urls.toVector, Some(sha256), sizeBytes)
 
   /** A spec with **no** integrity check — the explicit opt-out for a model with no pinned checksum. The bytes
     * are trusted as-is, so a corrupt or tampered download loads without complaint. Prefer [[apply]].
@@ -73,7 +76,7 @@ object ModelSpec:
     *   if `fileName` or `urls` is empty.
     */
   def unverified(fileName: String, urls: Seq[String]): ModelSpec =
-    new ModelSpec(fileName, urls, None, None)
+    new ModelSpec(fileName, urls.toVector, None, None)
 
 /** A small registry and downloader for the model files scalacv's detectors need. It is *the* downloader:
   * `scalacv.vision.FaceDetect.downloadModel` is a one-line alias for `fetch(FaceDetect.modelSpec, into)`.
@@ -363,7 +366,8 @@ object Models:
               pending.cancel(true): Unit
               throw interrupted
             case failed: ExecutionException => throw Option(failed.getCause).getOrElse(failed)
-        if response.statusCode() >= 400 then throw IOException(s"HTTP ${response.statusCode()} from $url")
+        val code = response.statusCode()
+        if code < 200 || code >= 300 then throw IOException(s"HTTP $code from $url")
       case _ =>
         Using.resource(uri.toURL.openStream())(in =>
           Files.copy(in, tmp, StandardCopyOption.REPLACE_EXISTING): Unit

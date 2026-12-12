@@ -454,7 +454,7 @@ priority order and uses the first that can read the source.
 
 :::warning[Naming a backend can turn a working open into a failing one]
 A backend that is not compiled into the OpenCV build on your classpath cannot open anything, so
-forcing it makes `open` fail. The bytedeco 4.13.0 builds do not all carry the same set. This is a
+forcing it makes `open` fail. The bytedeco 4.14.0 builds do not all carry the same set. This is a
 portability lever, not a tuning knob — leave it `Any` unless you have a concrete reason.
 :::
 

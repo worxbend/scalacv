@@ -6,7 +6,7 @@ here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 typst="${TYPST:-$(command -v typst || echo "$HOME/.local/bin/typst")}"
 target="$1"
 tmp="$(mktemp -d)"
-trap 'rm -rf "$tmp"' EXIT
+trap 'rm -rf "$tmp" "$here/.check.typ"' EXIT
 cat > "$here/.check.typ" <<TYP
 #import "lib/book.typ": *
 #show: book.with(title: "check", subtitle: "check", author: "check", version: "check", front: [])

@@ -28,7 +28,33 @@ class FaceDetectDecodeTest extends munit.FunSuite:
     intercept[CvError.NativeCall](decodeRow(row))
 
   test("a row with a non-finite box origin or extent is a NativeCall"):
-    for column <- 0 until 4; bad <- Seq(Float.NaN, Float.PositiveInfinity) do
+    for column <- 0 until 4; bad <- Seq(Float.NaN, Float.PositiveInfinity, Float.NegativeInfinity) do
       val row = wellFormedRow
       row(column) = bad
       intercept[CvError.NativeCall](decodeRow(row))
+
+  test("a row with a non-finite landmark or score is a NativeCall"):
+    for column <- 4 until FaceDetect.ResultColumns; bad <- Seq(Float.NaN, Float.PositiveInfinity) do
+      val row = wellFormedRow
+      row(column) = bad
+      intercept[CvError.NativeCall](decodeRow(row))
+
+  test("a row whose box coordinate or extent overflows Int on rounding is a NativeCall"):
+    val overflowOrigin = Seq(1e20f, -1e20f, 2147483648.0f, Math.nextDown(-2147483648.0f))
+    for column <- 0 until 2; bad <- overflowOrigin do
+      val row = wellFormedRow
+      row(column) = bad
+      intercept[CvError.NativeCall](decodeRow(row))
+    for column <- 2 until 4; bad <- Seq(1e20f, 2147483648.0f) do
+      val row = wellFormedRow
+      row(column) = bad
+      intercept[CvError.NativeCall](decodeRow(row))
+
+  test("a row with boundary Int-representable box coordinates decodes without saturating"):
+    val row = wellFormedRow
+    val maxFloatInInt = Math.nextDown(2147483648.0f)
+    row(0) = Int.MinValue.toFloat
+    row(1) = maxFloatInInt
+    row(2) = 0f
+    row(3) = 10f
+    assertEquals(decodeRow(row).map(_.box), Seq(Rect(Int.MinValue, maxFloatInInt.round, 0, 10)))

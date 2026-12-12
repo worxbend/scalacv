@@ -84,13 +84,14 @@ class CamFaceDetect extends Application:
       cascade: Managed[CascadeClassifier],
       view: ImageView
   ): Unit =
-    Video.frames(capture) { frames =>
-      if frames.hasNext then
-        val frame = frames.next().mat
-        val faces = frame.detect(cascade.get)
-        for f <- faces do frame.drawRect(f, Scalar.Green, Thickness.Stroke(2))
-        view.setImage(toFxImage(frame))
-    }
+    Video.framesCopied(capture): frames =>
+      frames
+        .nextOption()
+        .foreach: owned =>
+          owned.use: frame =>
+            val faces = frame.detect(cascade.get)
+            for f <- faces do frame.drawRect(f, Scalar.Green, Thickness.Stroke(2))
+            view.setImage(toFxImage(frame))
 
   /** Encodes an OpenCV Mat to a JavaFX Image through PNG bytes — no SwingFXUtils, no AWT. */
   private def toFxImage(mat: Mat): Image =

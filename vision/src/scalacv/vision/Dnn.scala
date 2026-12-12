@@ -128,17 +128,7 @@ object Dnn:
       mean.v0.isFinite && mean.v1.isFinite && mean.v2.isFinite && mean.v3.isFinite,
       s"Dnn.blobFromImage needs a finite mean, got $mean"
     )
-    require(
-      size.forall(s =>
-        s.width.isFinite && s.height.isFinite && s.width <= Int.MaxValue && s.height <= Int.MaxValue
-      ),
-      s"Dnn.blobFromImage needs a finite size within Int range, got $size"
-    )
-    require(
-      size.forall(s => s.width.toInt > 0 && s.height.toInt > 0),
-      "Dnn.blobFromImage needs a size of at least one whole pixel each way, or None to keep the source's; " +
-        s"got ${size.fold("None")(s => s"${s.width.toInt}x${s.height.toInt}")} after truncation"
-    )
+    size.foreach(Preconditions.requirePositiveRasterSize("Dnn.blobFromImage", _))
     // Size(0, 0) is OpenCV's spelling of "do not resize"; `require` above keeps a caller from reaching it
     // by accident (including through a sub-pixel Size that truncates to it), and None reaches it on purpose.
     val target = size.fold(CvSize(0, 0))(_.toCv)

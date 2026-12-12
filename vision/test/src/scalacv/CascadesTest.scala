@@ -1,5 +1,8 @@
 package scalacv
 
+import java.io.{File, IOException, InterruptedIOException}
+import java.lang.reflect.InvocationTargetException
+import java.nio.channels.ClosedByInterruptException
 import java.nio.charset.StandardCharsets
 
 import scala.util.Using
@@ -168,3 +171,36 @@ class CascadesTest extends munit.FunSuite:
         assertEquals(filtered, Seq.empty[Rect])
         // detectHaar borrows the image: it must still be readable afterwards.
         assertEquals((image.width, image.height), (400, 400))
+
+  test("resolveOn propagates interrupt-shaped IOExceptions and restores the interrupt flag"):
+    val resolveWith = Cascades.getClass.getDeclaredMethod(
+      "resolveWith",
+      classOf[String],
+      classOf[CascadeName],
+      classOf[Function1[?, ?]]
+    )
+    resolveWith.setAccessible(true)
+    def invokeWith(extract: String => File | Null): Either[CvError, File] =
+      try
+        resolveWith
+          .invoke(Cascades, "linux-x86_64", CascadeName.FrontalFaceAlt, extract)
+          .asInstanceOf[Either[CvError, File]]
+      catch case e: InvocationTargetException => throw e.getCause
+
+    val closed = new ClosedByInterruptException
+    val blocked = new InterruptedIOException("blocked")
+    try
+      val observedClosed = intercept[ClosedByInterruptException](invokeWith(_ => throw closed))
+      assert(observedClosed eq closed)
+      assert(Thread.currentThread().isInterrupted)
+      Thread.interrupted(): Unit
+
+      val observedBlocked = intercept[InterruptedIOException](invokeWith(_ => throw blocked))
+      assert(observedBlocked eq blocked)
+      assert(Thread.currentThread().isInterrupted)
+      Thread.interrupted(): Unit
+
+      val failed = invokeWith(_ => throw new IOException("disk full"))
+      assert(!Thread.currentThread().isInterrupted)
+      assert(failed.left.toOption.exists(_.isInstanceOf[CvError.LoadFailed]))
+    finally Thread.interrupted(): Unit

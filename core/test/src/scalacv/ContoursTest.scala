@@ -203,6 +203,20 @@ class ContoursTest extends munit.FunSuite:
     val e = intercept[IllegalArgumentException](Contour(Seq(Point(0, 0), Point(Double.NaN, 1))).convexHull)
     assert(e.getMessage.contains("points(1)"), e.getMessage)
 
+  test("boundingRect preserves exact int32 coordinates above Float32 precision (2^24) and at Int.MaxValue"):
+    val aboveFloat24 = Contour(Seq(Point(0, 0), Point(20_000_001, 0)))
+    assertEquals(aboveFloat24.boundingRect, Rect(0, 0, 20_000_002, 1))
+
+    val oddBoxAboveFloat24 =
+      Contour(Seq(Point(20_000_001, 20_000_003), Point(20_000_005, 20_000_007)))
+    assertEquals(oddBoxAboveFloat24.boundingRect, Rect(20_000_001, 20_000_003, 5, 5))
+
+    val atIntMax = Contour(Seq(Point(Int.MaxValue.toDouble, 0)))
+    assertEquals(atIntMax.boundingRect, Rect(Int.MaxValue, 0, 1, 1))
+
+    val nearIntMax = Contour(Seq(Point(Int.MaxValue.toDouble - 3, 0), Point(Int.MaxValue.toDouble, 0)))
+    assertEquals(nearIntMax.boundingRect, Rect(Int.MaxValue - 3, 0, 4, 1))
+
   test("boundingRect rejects out-of-range and NaN points with an IllegalArgumentException naming them"):
     val outOfRange =
       intercept[IllegalArgumentException](Contour(Seq(Point(0, 0), Point(4e9, 0))).boundingRect)

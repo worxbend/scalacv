@@ -1,16 +1,24 @@
 package scalacv
 
+import java.net.InetSocketAddress
+import java.nio.charset.StandardCharsets.UTF_8
 import java.nio.file.{Files, Path}
 import java.security.MessageDigest
+import java.util.concurrent.atomic.AtomicInteger
+import java.util.concurrent.{ConcurrentLinkedQueue, Executors, TimeUnit}
 
+import scala.collection.immutable.ArraySeq
+import scala.collection.mutable.ArrayBuffer
 import scala.jdk.CollectionConverters.*
 import scala.util.Using
+
+import com.sun.net.httpserver.{HttpExchange, HttpServer}
 
 import scalacv.Rejects.rejects
 import scalacv.TestEither.{leftOrFail, orFail}
 import scalacv.vision.*
 
-/** The Models downloader and its ModelSpec, tested offline through `file://` URLs. */
+/** The Models downloader and its ModelSpec, tested offline through `file://` URLs and a loopback server. */
 class ModelsTest extends munit.FunSuite:
 
   override def beforeAll(): Unit = OpenCv.load()
@@ -188,3 +196,158 @@ class ModelsTest extends munit.FunSuite:
     val u = ModelSpec.unverified("m.bin", Seq("file:///x"))
     assertEquals(u.sha256, None)
     assertEquals(u.sizeBytes, None)
+
+  private def withHttpContexts[A](contexts: (String, HttpExchange => Unit)*)(usePort: Int => A): A =
+    val executor = Executors.newCachedThreadPool()
+    val server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0)
+    def stopServer(): Unit =
+      server.stop(0)
+      executor.shutdownNow()
+      assert(executor.awaitTermination(10L, TimeUnit.SECONDS))
+    Cleanup.releasingAfter(stopServer()):
+      server.setExecutor(executor)
+      contexts.foreach: (path, handle) =>
+        server.createContext(
+          path,
+          exchange =>
+            try handle(exchange)
+            finally exchange.close()
+        )
+      server.start()
+      usePort(server.getAddress.getPort)
+
+  private def withHttpStatusServer[A](
+      statusCode: Int,
+      body: Array[Byte] = Array.emptyByteArray,
+      headers: Seq[(String, String)] = Seq.empty
+  )(
+      usePort: Int => A
+  ): A =
+    withHttpContexts(
+      "/" -> (exchange =>
+        headers.foreach((name, value) => exchange.getResponseHeaders.add(name, value))
+        val length = if body.isEmpty then -1L else body.length.toLong
+        exchange.sendResponseHeaders(statusCode, length)
+        if body.nonEmpty then exchange.getResponseBody.write(body)
+      )
+    )(usePort)
+
+  private def assertHttpRejected(spec: ModelSpec, into: Path, expectedStatus: Int): Unit =
+    Models.fetch(spec, into).leftOrFail match
+      case e: CvError.LoadFailed =>
+        assert(
+          e.getMessage.contains(s"HTTP $expectedStatus"),
+          s"expected HTTP $expectedStatus: ${e.getMessage}"
+        )
+        assert(!e.getMessage.contains("SHA-256 mismatch"), s"unexpected checksum error: ${e.getMessage}")
+      case other => fail(s"expected LoadFailed, got $other", other)
+    assert(!Files.exists(into.resolve(spec.fileName)), "rejected HTTP status must not write target")
+    val leftovers = Using.resource(Files.list(into))(_.iterator.asScala.map(_.getFileName.toString).toList)
+    assert(leftovers.forall(!_.endsWith(".part")), s"temp file must be cleaned up, found: $leftovers")
+
+  test("Models.fetch rejects unfollowed 3xx HTTP responses for both verified and unverified specs"):
+    val cases = Seq(
+      // A redirect loop exhausts HttpClient's 5-hop limit and surfaces the 302 response to Models.download.
+      (302, "redirect".getBytes(UTF_8), Seq("Location" -> "/model.bin")),
+      (304, Array.emptyByteArray, Seq.empty)
+    )
+    for (status, body, headers) <- cases do
+      withHttpStatusServer(status, body, headers): port =>
+        withModelSource() { (src, sha, into) =>
+          val url = s"http://127.0.0.1:$port/model.bin"
+          assertHttpRejected(ModelSpec("verified.bin", Seq(url), sha), into, status)
+          assertHttpRejected(ModelSpec.unverified("unverified.bin", Seq(url)), into, status)
+          // A non-2xx mirror still falls through to the next healthy mirror.
+          val fallback = ModelSpec("fallback.bin", Seq(url, src.toUri.toString), sha)
+          Models.fetch(fallback, into).orFail
+          assertEquals(Files.readAllBytes(into.resolve("fallback.bin")).toSeq, Files.readAllBytes(src).toSeq)
+        }
+
+  test("Models.fetch follows HTTP 302 redirects and verifies SHA-256 on the final payload"):
+    withModelSource("redirected model bytes") { (src, sha, into) =>
+      val bytes = Files.readAllBytes(src)
+      val targetHits = new AtomicInteger
+      val targetPath = "/target"
+      withHttpContexts(
+        "/redirect" -> (exchange =>
+          exchange.getResponseHeaders.add("Location", targetPath)
+          exchange.sendResponseHeaders(302, -1L)
+        ),
+        targetPath -> (exchange =>
+          targetHits.incrementAndGet(): Unit
+          exchange.sendResponseHeaders(200, bytes.length.toLong)
+          exchange.getResponseBody.write(bytes)
+        )
+      ): port =>
+        val redirectUrl = s"http://127.0.0.1:$port/redirect"
+        val fetched = Models.fetch(ModelSpec("model.bin", Seq(redirectUrl), sha), into).orFail
+        assertEquals(Files.readAllBytes(fetched).toSeq, bytes.toSeq)
+        assertEquals(targetHits.get(), 1)
+
+        val mismatched = Models.fetch(ModelSpec("tampered.bin", Seq(redirectUrl), "00" * 32), into).leftOrFail
+        mismatched match
+          case e: CvError.LoadFailed =>
+            assert(e.getMessage.contains("SHA-256 mismatch"), e.getMessage)
+          case other => fail(s"expected LoadFailed, got $other", other)
+        assert(!Files.exists(into.resolve("tampered.bin")))
+        val leftovers =
+          Using.resource(Files.list(into))(_.iterator.asScala.map(_.getFileName.toString).toList)
+        assert(leftovers.forall(!_.endsWith(".part")), s"temp file must be cleaned up, found: $leftovers")
+    }
+
+  test(
+    "Models.fetch falls back across HTTP 503 and 404 mirrors to a healthy mirror and reports failures in order"
+  ):
+    withModelSource("healthy mirror bytes") { (src, sha, into) =>
+      val bytes = Files.readAllBytes(src)
+      val attempts = new ConcurrentLinkedQueue[String]
+      withHttpContexts(
+        "/unavailable" -> (exchange =>
+          attempts.add("503"): Unit
+          exchange.sendResponseHeaders(503, -1L)
+        ),
+        "/missing" -> (exchange =>
+          attempts.add("404"): Unit
+          exchange.sendResponseHeaders(404, -1L)
+        ),
+        "/ok" -> (exchange =>
+          attempts.add("200"): Unit
+          exchange.sendResponseHeaders(200, bytes.length.toLong)
+          exchange.getResponseBody.write(bytes)
+        )
+      ): port =>
+        val base = s"http://127.0.0.1:$port"
+        val spec = ModelSpec("model.bin", Seq(s"$base/unavailable", s"$base/missing", s"$base/ok"), sha)
+        val fetched = Models.fetch(spec, into).orFail
+        assertEquals(Files.readAllBytes(fetched).toSeq, bytes.toSeq)
+        assertEquals(attempts.asScala.toSeq, Seq("503", "404", "200"))
+
+        val failed =
+          Models.fetch(ModelSpec("none.bin", Seq(s"$base/unavailable", s"$base/missing"), sha), into)
+        failed.leftOrFail match
+          case e: CvError.LoadFailed =>
+            val msg = e.getMessage
+            assert(msg.contains("HTTP 503") && msg.contains("HTTP 404"), msg)
+            assert(msg.indexOf("HTTP 503") < msg.indexOf("HTTP 404"), msg)
+          case other => fail(s"expected LoadFailed, got $other", other)
+        assert(!Files.exists(into.resolve("none.bin")))
+    }
+
+  test("ModelSpec.apply and unverified defensively copy urls from mutable-backed sequences"):
+    val backing = Array("file:///first.bin", "file:///second.bin")
+    val verifiedFromArray = ModelSpec("m.bin", ArraySeq.unsafeWrapArray(backing), "00" * 32)
+    val unverifiedFromArray = ModelSpec.unverified("m.bin", ArraySeq.unsafeWrapArray(backing))
+    backing(0) = "file:///tampered.bin"
+    assertEquals(verifiedFromArray.urls, Seq("file:///first.bin", "file:///second.bin"))
+    assertEquals(unverifiedFromArray.urls, Seq("file:///first.bin", "file:///second.bin"))
+
+    val buffer = ArrayBuffer("file:///first.bin")
+    val bufferView = new scala.collection.immutable.Seq[String]:
+      def iterator: Iterator[String] = buffer.iterator
+      def apply(idx: Int): String = buffer(idx)
+      def length: Int = buffer.length
+    val verifiedFromBuffer = ModelSpec("m.bin", bufferView, "00" * 32)
+    val unverifiedFromBuffer = ModelSpec.unverified("m.bin", bufferView)
+    buffer.clear()
+    assertEquals(verifiedFromBuffer.urls, Seq("file:///first.bin"))
+    assertEquals(unverifiedFromBuffer.urls, Seq("file:///first.bin"))

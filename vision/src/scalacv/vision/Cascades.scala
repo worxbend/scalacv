@@ -117,15 +117,21 @@ object Cascades:
 
   /** Extracts `name` from the classifier jar for `platform`. */
   private def resolveOn(platform: String, name: CascadeName): Either[CvError, File] =
+    resolveWith(platform, name)(Loader.cacheResource(classOf[opencv_java], _))
+
+  private def resolveWith(platform: String, name: CascadeName)(
+      extract: String => File | Null
+  ): Either[CvError, File] =
     val resource = s"/org/bytedeco/opencv/$platform/$ResourceDir/${name.fileName}"
     try
       // cacheResource returns null — rather than throwing — when the resource is not on the classpath,
       // which is exactly the Windows case and also what a missing classifier jar looks like.
-      Option(Loader.cacheResource(classOf[opencv_java], resource)) match
+      Option(extract(resource)) match
         case Some(f) if f.isFile && f.canRead => Right(f)
         case Some(f) => Left(CvError.LoadFailed(f.getPath, "extracted, but not a readable file"))
         case None => Left(CvError.LoadFailed(resource, unavailable(platform)))
     catch
+      case interrupted: Interrupts.InterruptedIo => Interrupts.rethrow(interrupted)
       case e: IOException =>
         Left(
           Causes.attaching(CvError.LoadFailed(resource, s"could not be extracted: ${Causes.describe(e)}"), e)

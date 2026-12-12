@@ -45,12 +45,12 @@ reverse. Here is the full round-trip — draw something, hand it to AWT, and bri
 
 ```scala mdoc
 {
-  val img = Picture.star(Point(50, 50), 5, 40, 18).fillColor(Color.Orange).noStroke.render(100, 100, Color.DarkGray)
-  val awt = img.toBufferedImage
-  img.close()
-  val back = Image.fromBufferedImage(awt)
-  try s"${awt.getWidth}x${awt.getHeight} BufferedImage, back to a ${back.channels}-channel Image"
-  finally back.close()
+  val awt = scala.util.Using.resource(
+    Picture.star(Point(50, 50), 5, 40, 18).fillColor(Color.Orange).noStroke.render(100, 100, Color.DarkGray)
+  )(_.toBufferedImage)
+  scala.util.Using.resource(Image.fromBufferedImage(awt)) { back =>
+    s"${awt.getWidth}x${awt.getHeight} BufferedImage, back to a ${back.channels}-channel Image"
+  }
 }
 ```
 
@@ -77,9 +77,7 @@ try
 finally g.dispose()
 
 // From here it is an ordinary scalacv Image: edge-detect it, then hand it back to AWT.
-val edges = Image.fromBufferedImage(canvas).gray.canny(50, 150)
-val shownEdges = edges.toBufferedImage
-edges.close()
+val shownEdges = scala.util.Using.resource(Image.fromBufferedImage(canvas).gray.canny(50, 150))(_.toBufferedImage)
 ```
 
 ```scala mdoc
@@ -120,7 +118,7 @@ it. To display an intermediate step and continue, `show` a `.copy`:
 def show(img: Image): java.awt.image.BufferedImage = img.toBufferedImage
 
 Image.reading("photo.jpg") { img =>
-  val preview = show(img.copy.gray) // a throwaway copy for the cell
+  val preview = scala.util.Using.resource(img.copy.gray)(show) // a throwaway copy for the cell
   val result  = img.blur(9).canny(50, 150) // the real pipeline, still owns img
   (preview, result.toBufferedImage)
 }
@@ -144,13 +142,13 @@ actually parse in a cell:
 ```scala mdoc:silent
 import java.awt.image.BufferedImage as Bi
 
-val heat = Picture.star(Point(50, 50), 5, 40, 18)
-  .fillColor(Color.White).noStroke
-  .render(100, 100, Color.Black)
-  .gray                       // 1-channel, 8-bit
-  .colorMap(Colormap.Viridis) // 3-channel false colour
-val heatAwt: Bi = heat.toBufferedImage
-heat.close()
+val heatAwt: Bi = scala.util.Using.resource(
+  Picture.star(Point(50, 50), 5, 40, 18)
+    .fillColor(Color.White).noStroke
+    .render(100, 100, Color.Black)
+    .gray                       // 1-channel, 8-bit
+    .colorMap(Colormap.Viridis) // 3-channel false colour
+)(_.toBufferedImage)
 ```
 
 ```scala mdoc

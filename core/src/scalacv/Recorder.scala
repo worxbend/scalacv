@@ -23,6 +23,10 @@ final class Recorder private (
     color: Boolean
 ) extends AutoCloseable:
 
+  // Binary-compatible 2-arg constructor retained for v0.4.x callers.
+  private[scalacv] def this(handle: Managed[VideoWriter], size: Size) =
+    this(handle, size, "", true)
+
   /** Appends `image` as the next frame. The image is **borrowed**, not consumed. `Left` if OpenCV rejects the
     * write, or if the channel count does not suit the colour mode (a colour recorder needs 3 or more
     * channels, a greyscale one exactly 1); throws `IllegalArgumentException` if the frame size does not match
@@ -106,11 +110,7 @@ object Recorder:
     require(fps.isFinite && fps > 0, s"fps must be positive and finite, got $fps")
     // Checked after truncation, the way VideoWriter reads it: Size(0.5, 0.5) is positive and opens a 0x0
     // writer.
-    require(
-      size.width <= Int.MaxValue && size.height <= Int.MaxValue &&
-        size.width.toInt > 0 && size.height.toInt > 0,
-      s"a recorder needs a frame size of at least one whole pixel per side within Int.MaxValue, got $size"
-    )
+    Preconditions.requirePositiveRasterSize("Recorder.open", size, "frame size")
     val vw = VideoWriter()
     // `vw` has no owner until `new Recorder`. `Cv.attempt` returns Left for an OpenCV failure but rethrows
     // RuntimeException and Error, so a null codec or a throw from `isOpened` never becomes a Left. Those

@@ -344,9 +344,20 @@ class ModelCacheTest extends munit.FunSuite:
         val root = dir.resolve("cache")
         val gate = dir.resolve("start")
         val ready = (0 until 2).map(i => dir.resolve(s"ready-$i"))
-        val processes = ready.map(path =>
-          child(dir, "fetch", root.toString, url, hash(bytes), path.toString, gate.toString)
-        )
+        val fetching = (0 until 2).map(i => dir.resolve(s"fetching-$i"))
+        val processes = ready
+          .zip(fetching)
+          .map: (readyPath, fetchingPath) =>
+            child(
+              dir,
+              "fetch",
+              root.toString,
+              url,
+              hash(bytes),
+              readyPath.toString,
+              gate.toString,
+              fetchingPath.toString
+            )
         def stopProcesses(): Unit =
           release.countDown()
           Cleanup.releaseAll(processes)(stop)
@@ -354,7 +365,13 @@ class ModelCacheTest extends munit.FunSuite:
           awaitCondition(ready.forall(Files.exists(_)))
           Files.createFile(gate)
           assert(entered.await(TimeoutSeconds, TimeUnit.SECONDS))
-          Thread.sleep(200)
+          awaitCondition(fetching.forall(Files.exists(_)))
+          assert(
+            processes.forall(_.isAlive),
+            "non-downloading child must stay blocked on the lock while the response gate is held"
+          )
+          assertEquals(requests.get(), 1)
+          assertEquals(lockFileCount(root), 1L)
           release.countDown()
           processes.foreach: process =>
             assert(process.waitFor(15, TimeUnit.SECONDS))
@@ -606,6 +623,41 @@ class ModelCacheTest extends munit.FunSuite:
           assertEquals(partFiles(dir), Nil)
       finally finish.countDown()
 
+  test("cached fetch follows HTTP 302 redirects and falls back across HTTP 503/404 mirrors"):
+    withDirectory: dir =>
+      val bytes = "cached redirect and fallback".getBytes(UTF_8)
+      val order = new ConcurrentLinkedQueue[String]
+      val redirectTarget = "/target"
+      withLoopbackServer(
+        "/unavailable" -> (exchange =>
+          order.add("503"): Unit
+          exchange.sendResponseHeaders(503, -1L)
+        ),
+        "/missing" -> (exchange =>
+          order.add("404"): Unit
+          exchange.sendResponseHeaders(404, -1L)
+        ),
+        "/redirect" -> (exchange =>
+          order.add("302"): Unit
+          exchange.getResponseHeaders.add("Location", redirectTarget)
+          exchange.sendResponseHeaders(302, -1L)
+        ),
+        redirectTarget -> (exchange =>
+          order.add("200"): Unit
+          exchange.sendResponseHeaders(200, bytes.length.toLong)
+          exchange.getResponseBody.write(bytes)
+        )
+      )(): server =>
+        val base = s"http://127.0.0.1:${server.getAddress.getPort}"
+        val spec = ModelSpec(
+          "model.bin",
+          Seq(s"$base/unavailable", s"$base/missing", s"$base/redirect"),
+          hash(bytes)
+        )
+        val cached = Models.fetchCached(spec, dir.resolve("cache")).orFail
+        assertEquals(Files.readAllBytes(cached).toSeq, bytes.toSeq)
+        assertEquals(order.asScala.toSeq, Seq("503", "404", "302", "200"))
+
 object ModelCacheTest:
 
   /** How long any one gate, latch, thread or child process may take before the test fails. */
@@ -639,6 +691,7 @@ object ModelCacheWorker:
         val deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(15)
         while !Files.exists(Path.of(args(5))) && System.nanoTime() < deadline do Thread.sleep(10)
         require(Files.exists(Path.of(args(5))), "start gate timed out")
+        Files.createFile(Path.of(args(6)))
         Models.fetchCached(ModelSpec("model.bin", Seq(args(2)), args(3)), Path.of(args(1))).getOrThrow: Unit
       case "lock" =>
         Using.resource(

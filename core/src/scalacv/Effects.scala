@@ -46,9 +46,14 @@ extension (self: Mat)
   /** Stylisation — a smooth, painterly cartoon look via edge-aware smoothing. Needs 8-bit 3-channel input.
     *
     * @throws IllegalArgumentException
-    *   if the receiver is not an 8-bit 3-channel (`CV_8UC3`) image.
+    *   if `strength` or `detail` is not finite, or if the receiver is not an 8-bit 3-channel (`CV_8UC3`)
+    *   image.
     */
   def stylize(strength: Float = 60, detail: Float = 0.45f): Managed[Mat] =
+    require(
+      strength.isFinite && detail.isFinite,
+      s"stylize strength and detail must be finite, got strength=$strength detail=$detail"
+    )
     Preconditions.require8Bit3Channel("stylize", self)
     Mats.produce("stylization")(Photo.stylization(self, _, strength, detail))
 
@@ -56,7 +61,8 @@ extension (self: Mat)
     * is discarded — see [[pencilSketchBoth]] if you want it.
     *
     * @throws IllegalArgumentException
-    *   if the receiver is not an 8-bit 3-channel (`CV_8UC3`) image.
+    *   if `strength`, `detail` or `shade` is not finite, or if the receiver is not an 8-bit 3-channel
+    *   (`CV_8UC3`) image.
     */
   def pencilSketch(strength: Float = 60, detail: Float = 0.07f, shade: Float = 0.02f): Managed[Mat] =
     val both = pencilSketchBoth(strength, detail, shade)
@@ -74,13 +80,19 @@ extension (self: Mat)
     * Both Mats in the returned pair are owned by the caller and must be released independently.
     *
     * @throws IllegalArgumentException
-    *   if the receiver is not an 8-bit 3-channel (`CV_8UC3`) image.
+    *   if `strength`, `detail` or `shade` is not finite, or if the receiver is not an 8-bit 3-channel
+    *   (`CV_8UC3`) image.
     */
   def pencilSketchBoth(
       strength: Float = 60,
       detail: Float = 0.07f,
       shade: Float = 0.02f
   ): PencilSketchPair =
+    require(
+      strength.isFinite && detail.isFinite && shade.isFinite,
+      s"pencilSketchBoth strength, detail and shade must be finite, " +
+        s"got strength=$strength detail=$detail shade=$shade"
+    )
     Preconditions.require8Bit3Channel("pencilSketchBoth", self)
     // Not `Mats.produce` — there are two destinations here, so the ownership contract (release everything
     // on failure) is spelled out with two nested guards. Colour is allocated inside grey's guard, so a
@@ -96,9 +108,14 @@ extension (self: Mat)
   /** Detail enhancement — boosts local contrast and texture. Needs 8-bit 3-channel input.
     *
     * @throws IllegalArgumentException
-    *   if the receiver is not an 8-bit 3-channel (`CV_8UC3`) image.
+    *   if `strength` or `detail` is not finite, or if the receiver is not an 8-bit 3-channel (`CV_8UC3`)
+    *   image.
     */
   def detailEnhance(strength: Float = 10, detail: Float = 0.15f): Managed[Mat] =
+    require(
+      strength.isFinite && detail.isFinite,
+      s"detailEnhance strength and detail must be finite, got strength=$strength detail=$detail"
+    )
     Preconditions.require8Bit3Channel("detailEnhance", self)
     Mats.produce("detailEnhance")(Photo.detailEnhance(self, _, strength, detail))
 
@@ -106,9 +123,14 @@ extension (self: Mat)
     * Needs 8-bit 3-channel input.
     *
     * @throws IllegalArgumentException
-    *   if the receiver is not an 8-bit 3-channel (`CV_8UC3`) image.
+    *   if `strength` or `detail` is not finite, or if the receiver is not an 8-bit 3-channel (`CV_8UC3`)
+    *   image.
     */
   def edgePreserving(strength: Float = 60, detail: Float = 0.4f): Managed[Mat] =
+    require(
+      strength.isFinite && detail.isFinite,
+      s"edgePreserving strength and detail must be finite, got strength=$strength detail=$detail"
+    )
     Preconditions.require8Bit3Channel("edgePreserving", self)
     Mats.produce("edgePreservingFilter")(
       Photo.edgePreservingFilter(self, _, Photo.RECURS_FILTER, strength, detail)

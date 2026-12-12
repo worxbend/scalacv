@@ -132,12 +132,12 @@ object Color:
   /** Clamps `v` into `[0, 1]`, so `±Infinity` and out-of-range values saturate; NaN has no place to clamp to
     * and is rejected, naming the parameter.
     */
-  private def clampUnitChecked(name: String, v: Double): Double =
+  private inline def clampUnitChecked(name: String, v: Double): Double =
     require(!v.isNaN, s"$name must not be NaN, got $v")
     math.max(0.0, math.min(1.0, v))
 
   /** The largest channel value: fully saturated, or fully opaque for alpha. */
-  private[graphs] val MaxChannel = 255
+  private[graphs] inline val MaxChannel = 255
 
   /** A channel value as a fraction of [[MaxChannel]], in `[0, 1]` for a valid channel. */
   private[graphs] def toUnit(channel: Int): Double = channel / MaxChannel.toDouble
@@ -146,10 +146,10 @@ object Color:
   private def fromUnit(v: Double): Int = (v * MaxChannel).round.toInt
 
   /** True when `v` is a valid channel value in `[0, 255]`. */
-  private def isChannelValue(v: Int): Boolean = v >= 0 && v <= MaxChannel
+  private inline def isChannelValue(v: Int): Boolean = v >= 0 && v <= MaxChannel
 
   /** Clamps a channel value into `[0, 255]`. */
-  private def clampChannel(v: Int): Int = clampChannel(v.toLong)
+  private inline def clampChannel(v: Int): Int = math.max(0, math.min(MaxChannel, v))
 
   // Clamps before narrowing: a rounded Double can exceed Int range and wrap on `.toInt`.
   private[graphs] def clampChannel(v: Long): Int = math.max(0L, math.min(MaxChannel.toLong, v)).toInt

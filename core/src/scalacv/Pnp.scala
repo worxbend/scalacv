@@ -115,12 +115,20 @@ private[scalacv] object Pnp:
             isPoseAcceptable(own, obj, rvec, tvec, camera, distortion, imagePoints)
           Option.when(accepted)(decode(own, rvec, tvec))
 
+  private def fitsFloat32(p: Point3): Boolean =
+    p.x.toFloat.isFinite && p.y.toFloat.isFinite && p.z.toFloat.isFinite
+
+  private def fitsFloat32(p: Point): Boolean =
+    p.x.toFloat.isFinite && p.y.toFloat.isFinite
+
   private def isWellPosed(objectPoints: Seq[Point3], imagePoints: Seq[Point], solver: PnpSolver): Boolean =
-    val world = objectPoints.map(p => Vector(p.x, p.y, p.z))
-    val pixels = imagePoints.map(p => Vector(p.x, p.y, 0.0))
-    val minimum = if solver == PnpSolver.SQPnP then MinPointsSqPnP else MinPointsDefault
-    world.distinct.size >= minimum && pixels.distinct.size >= minimum &&
-    hasPlane(world) && hasPlane(pixels)
+    if !objectPoints.forall(fitsFloat32) || !imagePoints.forall(fitsFloat32) then false
+    else
+      val world = objectPoints.map(p => Vector(p.x, p.y, p.z))
+      val pixels = imagePoints.map(p => Vector(p.x, p.y, 0.0))
+      val minimum = if solver == PnpSolver.SQPnP then MinPointsSqPnP else MinPointsDefault
+      world.distinct.size >= minimum && pixels.distinct.size >= minimum &&
+      hasPlane(world) && hasPlane(pixels)
 
   /** Whether the solved pose puts every point in front of the camera and reprojects onto `imagePoints`. */
   private def isPoseAcceptable(
@@ -157,13 +165,26 @@ private[scalacv] object Pnp:
           val normal = RigidTransform.cross(axis, v)
           RigidTransform.dot(normal, normal) > RankEpsilon
 
+  /** Scaled RMS avoids squaring large residuals directly, which would otherwise overflow to `+Infinity`. */
+  private def scaledRms(errors: Seq[Double]): Double =
+    val maxError = errors.max
+    if maxError == 0.0 then 0.0
+    else
+      val sumScaledSquares = errors.foldLeft(0.0): (acc, e) =>
+        val scaled = e / maxError
+        acc + scaled * scaled
+      maxError * math.sqrt(sumScaledSquares / errors.size)
+
   /** Whether the reprojection error of `projected` against `pixels` passes the sanity gate. */
   private def withinReprojectionGate(projected: MatOfPoint2f, pixels: Seq[Point]): Boolean =
     val errors = projected.toArray.toSeq.zip(pixels).map((a, b) => math.hypot(a.x - b.x, a.y - b.y))
     // A generous generic sanity gate, not a metrology confidence interval. Callers needing tighter
     // accuracy must evaluate residuals under their own sensor/noise model.
     val span =
-      math.hypot(pixels.map(_.x).max - pixels.map(_.x).min, pixels.map(_.y).max - pixels.map(_.y).min)
-    lazy val rmsError = math.sqrt(errors.map(e => e * e).sum / errors.size)
+      if pixels.isEmpty then 0.0
+      else math.hypot(pixels.map(_.x).max - pixels.map(_.x).min, pixels.map(_.y).max - pixels.map(_.y).min)
     val gate = math.max(ReprojectionFloorPx, span * ReprojectionSpanFraction)
-    errors.forall(_.isFinite) && rmsError <= gate
+    errors.nonEmpty && errors.forall(_.isFinite) && gate.isFinite && {
+      val rmsError = scaledRms(errors)
+      rmsError.isFinite && rmsError <= gate
+    }

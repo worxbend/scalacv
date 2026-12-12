@@ -96,7 +96,9 @@ def markerScene(): Image =
 ```
 
 ```scala mdoc:silent
-val markers = markerScene().arMarkers(intrinsics = Intrinsics.approx(Size(400, 400)), markerLength = 0.05)
+val markers = scala.util.Using.resource(markerScene())(
+  _.arMarkers(intrinsics = Intrinsics.approx(Size(400, 400)), markerLength = 0.05)
+)
 ```
 
 ```scala mdoc
@@ -125,9 +127,7 @@ If you only need to know *which* tags are present — not where — skip pose re
 which returns the raw [`ArucoMarker`](/object-detection#aruco-markers)s (id + corners):
 
 ```scala mdoc:silent
-val scene0 = markerScene()
-val tags = scene0.arucoMarkers()
-scene0.close()
+val tags = scala.util.Using.resource(markerScene())(_.arucoMarkers())
 ```
 
 ```scala mdoc
@@ -192,14 +192,14 @@ right, `y` up, `z` out of the plane toward the camera. To hang your own model of
 points and draw the edges:
 
 ```scala mdoc:silent
-val scene = markerScene()
-val intr = Intrinsics.approx(scene.size)
-scene.arMarkers(intr, markerLength = 0.05).headOption.foreach { mp =>
-  // A vertical mast rising 10 cm out of the tag centre.
-  val Seq(base, tip) = Ar.project(Seq(Point3(0, 0, 0), Point3(0, 0, 0.1)), mp.pose, intr)
-  scene.mat.drawLine(base, tip, Scalar.Red, Thickness.Stroke(3))
+scala.util.Using.resource(markerScene()) { scene =>
+  val intr = Intrinsics.approx(scene.size)
+  scene.arMarkers(intr, markerLength = 0.05).headOption.foreach { mp =>
+    // A vertical mast rising 10 cm out of the tag centre.
+    val Seq(base, tip) = Ar.project(Seq(Point3(0, 0, 0), Point3(0, 0, 0.1)), mp.pose, intr)
+    scene.mat.drawLine(base, tip, Scalar.Red, Thickness.Stroke(3))
+  }
 }
-scene.close()
 ```
 
 Because `project` takes plain [`Point3`](/api/core/scalacv/Point3.html) data, anything you can describe

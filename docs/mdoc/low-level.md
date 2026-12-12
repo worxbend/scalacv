@@ -61,8 +61,7 @@ close it:
 
 ```scala mdoc:silent
 val handle: Managed[Mat] = Managed(Mat(16, 16, CvType.CV_8UC3))
-val cols: Int = handle.get.cols // `get` borrows the Mat; the handle still owns it
-handle.close()                  // your responsibility, since you did not use `use`
+val cols: Int = try handle.get.cols finally handle.close() // `get` borrows the Mat; release when done
 ```
 
 Two guarantees make this safe, and both exist because getting them wrong is a JVM crash rather than an
@@ -109,12 +108,10 @@ read from it, pass it to a detector, run an `Imgproc` function against it — bu
 because the `Image` will.
 
 ```scala mdoc:silent
-val img = Image.blank(64, 64)
-
 // A raw org.opencv.core.Core call on the borrowed Mat. The Image still owns `img.mat`.
-val average = org.opencv.core.Core.mean(img.mat)
-
-img.close() // this frees the Mat — `average` is already a plain value, safe to keep
+val average = scala.util.Using.resource(Image.blank(64, 64)) { img =>
+  org.opencv.core.Core.mean(img.mat)
+} // closes `img` and frees its Mat — `average` is already a plain value, safe to keep
 ```
 
 :::warning[A borrow is a loan, not a gift.]
@@ -169,15 +166,18 @@ directly on the borrowed Mat, and you adopt the result back into managed ownersh
 ```scala mdoc:silent
 import org.opencv.imgproc.Imgproc
 
-val src = Image.blank(120, 160)
-
 // Drop to raw org.opencv.* for a knob the higher levels don't expose (here, a CV_16S Laplacian):
-val rawOut = new Mat()
-Imgproc.Laplacian(src.mat, rawOut, CvType.CV_16S) // borrowed Mat in, our own Mat out
-src.close()                                       // done borrowing; the source Image frees its Mat
-
-// Come back up. Wrap the raw result so it is released exactly once...
-val result: Managed[Mat] = Managed(rawOut)
+val result: Managed[Mat] =
+  scala.util.Using.resource(Image.blank(120, 160)) { src =>
+    val rawOut = new Mat()
+    try
+      Imgproc.Laplacian(src.mat, rawOut, CvType.CV_16S) // borrowed Mat in, our own Mat out
+      Managed(rawOut)
+    catch
+      case e: Throwable =>
+        rawOut.release()
+        throw e
+  }
 
 // ...or lift it straight into the high-level API and keep chaining:
 val encoded: Either[CvError, Array[Byte]] =

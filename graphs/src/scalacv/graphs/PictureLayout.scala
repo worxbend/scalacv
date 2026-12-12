@@ -83,8 +83,10 @@ final class PictureLayout(val textMeasurer: TextMeasurer):
   def column(pictures: Seq[Picture], gap: Double = PictureLayout.DefaultGap): Picture =
     pack(pictures, verticalOffset(gap))
 
+  /** `PictureLayout.pack`'s fold state: the pictures placed so far and the union of their bounds. */
+  private final case class Packing(placed: Vector[Picture], accumulated: Option[Bounds])
+
   private def pack(pictures: Seq[Picture], offset: (Bounds, Bounds) => (Double, Double)): Picture =
-    import PictureLayout.Packing
     val packed = pictures.foldLeft(Packing(Vector.empty, None)) { (state, picture) =>
       bounds(picture).fold(state) { b =>
         state.accumulated match
@@ -196,15 +198,22 @@ object PictureLayout:
   /** Pixels between a label's text and the edge of its background box. */
   private[graphs] val DefaultLabelPadding: Int = 4
 
-  /** `PictureLayout.pack`'s fold state: the pictures placed so far and the union of their bounds. */
-  private final case class Packing(placed: Vector[Picture], accumulated: Option[Bounds])
-
   /** The smallest box enclosing every point, in one pass. `points` must not be empty. */
   private[graphs] def enclosing(points: Seq[Point]): Bounds =
     require(points.nonEmpty, "enclosing needs at least one point")
-    val first = points.head
-    points.foldLeft(Bounds(first.x, first.y, first.x, first.y)): (b, p) =>
-      Bounds(math.min(b.minX, p.x), math.min(b.minY, p.y), math.max(b.maxX, p.x), math.max(b.maxY, p.y))
+    val it = points.iterator
+    val first = it.next()
+    var minX = first.x
+    var minY = first.y
+    var maxX = first.x
+    var maxY = first.y
+    while it.hasNext do
+      val p = it.next()
+      minX = math.min(minX, p.x)
+      minY = math.min(minY, p.y)
+      maxX = math.max(maxX, p.x)
+      maxY = math.max(maxY, p.y)
+    Bounds(minX, minY, maxX, maxY)
 
   /** Convenience layout using the existing OpenCV metrics, only for text-bearing scenes. */
   val openCv: PictureLayout = new PictureLayout(TextMeasurer.openCv)

@@ -230,16 +230,7 @@ object FaceDetect:
   ): Either[CvError, Managed[FaceDetectorYN]] =
     // OpenCV takes the input size in whole pixels, so the check is on the truncated extents: Size(0.5, 0.5)
     // is positive as Doubles and 0x0 to the detector.
-    require(
-      inputSize.width.isFinite && inputSize.height.isFinite &&
-        inputSize.width <= Int.MaxValue && inputSize.height <= Int.MaxValue,
-      s"FaceDetectorYN needs a finite input size within Int range, got $inputSize"
-    )
-    require(
-      inputSize.width.toInt > 0 && inputSize.height.toInt > 0,
-      s"FaceDetectorYN needs an input size of at least one pixel each way, got " +
-        s"${inputSize.width.toInt}x${inputSize.height.toInt} after truncation"
-    )
+    Preconditions.requirePositiveRasterSize("FaceDetectorYN", inputSize, "input size")
     require(
       scoreThreshold >= 0f && scoreThreshold <= 1f,
       s"scoreThreshold is a confidence in [0, 1], was $scoreThreshold"
@@ -351,15 +342,25 @@ object FaceDetect:
           s"row $r has box origin (${row(0)}, ${row(1)}) and extent ${row(2)}x${row(3)}.",
           "YuNet"
         )
+      if !row.forall(_.isFinite) then
+        throw internal.ModelOutput.mismatch(
+          "decoding the FaceDetectorYN result",
+          s"row $r contains non-finite landmark or score values.",
+          "YuNet"
+        )
       fromRow(row)
 
-  /** Whether `row`'s box can become a [[Rect]]: a finite origin and a finite, non-negative extent. Checked
-    * before decoding so a malformed row surfaces as the documented `CvError.NativeCall`, not as `Rect`'s
-    * `IllegalArgumentException`.
+  /** Whether `row`'s box can become a [[Rect]]: a finite origin and a finite, non-negative extent whose
+    * rounded values fit in `Int` without saturating. Checked before decoding so a malformed row surfaces as
+    * the documented `CvError.NativeCall`, not as `Rect`'s `IllegalArgumentException` or a clamped coordinate.
     */
   private def isDecodableBox(row: Array[Float]): Boolean =
-    def isExtent(v: Float): Boolean = v.isFinite && v >= 0f
-    row(0).isFinite && row(1).isFinite && isExtent(row(2)) && isExtent(row(3))
+    def inIntRange(v: Float): Boolean =
+      if !v.isFinite then false
+      else
+        val rounded = math.round(v.toDouble)
+        rounded >= Int.MinValue && rounded <= Int.MaxValue
+    (0 until BoxColumns).forall(i => inIntRange(row(i))) && row(2) >= 0f && row(3) >= 0f
 
   /** Downloads the YuNet model into the directory `into` and returns the file it wrote.
     *

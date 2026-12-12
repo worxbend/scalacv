@@ -20,11 +20,21 @@ import scalacv.*
   */
 object BackgroundEffect:
 
+  private val AlphaBlendOp = "alphaBlend"
+  private val BlurBackgroundOp = "blurBackground"
+  private val ReplaceBackgroundOp = "replaceBackground"
+
+  private def requireRgb8(role: String, mat: Mat): Unit =
+    require(
+      mat.`type`() == CvType.CV_8UC3,
+      s"$role must be CV_8UC3, got ${CvType.typeToString(mat.`type`())}"
+    )
+
   /** fg where `mask` is white, `bg` where black, feathered across the edge. `fg`, `bg` and `mask` are all
     * borrowed and must share the image size; `fg` and `bg` are `CV_8UC3`, `mask` is `CV_8UC1`. Returns a new
     * owned `CV_8UC3` Mat.
     */
-  private def requireCompositeInputs(fg: Mat, mask: Mat, feather: Int): Size =
+  private def requireCompositeInputs(fg: Mat, mask: Mat, feather: Int, operation: String): Size =
     require(!fg.empty(), "the image cannot be empty")
     require(
       mask.rows == fg.rows && mask.cols == fg.cols,
@@ -38,39 +48,43 @@ object BackgroundEffect:
     )
     // Checked here rather than left to the float blend: a 16-bit image would convert, blend and saturate
     // back to 8-bit without complaint, and a grey or BGRA one dies on the 3-channel multiply.
-    require(
-      fg.`type`() == CvType.CV_8UC3,
-      s"the image must be CV_8UC3, got ${CvType.typeToString(fg.`type`())}"
-    )
+    requireRgb8("the image", fg)
     require(feather >= 0, s"feather cannot be negative, got $feather")
-    Preconditions.squareKernel("alphaBlend", feather, "feather")
+    Preconditions.squareKernel(operation, feather, "feather")
+
+  /** Builds the 3-channel float foreground alpha mask and its `1 - alpha` complement inside `own`. */
+  private def buildAlphaMasks(
+      own: Managed.Scope,
+      mask: Mat,
+      feather: Int,
+      featherKernel: Size
+  ): (Mat, Mat) =
+    // A 1-channel float alpha in [0, 1] (feathered, or straight from the borrowed mask), widened to 3
+    // channels; its complement 1 - alpha is then one scaled convertTo of the 3-channel alpha.
+    val alpha1 = own(Mat())
+    if feather > 0 then
+      own.adopt(mask.gaussianBlur(featherKernel)).convertTo(alpha1, CvType.CV_32F, 1.0 / 255.0)
+    else mask.convertTo(alpha1, CvType.CV_32F, 1.0 / 255.0)
+    val alpha3 = own(Mat())
+    Imgproc.cvtColor(alpha1, alpha3, Imgproc.COLOR_GRAY2BGR)
+    val inv3 = own(Mat())
+    alpha3.convertTo(inv3, CvType.CV_32F, -1.0, 1.0)
+    (alpha3, inv3)
 
   private[vision] def alphaBlend(fg: Mat, bg: Mat, mask: Mat, feather: Int): Managed[Mat] =
-    val featherKernel = requireCompositeInputs(fg, mask, feather)
+    val featherKernel = requireCompositeInputs(fg, mask, feather, AlphaBlendOp)
     require(
       bg.rows == fg.rows && bg.cols == fg.cols,
       s"the background (${bg.cols}x${bg.rows}) must match the image (${fg.cols}x${fg.rows})"
     )
-    require(
-      bg.`type`() == fg.`type`(),
-      s"the background must be CV_8UC3, got ${CvType.typeToString(bg.`type`())}"
-    )
+    requireRgb8("the background", bg)
     // One `orThrow` around the whole block rather than eight around the individual calls. Every step below
     // is part of one operation from a caller's point of view, and OpenCV's own message already quotes the
     // failing C++ expression; what it cannot say is which scalacv call it came from. A `CvError` raised
     // further in (by `Mats.produce` at the end) is a `CvError` already and passes through unchanged.
-    Cv.orThrow("alphaBlend"):
+    Cv.orThrow(AlphaBlendOp):
       Managed.scopeProducing: own =>
-        // A 1-channel float alpha in [0, 1] (feathered, or straight from the borrowed mask), widened to 3
-        // channels; its complement 1 - alpha is then one scaled convertTo of the 3-channel alpha.
-        val alpha1 = own(Mat())
-        if feather > 0 then
-          own.adopt(mask.gaussianBlur(featherKernel)).convertTo(alpha1, CvType.CV_32F, 1.0 / 255.0)
-        else mask.convertTo(alpha1, CvType.CV_32F, 1.0 / 255.0)
-        val alpha3 = own(Mat())
-        Imgproc.cvtColor(alpha1, alpha3, Imgproc.COLOR_GRAY2BGR)
-        val inv3 = own(Mat())
-        alpha3.convertTo(inv3, CvType.CV_32F, -1.0, 1.0)
+        val (alpha3, inv3) = buildAlphaMasks(own, mask, feather, featherKernel)
         // fg*alpha + bg*(1-alpha), in float and in place, back to 8-bit.
         val fgF = own(Mat())
         fg.convertTo(fgF, CvType.CV_32F)
@@ -82,24 +96,21 @@ object BackgroundEffect:
         // The result escapes the scope alive, so it is the one Mat here that must NOT be owned by it:
         // `Mats.produce` allocates it, releases it if `convertTo` throws, and hands the caller the only
         // reference. Registering it with `own` as well would free the Mat this method returns.
-        Mats.produce("alphaBlend")(fgF.convertTo(_, CvType.CV_8U))
+        Mats.produce(AlphaBlendOp)(fgF.convertTo(_, CvType.CV_8U))
 
   /** Blurs the background behind `mask`, keeping the person sharp. Borrows `image` and `mask`. */
   private[vision] def blur(image: Mat, mask: Mat, strength: Int, feather: Int): Managed[Mat] =
     require(strength >= 1, s"blur strength must be ≥ 1, got $strength")
-    requireCompositeInputs(image, mask, feather): Unit
+    requireCompositeInputs(image, mask, feather, BlurBackgroundOp): Unit
     image
-      .gaussianBlur(Preconditions.squareKernel("blurBackground", strength, "strength"))
+      .gaussianBlur(Preconditions.squareKernel(BlurBackgroundOp, strength, "strength"))
       .replacing(bg => alphaBlend(image, bg, mask, feather))
 
   /** Replaces the background behind `mask` with `background` (resized to fit). Borrows all three. */
   private[vision] def replace(image: Mat, mask: Mat, background: Mat, feather: Int): Managed[Mat] =
-    requireCompositeInputs(image, mask, feather): Unit
+    requireCompositeInputs(image, mask, feather, ReplaceBackgroundOp): Unit
     require(!background.empty(), "the background cannot be empty")
-    require(
-      background.`type`() == CvType.CV_8UC3,
-      s"the background must be CV_8UC3, got ${CvType.typeToString(background.`type`())}"
-    )
+    requireRgb8("the background", background)
     background
       .resize(Size(image.cols.toDouble, image.rows.toDouble))
       .replacing(bg => alphaBlend(image, bg, mask, feather))

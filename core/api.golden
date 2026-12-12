@@ -735,6 +735,7 @@ final class scalacv.PolarLineWithVotes
 final class scalacv.Recorder
   extends java.lang.Object
   implements java.lang.AutoCloseable
+  def <init>(scalacv.Managed<org.opencv.videoio.VideoWriter>, scalacv.Size): void
   def <init>(scalacv.Managed<org.opencv.videoio.VideoWriter>, scalacv.Size, java.lang.String, boolean): void
   def close(): void
   def size(): scalacv.Size
@@ -1534,7 +1535,6 @@ object scalacv.Managed
   extends java.lang.Object
   implements java.io.Serializable
   def apply<A>(A, scalacv.Releasable<A>): scalacv.Managed<A>
-  def scalacv$Managed$$$releasingRecordedOnFailure<B>(scala.Function1<scala.Function1<scalacv.Managed<B>, scalacv.Managed<B>>, scalacv.Managed<B>>): scalacv.Managed<B>
   def scope<B>(scala.Function1<scalacv.Managed$Scope, B>): B
   def scopeProducing<B>(scala.Function1<scalacv.Managed$Scope, scalacv.Managed<B>>): scalacv.Managed<B>
   def use<A, B>(scala.Function0<A>, scala.Function1<A, B>, scalacv.Releasable<A>): B
@@ -1555,6 +1555,8 @@ object scalacv.Mats
   def produceWith<A>(java.lang.String, scala.Function1<org.opencv.core.Mat, A>): scala.Tuple2<scalacv.Managed<org.opencv.core.Mat>, A>
   def readColumn(org.opencv.core.Mat, int): scala.collection.immutable.Seq<java.lang.Object>
   def readMatrix(org.opencv.core.Mat, int, int): scala.collection.immutable.Seq<scala.collection.immutable.Seq<java.lang.Object>>
+  def require8Bit3Channel(java.lang.String, org.opencv.core.Mat): void
+  def requireKernel(java.lang.String, scalacv.Size, boolean): void
   def withGrayscale<A>(org.opencv.core.Mat, scala.Function1<org.opencv.core.Mat, A>): A
 object scalacv.ModelCache
   extends java.lang.Object
@@ -1709,6 +1711,7 @@ object scalacv.Ops.package
   def threshold$default$4(org.opencv.core.Mat): scalacv.Threshold
   def threshold(org.opencv.core.Mat, double, double, scalacv.Threshold): scalacv.Thresholded
   def undistorted(org.opencv.core.Mat, scalacv.Intrinsics): scalacv.Managed<org.opencv.core.Mat>
+  def warpAboutCenter(org.opencv.core.Mat, double, double, boolean, scalacv.Interpolation, scalacv.BorderType, scalacv.Scalar, java.lang.String): scalacv.Managed<org.opencv.core.Mat>
   def warpAboutCenter(org.opencv.core.Mat, double, double, scalacv.Canvas, scalacv.Interpolation, scalacv.BorderType, scalacv.Scalar, java.lang.String): scalacv.Managed<org.opencv.core.Mat>
   def withStructuringElement(org.opencv.core.Mat, java.lang.String, int, scalacv.MorphShape, int, scala.Function2<org.opencv.core.Mat, java.lang.Object, scalacv.Managed<org.opencv.core.Mat>>): scalacv.Managed<org.opencv.core.Mat>
 object scalacv.OutputDepth
@@ -1794,6 +1797,8 @@ object scalacv.Preconditions
   def requireNonEmpty(java.lang.String, org.opencv.core.Mat): void
   def requireOddKernel(java.lang.String, scalacv.Size): void
   def requireOddKernelOrSigmaDerived(java.lang.String, scalacv.Size): void
+  def requirePositiveRasterSize$default$3(): java.lang.String
+  def requirePositiveRasterSize(java.lang.String, scalacv.Size, java.lang.String): void
   def requireRasterPoint(java.lang.String, java.lang.String, scalacv.Point): void
   def requireRasterPoints(java.lang.String, scala.collection.immutable.Seq<scalacv.Point>): void
   def requireRasterRect(java.lang.String, scalacv.Rect): void
@@ -1844,7 +1849,6 @@ object scalacv.RigidTransform
   def fromProduct(scala.Product): scalacv.RigidTransform
   def fromRotationVector(scala.collection.immutable.Seq<java.lang.Object>, scala.collection.immutable.Seq<java.lang.Object>): scalacv.RigidTransform
   def identity(): scalacv.RigidTransform
-  def scalacv$RigidTransform$$$norm(double, double, double): double
   def scalacv$RigidTransform$$$orthonormalized(scala.collection.immutable.Seq<scala.collection.immutable.Seq<java.lang.Object>>): scala.collection.immutable.Seq<scala.collection.immutable.Seq<java.lang.Object>>
   def scalacv$RigidTransform$$$validate(scala.collection.immutable.Seq<scala.collection.immutable.Seq<java.lang.Object>>, scala.collection.immutable.Seq<java.lang.Object>): void
   def unapply(scalacv.RigidTransform): scalacv.RigidTransform
@@ -1981,7 +1985,7 @@ object scalacv.Undistorter
   implements java.io.Serializable
   def prepare(scalacv.Intrinsics, scalacv.Size): scalacv.Undistorter
   def prepareObserved(scalacv.Intrinsics, scalacv.Size, scala.Function1<org.opencv.core.Mat, scala.runtime.BoxedUnit>): scalacv.Undistorter
-  def scalacv$Undistorter$$$stripes(int, int): scala.collection.Iterator<scala.Tuple2<java.lang.Object, java.lang.Object>>
+  def scalacv$Undistorter$$$stripeHeight(int, int): int
 object scalacv.Video
   extends java.lang.Object
   implements java.io.Serializable

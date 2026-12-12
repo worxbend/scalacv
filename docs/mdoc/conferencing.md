@@ -64,10 +64,10 @@ Both consume `img`, both borrow `mask` (and `replaceBackground` also borrows `bg
 Gaussian-blurs the rest, and blends across a feathered edge. It consumes the frame and borrows the mask:
 
 ```scala mdoc:silent
-val personSharp = personMask()
 val blurredCall =
-  frame().blurBackground(personSharp, strength = 21, feather = 9).bytes(".png")
-personSharp.close() // the mask is borrowed — ours to release
+  scala.util.Using.resource(personMask()) { personSharp =>
+    frame().blurBackground(personSharp, strength = 21, feather = 9).bytes(".png")
+  }
 ```
 
 `.bytes(".png")` encodes the result to a real PNG in memory and returns `Either[CvError, Array[Byte]]`, so
@@ -83,11 +83,12 @@ blurredCall.map(_.length) // an encoded PNG, real bytes
 frame and feathered at the seam. The frame is consumed; the mask and the background are both borrowed:
 
 ```scala mdoc:silent
-val fg = personMask()
-val office = Image.blank(320, 240, Scalar(30, 90, 30)) // stand-in for a real backdrop image
 val replaced =
-  frame().replaceBackground(fg, office, feather = 9).bytes(".png")
-fg.close(); office.close()
+  scala.util.Using.Manager { use =>
+    val fg     = use(personMask())
+    val office = use(Image.blank(320, 240, Scalar(30, 90, 30))) // stand-in for a real backdrop image
+    frame().replaceBackground(fg, office, feather = 9).bytes(".png")
+  }.get
 ```
 
 ```scala mdoc
@@ -144,18 +145,18 @@ weights, so it is compile-only; `net` is a `Net` you loaded with `Dnn.fromOnnx`:
 ```scala mdoc:compile-only
 Dnn.fromOnnx("models/selfie_segmentation.onnx").flatMap { managedNet =>
   managedNet.use { net =>
-    Image.read("call.jpg").flatMap { img =>
+    Image.reading("call.jpg") { img =>
       // Blob to the model's input size; most selfie nets want RGB in [0, 1].
       Dnn
         .blobFromImage(img.mat, scaleFactor = 1.0 / 255, size = Some(Size(256, 256)), swapRB = true)
         .use { blob =>
           Dnn.forward(net, blob).use { out =>
-            val mask = Segmenter.decodeMask(out, img.size, threshold = 0.5f)
-            try img.blurBackground(mask).write("blurred.png")
-            finally mask.close() // decodeMask hands you an owned mask; the effect only borrows it
+            scala.util.Using.resource(Segmenter.decodeMask(out, img.size, threshold = 0.5f)) { mask =>
+              img.blurBackground(mask).write("blurred.png")
+            }
           }
         }
-    }
+    }.flatten
   }
 }
 ```
@@ -168,11 +169,11 @@ MediaPipe-selfie / MODNet-style export (RGB input, `[0, 1]` range):
 ```scala mdoc:compile-only
 Dnn.fromOnnx("models/selfie_segmentation.onnx").flatMap { managedNet =>
   managedNet.use { net =>
-    Image.read("call.jpg").flatMap { img =>
-      val mask = img.segment(net, Size(256, 256)) // blob → forward → decodeMask, one call
-      try img.blurBackground(mask).write("blurred.png") // segment left img alive to consume here
-      finally mask.close()
-    }
+    Image.reading("call.jpg") { img =>
+      scala.util.Using.resource(img.segment(net, Size(256, 256))) { mask => // blob → forward → decodeMask, one call
+        img.blurBackground(mask).write("blurred.png") // segment left img alive to consume here
+      }
+    }.flatten
   }
 }
 ```
@@ -228,9 +229,9 @@ def maskFor(frame: Image): Image = ??? // your segmentation or green-screen key,
 
 Camera.using(0) { cam =>
   cam.foreach() { f =>
-    val mask = maskFor(f)
-    f.blurBackground(mask).write("frame.png")
-    mask.close()
+    scala.util.Using.resource(maskFor(f)) { mask =>
+      f.blurBackground(mask).write("frame.png")
+    }
   }
 }
 ```
@@ -250,9 +251,9 @@ Dnn.fromOnnx("models/selfie_segmentation.onnx").flatMap { managedNet =>
   managedNet.use { net =>
     Camera.using(0) { cam =>
       cam.foreach() { f =>
-        val mask = f.segment(net, Size(256, 256))
-        f.blurBackground(mask, strength = 21).write("out.png")
-        mask.close()
+        scala.util.Using.resource(f.segment(net, Size(256, 256))) { mask =>
+          f.blurBackground(mask, strength = 21).write("out.png")
+        }
       }
     }
   }

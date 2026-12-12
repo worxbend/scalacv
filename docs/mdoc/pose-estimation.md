@@ -263,7 +263,7 @@ pipeline, spelled out. It needs weights, so it is compile-only — `net` is a `N
 ```scala mdoc:compile-only
 Dnn.fromOnnx("models/movenet_singlepose.onnx").flatMap { managedNet =>
   managedNet.use { net =>
-    Image.read("runner.jpg").flatMap { img =>
+    Image.reading("runner.jpg") { img =>
       // Blob the frame to the model's input size (MoveNet Lightning is 192x192, RGB).
       val pose =
         Dnn.blobFromImage(img.mat, size = Some(Size(192, 192)), swapRB = true).use { blob =>
@@ -273,7 +273,7 @@ Dnn.fromOnnx("models/movenet_singlepose.onnx").flatMap { managedNet =>
         }
       // Draw the skeleton over the frame and write it out.
       img.drawSkeleton(pose, minScore = 0.3f).write("skeleton.png")
-    }
+    }.flatten
   }
 }
 ```
@@ -303,7 +303,7 @@ A hand skeleton is the *same* `decode`, pointed at `PoseTopology.Hand21` and a h
 ```scala mdoc:compile-only
 Dnn.fromOnnx("models/hand_landmark.onnx").flatMap { managedNet =>
   managedNet.use { net =>
-    Image.read("hand.jpg").flatMap { img =>
+    Image.reading("hand.jpg") { img =>
       val hand =
         Dnn.blobFromImage(img.mat, size = Some(Size(224, 224)), swapRB = true).use { blob =>
           Dnn.forward(net, blob).use { out =>
@@ -311,7 +311,7 @@ Dnn.fromOnnx("models/hand_landmark.onnx").flatMap { managedNet =>
           }
         }
       img.drawSkeleton(hand).write("hand-skeleton.png")
-    }
+    }.flatten
   }
 }
 ```

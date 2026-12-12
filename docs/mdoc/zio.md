@@ -47,7 +47,7 @@ import org.opencv.videoio.VideoCapture
 | --- | --- | --- |
 | `loadNatives` | `Task[Unit]` | Loads OpenCV natives on the blocking pool. Idempotent. |
 | `acquireRelease(make)` | `ZIO[Scope, Throwable, A]` | Ties any `Releasable` native object to the scope. |
-| `mat.scoped` | `ZIO[Scope, Throwable, Mat]` | Ties an already-allocated `Mat` to the scope. |
+| `mat.scoped` | `ZIO[Scope, Nothing, Mat]` | Ties an already-allocated `Mat` to the scope. |
 | `fromCv(result)` | `IO[CvError, A]` | Lifts an `Either[CvError, A]` into ZIO's **typed** error channel. |
 | `readImage(path, flags)` | `IO[CvError, Image]` | Decodes an image (blocking pool), caller-owned, typed failure. |
 | `imageScoped(path, flags)` | `ZIO[Scope, CvError, Image]` | Reads an image and closes it when the scope ends. |
@@ -274,13 +274,13 @@ def countRtspFrames(url: String): _root_.zio.ZIO[Any, Throwable, Long] =
 ```
 
 :::warning[Interruption does not cut a blocked read short]
-`frameStream` wraps its read in `attemptBlockingInterrupt`, which delivers a JVM `Thread.interrupt()` —
-and a thread parked inside OpenCV's native code never observes one. So interrupting the stream, or
-closing the scope around it, takes effect only once the in-flight `capture.read` returns on its own;
-until then the buffer `Mat`, the exception-mode restore and any enclosing `Scope` all stay pending.
-Running on the blocking pool means a wedged source pins a blocking thread instead of a compute one — it
-does not mean the read can be cancelled. Bound it at the source with `CaptureOptions.withTimeout`, on a
-backend that honours it.
+`frameStream` wraps its read in `ZIO.attemptBlocking` (not `attemptBlockingInterrupt`), because a thread
+parked inside OpenCV's native code never observes a JVM `Thread.interrupt()` anyway. So interrupting
+the stream, or closing the scope around it, takes effect only once the in-flight `capture.read` returns
+on its own; until then the buffer `Mat`, the exception-mode restore and any enclosing `Scope` all stay
+pending. Running on the blocking pool means a wedged source pins a blocking thread instead of a compute
+one — it does not mean the read can be cancelled. Bound it at the source with
+`CaptureOptions.withTimeout`, on a backend that honours it.
 :::
 
 ## When you genuinely need to keep frames
@@ -321,15 +321,16 @@ by your callback still need their own scope.
 
 `VideoCapture.read`, `OpenCv.load()`, and the native model/image decodes all block **inside native
 code** with no JVM-interruptible timeout of their own. This module runs every one of them on ZIO's
-blocking executor — `attemptBlocking` for the acquire/load/decode paths, `attemptBlockingInterrupt`
-inside `frameStream` — never the CPU-sized default executor. That is the contract you can rely on:
+blocking executor — `attemptBlocking` for the acquire/load/decode paths and inside `frameStream` —
+never the CPU-sized default executor. That is the contract you can rely on:
 
 - A stalled source — an RTSP stream that stops delivering frames, a dead camera — pins a thread on
   the **blocking** pool, not a compute thread, so it cannot starve the fibers doing your actual work.
-- What it does **not** buy you is cancellation of a read already in flight. `attemptBlockingInterrupt`
-  delivers a `Thread.interrupt()`, and a thread sitting inside OpenCV's native `read` never sees it, so
-  an interrupted stream unwinds only after that read returns by itself, as *A dropped frame ends your
-  stream* above spells out. Cap the wait at the source with `CaptureOptions.withTimeout`.
+- What it does **not** buy you is cancellation of a read already in flight. `attemptBlocking` does not
+  interrupt the blocking call, and even a `Thread.interrupt()` would not be observed by a thread sitting
+  inside OpenCV's native `read`, so an interrupted stream unwinds only after that read returns by itself,
+  as *A dropped frame ends your stream* above spells out. Cap the wait at the source with
+  `CaptureOptions.withTimeout`.
 
 Native finalizers also run on the blocking executor, uninterruptibly, with failures visible as
 defects. Runtime executor tests matter here: a source-string check alone cannot establish where

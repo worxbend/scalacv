@@ -18,7 +18,8 @@ and Mill provisions the build JDK itself.
 ## Before you push
 
 ```sh
-./mill core.fix + vision.fix + graphs.fix + zio.fix + examples.fix  # apply scalafix
+./mill core.fix + vision.fix + graphs.fix + zio.fix + examples.fix + benchmarks.fix  # apply scalafix
+./mill core.test.fix + vision.test.fix + graphs.test.fix + zio.test.fix + examples.test.fix + leaks.test.fix + benchmarks.test.fix
 ./mill mill.scalalib.scalafmt.ScalafmtModule/reformatAll
 ./mill core.test + vision.test + graphs.test + zio.test + examples.test
 ./mill leaks.test

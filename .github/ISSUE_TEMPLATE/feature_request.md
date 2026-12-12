@@ -5,7 +5,7 @@ labels: enhancement
 ---
 
 **Which OpenCV API**
-Class and method, ideally with a link to the 4.13 docs.
+Class and method, ideally with a link to the 4.14 docs.
 
 **What you are trying to do**
 

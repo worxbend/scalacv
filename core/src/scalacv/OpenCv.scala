@@ -52,23 +52,10 @@ object OpenCv:
 
   private def doLoad(): Unit =
     try
-      // 1. javacpp + openblas, through a preset that links no GUI toolkit.
       Loader.load(classOf[opencv_core])
-
-      // 2. Extract the platform payload. cacheResources returns directories as well as files.
       val platform = Loader.getPlatform
-      val extracted =
-        Loader.cacheResources(classOf[opencv_java], s"/org/bytedeco/opencv/$platform/")
-      // Each extracted entry anchors its own containment root, so a library is kept only if it really
-      // lives inside the directory javacpp extracted it to — see [[withinRoot]].
-      val all = extracted.iterator
-        .flatMap(e => collectLibs(if e.isDirectory then e else e.getParentFile, e))
-        .toVector
-      val (jni, modules) = all.partition(_.getName.contains(JniName))
-      val payload = modules.map(f => f.getName -> f).toMap
-
-      // 3. Load exactly what the JNI shim asks for, and nothing else — see `satisfy`.
-      jni.headOption match
+      val (jni, payload) = extractPayload(platform)
+      jni match
         case Some(f) => satisfy(f, payload)
         case None =>
           throw CvError.NativesMissing(
@@ -86,6 +73,17 @@ object OpenCv:
         )
       case e: (UnsatisfiedLinkError | NoClassDefFoundError) =>
         throw CvError.NativesMissing(nativesMissingHelp(e.getMessage), e)
+
+  private def extractPayload(platform: String): (Option[File], Map[String, File]) =
+    val extracted =
+      Loader.cacheResources(classOf[opencv_java], s"/org/bytedeco/opencv/$platform/")
+    // Each extracted entry anchors its own containment root, so a library is kept only if it really
+    // lives inside the directory javacpp extracted it to — see [[withinRoot]].
+    val all = extracted.iterator
+      .flatMap(e => collectLibs(if e.isDirectory then e else e.getParentFile, e))
+      .toVector
+    val (jni, modules) = all.partition(_.getName.contains(JniName))
+    (jni.headOption, modules.map(f => f.getName -> f).toMap)
 
   /** Loads `target`, resolving its dependencies **on demand** from the extracted payload.
     *
@@ -123,19 +121,17 @@ object OpenCv:
     // one file is a trap for the next reader even though the scopes never actually collide.
     val dependenciesLoaded = mutable.Set.empty[String]
 
-    // `lastMissing` and `bulkTried` are threaded as parameters, not shared: each retry chain carries its own
-    // last-missing soname, so satisfying a dependency on one path cannot mask a genuine repeat on another.
-    def attempt(load: () => Unit, what: String, lastMissing: String, bulkTried: Boolean): Unit =
+    // `lastMissing` is threaded per retry chain, not shared: satisfying a dependency on one path cannot mask
+    // a genuine repeat on another.
+    def loadWithSonameRetry(load: () => Unit, what: String, lastMissing: String): Unit =
       try load()
       catch
         case e: UnsatisfiedLinkError =>
           missingSoname(e.getMessage) match
             case Some(missing) =>
               resolveDependency(missing, what, lastMissing, e)
-              attempt(load, what, missing, bulkTried)
-            case None =>
-              retryWithBulkLoad(bulkTried, e)
-              attempt(load, what, lastMissing, bulkTried = true)
+              loadWithSonameRetry(load, what, missing)
+            case None => throw e
 
     def resolveDependency(missing: String, what: String, lastMissing: String, e: UnsatisfiedLinkError): Unit =
       if missing == lastMissing then
@@ -152,19 +148,25 @@ object OpenCv:
         )
       // Load the dependency on its own fresh path, then retry the original load — remembering this round's
       // missing soname, so a repeat of it means loading the dependency did not help.
-      attempt(() => Loader.loadGlobal(dep.getAbsolutePath), dep.getName, "", bulkTried = false)
+      loadWithFallback(() => Loader.loadGlobal(dep.getAbsolutePath), dep.getName)
 
-    def retryWithBulkLoad(bulkTried: Boolean, e: UnsatisfiedLinkError): Unit =
-      // The error named no library. Only Windows reaches here legitimately, and only there is a bulk load
-      // safe; everywhere else an unparseable message means the shim failed for a reason no amount of extra
-      // loading can fix (already loaded in another classloader, undefined symbol, noexec mount, wrong ELF
-      // class), and sweeping the payload with RTLD_GLOBAL would map a system OpenCV of a different major
-      // version over ours — the crash described above. So off Windows the original error is rethrown
-      // untouched.
-      if !bulkLoadIsSafe(Loader.getPlatform) || bulkTried then throw e
-      bulkLoad(payload.values)
+    def withWindowsBulkFallback(load: () => Unit): Unit =
+      try load()
+      catch
+        // The error named no library. Only Windows reaches here legitimately, and only there is a bulk load
+        // safe; everywhere else an unparseable message means the shim failed for a reason no amount of extra
+        // loading can fix (already loaded in another classloader, undefined symbol, noexec mount, wrong ELF
+        // class), and sweeping the payload with RTLD_GLOBAL would map a system OpenCV of a different major
+        // version over ours — the crash described above. So off Windows the original error is rethrown
+        // untouched.
+        case _: UnsatisfiedLinkError if bulkLoadIsSafe(Loader.getPlatform) =>
+          bulkLoad(payload.values)
+          load()
 
-    attempt(() => System.load(target.getAbsolutePath), target.getName, "", bulkTried = false)
+    def loadWithFallback(load: () => Unit, what: String): Unit =
+      withWindowsBulkFallback(() => loadWithSonameRetry(load, what, ""))
+
+    loadWithFallback(() => System.load(target.getAbsolutePath), target.getName)
 
   /** The payload file for the `missing` soname. Absent from the payload, it throws [[CvError.NativesMissing]]
     * for `what` with `cause` attached.
@@ -248,15 +250,18 @@ object OpenCv:
     */
   private[scalacv] def collectLibs(root: File | Null, f: File): Seq[File] =
     val rootCanonical = Option(root).flatMap(canonicalPathOf)
+    def isAllowedDir(canon: String): Boolean =
+      root == null || rootCanonical.exists(rc => rc == canon || isPathWithin(rc, canon))
+    def isAllowedFile(entry: File): Boolean =
+      isNativeLib(entry.getName) && (root == null || rootCanonical.exists(withinRootCanonical(_, entry)))
     def walk(entry: File, visited: Set[String]): Seq[File] =
       if entry.isDirectory then
         canonicalPathOf(entry) match
-          case Some(canon)
-              if !visited.contains(canon) && (rootCanonical.contains(canon) || withinRoot(root, entry)) =>
+          case Some(canon) if !visited.contains(canon) && isAllowedDir(canon) =>
             val nextVisited = visited + canon
             Option(entry.listFiles).toSeq.flatten.flatMap(walk(_, nextVisited))
           case _ => Seq.empty
-      else if isNativeLib(entry.getName) && withinRoot(root, entry) then Seq(entry)
+      else if isAllowedFile(entry) then Seq(entry)
       else Seq.empty
     walk(f, Set.empty)
 
@@ -265,6 +270,13 @@ object OpenCv:
     catch
       case interrupted: Interrupts.InterruptedIo => Interrupts.rethrow(interrupted)
       case _: IOException => None
+
+  private def isPathWithin(rootPath: String, filePath: String): Boolean =
+    val prefix = if rootPath.endsWith(File.separator) then rootPath else rootPath + File.separator
+    filePath.startsWith(prefix)
+
+  private def withinRootCanonical(rootPath: String, f: File): Boolean =
+    canonicalPathOf(f).exists(isPathWithin(rootPath, _))
 
   /** Whether `f` really lives under `root`, with symlinks resolved.
     *
@@ -285,15 +297,7 @@ object OpenCv:
   private[scalacv] def withinRoot(root: File | Null, f: File): Boolean =
     root match
       case null => true
-      case r =>
-        val contained =
-          for
-            rootPath <- canonicalPathOf(r)
-            filePath <- canonicalPathOf(f)
-          yield
-            val prefix = if rootPath.endsWith(File.separator) then rootPath else rootPath + File.separator
-            filePath.startsWith(prefix)
-        contained.getOrElse(false)
+      case r => canonicalPathOf(r).exists(withinRootCanonical(_, f))
 
   /** The library-name prefix comes from javacpp rather than being hardcoded, because Windows has none: module
     * libraries are `libopencv_core.so.413` on Linux, `libopencv_core.413.dylib` on macOS and

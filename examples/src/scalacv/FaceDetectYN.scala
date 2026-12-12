@@ -1,6 +1,6 @@
 package scalacv
 
-import java.nio.file.{Files, Path}
+import java.nio.file.Path
 
 import org.opencv.core.Mat
 
@@ -28,7 +28,7 @@ object FaceDetectYN:
     */
   def run(image: Mat, cacheDir: Path): Either[CvError, Seq[Face]] =
     for
-      model <- FaceDetect.downloadModel(cacheDir)
+      model <- Models.fetchCached(FaceDetect.modelSpec, cacheDir)
       detector <- FaceDetect.create(model, Size(image.cols, image.rows))
       faces <- Cv.attempt("FaceDetect.detect")(detector.use(d => FaceDetect.detect(d, image)))
     yield faces
@@ -38,8 +38,8 @@ object FaceDetectYN:
   // A face-free synthetic shapes scene (Fixtures.shapes) carries no face; like the Haar example, the point
   // here is the wiring — download, verify, build, detect, release — not a hit count. FaceDetectTest asserts
   // real detections against a drawn face.
-  // A stable cache, not a fresh temp dir per run, so the second run finds the model and skips the download.
-  val cacheDir = Files.createDirectories(Path.of(sys.props("java.io.tmpdir"), "scalacv-models"))
+  // A stable user-owned cache, not a fresh temp dir per run, so the second run finds the model and skips the download.
+  val cacheDir = Path.of(sys.props("user.home"), ".cache", "scalacv-models")
   Fixtures.shapes().use { m =>
     FaceDetectYN.run(m, cacheDir) match
       case Right(faces) =>

@@ -90,7 +90,7 @@ object RigidTransform:
     Vector(a(1) * b(2) - a(2) * b(1), a(2) * b(0) - a(0) * b(2), a(0) * b(1) - a(1) * b(0))
 
   /** The Euclidean length of `(x, y, z)`, through `hypot` so squaring cannot overflow or underflow. */
-  private def norm(x: Double, y: Double, z: Double): Double = math.hypot(math.hypot(x, y), z)
+  private inline def norm(x: Double, y: Double, z: Double): Double = math.hypot(math.hypot(x, y), z)
 
   /** Builds and validates a transform, copying both sequences so later edits to the caller's storage cannot
     * bypass the construction-time checks. `Vector.toVector` is the identity, so the common path allocates

@@ -210,3 +210,14 @@ object Mats:
   private[scalacv] def column(values: Seq[Double]): Mat =
     require(values.nonEmpty, "a column Mat needs at least one value")
     fillNative("Mats.column")(Mat(values.size, 1, CvType.CV_64F))(_.put(0, 0, values*): Unit)
+
+  /** Binary-compatible forwarder for [[Preconditions.requireOddKernel]] /
+    * [[Preconditions.requireOddKernelOrSigmaDerived]].
+    */
+  private[scalacv] def requireKernel(op: String, kernel: Size, allowZero: Boolean): Unit =
+    if allowZero then Preconditions.requireOddKernelOrSigmaDerived(op, kernel)
+    else Preconditions.requireOddKernel(op, kernel)
+
+  /** Binary-compatible forwarder for [[Preconditions.require8Bit3Channel]]. */
+  private[scalacv] def require8Bit3Channel(op: String, mat: Mat): Unit =
+    Preconditions.require8Bit3Channel(op, mat)

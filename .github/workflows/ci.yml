@@ -67,7 +67,9 @@ jobs:
       - name: Assert the build really ran on JDK ${{ matrix.jdk }}
         # Without this the matrix is decorative: if the jvmId override ever stops being
         # honoured, all three rungs silently run the same JDK and still go green.
-        run: ./mill examples.runMain scalacv.jvmReport | tee /dev/stderr | grep -q "java.version=${{ matrix.jdk }}"
+        env:
+          MATRIX_JDK: ${{ matrix.jdk }}
+        run: ./mill examples.runMain scalacv.jvmReport | tee /dev/stderr | grep -q "java.version=${MATRIX_JDK}"
 
       - name: Test
         # `+`-separated, not space-separated: `test` is a Mill *command*, so in

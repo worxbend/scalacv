@@ -172,7 +172,7 @@ Benchmark: `GrayBlurCloneBench`, isolating clone-then-blur against blur.
 
 The project rule is: **no optimisation ships without a benchmark delta *and* a bit-identical output hash.** A change that is faster because it quietly computes something different is not an optimisation, and a timing number alone cannot tell the two apart.
 
-`BenchImages.hash` is the pixel-exact key — FNV-1a folded over the raw pixel bytes, read row by row so it is correct for non-continuous `Mat`s too. Where that comparison is enforced automatically:
+`PixelHash.of` is the pixel-exact key — FNV-1a folded over the raw pixel bytes, read row by row so it is correct for non-continuous `Mat`s too. Where that comparison is enforced automatically:
 
 | Win | How correctness is held |
 |---|---|

@@ -200,11 +200,11 @@ final class Image private (private val handle: Managed[Mat]) extends AutoCloseab
     require(factor.isFinite && factor > 0, s"scale factor must be positive and finite, got $factor")
     transform(_.scaled(factor, factor, interpolation))
 
-  /** Crops to `rect`, returning an independent copy (not an aliasing view). The rectangle must lie within the
-    * image.
+  /** Crops to `rect`, returning an independent copy (not an aliasing view). The rectangle must have positive
+    * width and height and lie within the image.
     *
     * @throws IllegalArgumentException
-    *   if `rect` does not lie within the image.
+    *   if `rect` does not have positive width and height or does not lie within the image.
     */
   def crop(rect: Rect): Image =
     Preconditions.requireInside("crop", rect, handle.get)
@@ -331,8 +331,15 @@ final class Image private (private val handle: Managed[Mat]) extends AutoCloseab
 
   /** Brightness/contrast in one step: `contrast` scales (1.0 = unchanged), `brightness` shifts (0 =
     * unchanged). Produces 8-bit pixels saturated into `[0, 255]`, not absolute values.
+    *
+    * @throws IllegalArgumentException
+    *   if `brightness` or `contrast` is not finite.
     */
   def adjust(brightness: Double = 0, contrast: Double = 1.0): Image =
+    require(
+      brightness.isFinite && contrast.isFinite,
+      s"adjust brightness and contrast must be finite, got brightness=$brightness contrast=$contrast"
+    )
     transform(src => Mats.produce("adjust")(dst => src.convertTo(dst, CvType.CV_8U, contrast, brightness)))
 
   /** Converts BGR → HSV — the space to threshold in for colour segmentation (see [[inRange]]). */

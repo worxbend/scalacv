@@ -129,18 +129,19 @@ leak-free — exactly one live Mat flows through it — but you can never use on
 ```scala mdoc:crash
 val once = Image.blank(10, 10)
 val edges = once.gray         // `once` is now spent
-val blurred = once.blur(1)    // reusing it throws IllegalStateException
+try once.blur(1)              // reusing it throws IllegalStateException
+finally edges.close()
 ```
 
 To branch — to feed the *same* source into two pipelines — take a [`copy`](/image-api) first. That is the
 single most common shape in this cookbook:
 
 ```scala mdoc:silent
-val source = Image.blank(120, 80, Scalar(80, 120, 160))
-val forEdges = source.copy.gray.canny(80, 160) // works on a copy
-val forThumb = source.scale(0.5)               // consumes the original
-forEdges.close()
-forThumb.close()
+scala.util.Using.Manager { use =>
+  val source   = use(Image.blank(120, 80, Scalar(80, 120, 160)))
+  val forEdges = use(source.copy.gray.canny(80, 160)) // works on a copy
+  val forThumb = use(source.scale(0.5))               // consumes the original
+}.get
 ```
 
 :::tip
@@ -184,9 +185,7 @@ See [Transforms](/transforms) for the full set.
 
 ```scala mdoc:silent
 val portrait = Image.blank(60, 100, Scalar(30, 30, 30)).drawRect(Rect(10, 10, 40, 30), Scalar.Green, Thickness.Filled)
-val landscape = portrait.rotate(Rotation.Clockwise) // a 60x100 image becomes 100x60
-val landscapeWidth = landscape.width
-landscape.close()
+val landscapeWidth = scala.util.Using.resource(portrait.rotate(Rotation.Clockwise))(_.width) // a 60x100 image becomes 100x60
 ```
 
 ```scala mdoc
@@ -197,9 +196,7 @@ landscapeWidth
 
 ```scala mdoc:silent
 val scene = Image.blank(200, 200, Scalar.Black).drawCircle(Point(100, 100), 40, Scalar.Red, Thickness.Filled)
-val centre = scene.crop(Rect(60, 60, 80, 80))
-val centreWidth = centre.width
-centre.close()
+val centreWidth = scala.util.Using.resource(scene.crop(Rect(60, 60, 80, 80)))(_.width)
 ```
 
 ```scala mdoc
@@ -232,9 +229,7 @@ def ciLetterbox(img: Image, targetW: Int, targetH: Int): Image =
 
 val ciWide =
   Image.blank(300, 120, Scalar(40, 90, 160)).drawCircle(Point(150, 60), 40, Scalar.White, Thickness.Filled)
-val ciBoxed = ciLetterbox(ciWide, 200, 200)
-val ciBoxedSize = (ciBoxed.width, ciBoxed.height)
-ciBoxed.close()
+val ciBoxedSize = scala.util.Using.resource(ciLetterbox(ciWide, 200, 200))(b => (b.width, b.height))
 ```
 
 ```scala mdoc
@@ -266,20 +261,16 @@ The difference shows up on fine detail. Here are thirty one-pixel-wide vertical 
 to 100×75 both ways, counted by [contours](/contours):
 
 ```scala mdoc:silent
-val vvLines: Image =
-  (0 until 30).foldLeft(Image.blank(320, 240, Scalar.Black, channels = 1)) { (img, i) =>
-    img.drawRect(Rect(4 + i * 8, 0, 1, 240), Scalar(255), Thickness.Filled)
-  }
-
-val vvAreaShrunk = vvLines.copy.resizeTo(Size(100, 75), Interpolation.Area).threshold(1)
-val vvNearestShrunk = vvLines.copy.resizeTo(Size(100, 75), Interpolation.Nearest).threshold(1)
-
-val vvAreaLines = vvAreaShrunk.contours().size
-val vvNearestLines = vvNearestShrunk.contours().size
-
-vvAreaShrunk.close()
-vvNearestShrunk.close()
-vvLines.close()
+val (vvAreaLines, vvNearestLines) = scala.util.Using.Manager { use =>
+  val vvLines = use(
+    (0 until 30).foldLeft(Image.blank(320, 240, Scalar.Black, channels = 1)) { (img, i) =>
+      img.drawRect(Rect(4 + i * 8, 0, 1, 240), Scalar(255), Thickness.Filled)
+    }
+  )
+  val vvAreaShrunk    = use(vvLines.copy.resizeTo(Size(100, 75), Interpolation.Area).threshold(1))
+  val vvNearestShrunk = use(vvLines.copy.resizeTo(Size(100, 75), Interpolation.Nearest).threshold(1))
+  (vvAreaShrunk.contours().size, vvNearestShrunk.contours().size)
+}.get
 ```
 
 ```scala mdoc
@@ -310,13 +301,13 @@ some tasks want a single plane outright — the red channel is often the cleanes
 blue plane frequently carries the most sensor noise.
 
 ```scala mdoc:silent
-val ciColour = Image.blank(40, 30, Scalar(200, 120, 60)) // BGR: blue 200, green 120, red 60
-val ciBlue = ciColour.copy.channel(0)
-val ciGreen = ciColour.copy.channel(1)
-val ciRed = ciColour.copy.channel(2)
-
-val ciPlaneValues = Seq(ciBlue, ciGreen, ciRed).map(_.mat.get(0, 0)(0))
-Seq(ciColour, ciBlue, ciGreen, ciRed).foreach(_.close())
+val ciPlaneValues = scala.util.Using.Manager { use =>
+  val ciColour = use(Image.blank(40, 30, Scalar(200, 120, 60))) // BGR: blue 200, green 120, red 60
+  val ciBlue   = use(ciColour.copy.channel(0))
+  val ciGreen  = use(ciColour.copy.channel(1))
+  val ciRed    = use(ciColour.copy.channel(2))
+  Seq(ciBlue, ciGreen, ciRed).map(_.mat.get(0, 0)(0))
+}.get
 ```
 
 ```scala mdoc
@@ -369,10 +360,11 @@ ciLogoChannels
 ```scala mdoc:silent
 val ciFlattened: Either[CvError, Array[Byte]] =
   ciLogo.flatMap { logo =>
-    val alpha = logo.copy.channel(3) // channel 3 of BGRA is the alpha, already a CV_8UC1 mask
-    val out = logo.convert(ColorConversion.BgraToBgr).applyMask(alpha).bytes(".png")
-    alpha.close() // applyMask borrows the mask
-    out
+    scala.util.Using.resource(logo) { l =>
+      scala.util.Using.resource(l.copy.channel(3)) { alpha => // channel 3 of BGRA is the alpha, already a CV_8UC1 mask
+        l.convert(ColorConversion.BgraToBgr).applyMask(alpha).bytes(".png")
+      }
+    }
   }
 ```
 
@@ -471,15 +463,18 @@ straight brightness shift plus a contrast multiply. `gamma` bends the mid-tones 
 where they are, which is the gentlest of the three.
 
 ```scala mdoc:silent
-val ciFlat =
-  Image
-    .blank(120, 90, Scalar(150, 150, 150)) // everything crammed into 150..170: no contrast
-    .drawCircle(Point(60, 45), 30, Scalar(170, 170, 170), Thickness.Filled)
-
-val ciEqualised: Either[CvError, Array[Byte]] = ciFlat.copy.gray.equalizeHist.bytes(".png")
-val ciBrightened: Either[CvError, Array[Byte]] =
-  ciFlat.copy.adjust(brightness = 20, contrast = 1.3).bytes(".png")
-val ciLifted: Either[CvError, Array[Byte]] = ciFlat.gamma(1.4).bytes(".png")
+val (ciEqualised, ciBrightened, ciLifted) =
+  scala.util.Using.resource(
+    Image
+      .blank(120, 90, Scalar(150, 150, 150)) // everything crammed into 150..170: no contrast
+      .drawCircle(Point(60, 45), 30, Scalar(170, 170, 170), Thickness.Filled)
+  ) { ciFlat =>
+    (
+      ciFlat.copy.gray.equalizeHist.bytes(".png"),
+      ciFlat.copy.adjust(brightness = 20, contrast = 1.3).bytes(".png"),
+      ciFlat.gamma(1.4).bytes(".png")
+    )
+  }
 ```
 
 ```scala mdoc
@@ -521,11 +516,12 @@ Threshold in HSV — where "greenish" is a hue *range*, not a fragile RGB box �
 See [Colour masking](/color-masking) for choosing the bounds.
 
 ```scala mdoc:silent
-val photo =
-  Image.blank(120, 90, Scalar(0, 0, 255)).drawCircle(Point(60, 45), 22, Scalar.Green, Thickness.Filled)
-val hueMask = photo.copy.toHsv.inRange(Scalar(35, 80, 80), Scalar(85, 255, 255)) // green hues
-val greenOnly: Either[CvError, Array[Byte]] = photo.applyMask(hueMask).bytes(".png")
-hueMask.close()
+val greenOnly: Either[CvError, Array[Byte]] =
+  scala.util.Using.Manager { use =>
+    val photo   = use(Image.blank(120, 90, Scalar(0, 0, 255)).drawCircle(Point(60, 45), 22, Scalar.Green, Thickness.Filled))
+    val hueMask = use(photo.copy.toHsv.inRange(Scalar(35, 80, 80), Scalar(85, 255, 255))) // green hues
+    photo.applyMask(hueMask).bytes(".png")
+  }.get
 ```
 
 :::warning
@@ -557,15 +553,16 @@ val ciSpeckled =
     .drawCircle(Point(25, 100), 1, Scalar.Green, Thickness.Filled)
     .drawCircle(Point(150, 100), 1, Scalar.Green, Thickness.Filled)
 
-val ciSpeckledMask = ciSpeckled.toHsv.inRange(Scalar(35, 80, 80), Scalar(85, 255, 255)) // green hues
-val ciRawBlobs = ciSpeckledMask.contours().size
-
-val ciOpened = ciSpeckledMask.morphology(MorphOp.Open, radius = 2) // specks smaller than the brush vanish
-val ciOpenedBlobs = ciOpened.contours().size
-
-val ciCleanMask = ciOpened.morphology(MorphOp.Close, radius = 3) // the scratch is bridged
-val ciCleanBlobs = ciCleanMask.contours().size
-ciCleanMask.close()
+val (ciRawBlobs, ciOpenedBlobs, ciCleanBlobs) =
+  scala.util.Using.resource(ciSpeckled.toHsv.inRange(Scalar(35, 80, 80), Scalar(85, 255, 255))) { ciSpeckledMask =>
+    val raw = ciSpeckledMask.contours().size
+    scala.util.Using.resource(ciSpeckledMask.morphology(MorphOp.Open, radius = 2)) { ciOpened => // specks smaller than the brush vanish
+      val opened = ciOpened.contours().size
+      scala.util.Using.resource(ciOpened.morphology(MorphOp.Close, radius = 3)) { ciCleanMask => // the scratch is bridged
+        (raw, opened, ciCleanMask.contours().size)
+      }
+    }
+  }
 ```
 
 The three counts are the outline count after each stage — the noise goes first, then the scratch heals:
@@ -602,22 +599,18 @@ val ciSpeckPoints: Seq[Point] =
     y <- 7 until 120 by 23
   yield Point(x.toDouble, y.toDouble)
 
-val ciNoisyScan: Image =
-  ciSpeckPoints.foldLeft(Image.blank(160, 120, Scalar(40), channels = 1)) { (img, p) =>
-    img.drawRect(Rect(p.x.toInt, p.y.toInt, 1, 1), Scalar(255), Thickness.Filled)
-  }
-
-val ciRawSpeckMask = ciNoisyScan.copy.threshold(80)
-val ciNoisySpecks = ciRawSpeckMask.contours().size
-ciRawSpeckMask.close()
-
-val ciMedianMask = ciNoisyScan.copy.medianBlur(1).threshold(80) // 3x3 median
-val ciMedianSpecks = ciMedianMask.contours().size
-ciMedianMask.close()
-
-val ciGaussMask = ciNoisyScan.blur(1).threshold(80) // 3x3 Gaussian
-val ciGaussSpecks = ciGaussMask.contours().size
-ciGaussMask.close()
+val (ciNoisySpecks, ciMedianSpecks, ciGaussSpecks) =
+  scala.util.Using.Manager { use =>
+    val ciNoisyScan = use(
+      ciSpeckPoints.foldLeft(Image.blank(160, 120, Scalar(40), channels = 1)) { (img, p) =>
+        img.drawRect(Rect(p.x.toInt, p.y.toInt, 1, 1), Scalar(255), Thickness.Filled)
+      }
+    )
+    val ciRawSpeckMask = use(ciNoisyScan.copy.threshold(80))
+    val ciMedianMask   = use(ciNoisyScan.copy.medianBlur(1).threshold(80)) // 3x3 median
+    val ciGaussMask    = use(ciNoisyScan.blur(1).threshold(80))           // 3x3 Gaussian
+    (ciRawSpeckMask.contours().size, ciMedianMask.contours().size, ciGaussMask.contours().size)
+  }.get
 ```
 
 ```scala mdoc
@@ -649,22 +642,21 @@ ways to flip it: `Threshold.Mode.BinaryInv` for a page that is evenly lit, and `
 true)` for one that is not — a phone photo of a page, or a scan with a shadow down one side.
 
 ```scala mdoc:silent
-val ciPage =
-  Image
-    .blank(220, 90, Scalar.White)
-    .drawRect(Rect(20, 20, 120, 8), Scalar.Black, Thickness.Filled) // three lines of "text"
-    .drawRect(Rect(20, 40, 160, 8), Scalar.Black, Thickness.Filled)
-    .drawRect(Rect(20, 60, 90, 8), Scalar.Black, Thickness.Filled)
-
-// Evenly lit: one global cutoff, inverted so ink becomes white.
-val ciGlobalInk = ciPage.copy.gray.threshold(128, kind = Threshold(Threshold.Mode.BinaryInv))
-val ciGlobalStrokes = ciGlobalInk.contours().size
-ciGlobalInk.close()
-
-// Unevenly lit: a cutoff computed per 25x25 neighbourhood instead.
-val ciAdaptiveInk = ciPage.gray.adaptiveThreshold(blockSize = 25, c = 10, mode = Threshold.Mode.BinaryInv)
-val ciAdaptiveStrokes = ciAdaptiveInk.contours().size
-ciAdaptiveInk.close()
+val (ciGlobalStrokes, ciAdaptiveStrokes) =
+  scala.util.Using.Manager { use =>
+    val ciPage = use(
+      Image
+        .blank(220, 90, Scalar.White)
+        .drawRect(Rect(20, 20, 120, 8), Scalar.Black, Thickness.Filled) // three lines of "text"
+        .drawRect(Rect(20, 40, 160, 8), Scalar.Black, Thickness.Filled)
+        .drawRect(Rect(20, 60, 90, 8), Scalar.Black, Thickness.Filled)
+    )
+    // Evenly lit: one global cutoff, inverted so ink becomes white.
+    val ciGlobalInk = use(ciPage.copy.gray.threshold(128, kind = Threshold(Threshold.Mode.BinaryInv)))
+    // Unevenly lit: a cutoff computed per 25x25 neighbourhood instead.
+    val ciAdaptiveInk = use(ciPage.gray.adaptiveThreshold(blockSize = 25, c = 10, mode = Threshold.Mode.BinaryInv))
+    (ciGlobalInk.contours().size, ciAdaptiveInk.contours().size)
+  }.get
 ```
 
 ```scala mdoc
@@ -798,12 +790,12 @@ over.close() // `over` is borrowed by blend; `base` was consumed by it
 Mark the region to remove with a non-zero (single-channel) mask; inpaint fills it from its surroundings.
 
 ```scala mdoc:silent
-val scratched =
-  Image.blank(100, 100, Scalar(80, 120, 160)).drawRect(Rect(46, 10, 6, 80), Scalar.White, Thickness.Filled)
-val repairMask =
-  Image.blank(100, 100, Scalar.Black, channels = 1).drawRect(Rect(46, 10, 6, 80), Scalar.White, Thickness.Filled)
-val repaired: Either[CvError, Array[Byte]] = scratched.inpaint(repairMask).bytes(".png")
-repairMask.close()
+val repaired: Either[CvError, Array[Byte]] =
+  scala.util.Using.Manager { use =>
+    val scratched  = use(Image.blank(100, 100, Scalar(80, 120, 160)).drawRect(Rect(46, 10, 6, 80), Scalar.White, Thickness.Filled))
+    val repairMask = use(Image.blank(100, 100, Scalar.Black, channels = 1).drawRect(Rect(46, 10, 6, 80), Scalar.White, Thickness.Filled))
+    scratched.inpaint(repairMask).bytes(".png")
+  }.get
 ```
 
 ### Seamlessly paste a patch
@@ -813,13 +805,13 @@ gradients, not just pixels. The receiver (the patch) is consumed; `background` a
 result is `background`-sized.
 
 ```scala mdoc:silent
-val patch = Image.blank(60, 60, Scalar(60, 160, 60))
-val canvas = Image.blank(200, 200, Scalar(160, 160, 160))
-val patchMask =
-  Image.blank(60, 60, Scalar.Black, channels = 1).drawCircle(Point(30, 30), 24, Scalar.White, Thickness.Filled)
-val cloned: Either[CvError, Array[Byte]] = patch.seamlessCloneInto(canvas, patchMask, Point(100, 100)).bytes(".png")
-canvas.close()
-patchMask.close()
+val cloned: Either[CvError, Array[Byte]] =
+  scala.util.Using.Manager { use =>
+    val patch     = use(Image.blank(60, 60, Scalar(60, 160, 60)))
+    val canvas    = use(Image.blank(200, 200, Scalar(160, 160, 160)))
+    val patchMask = use(Image.blank(60, 60, Scalar.Black, channels = 1).drawCircle(Point(30, 30), 24, Scalar.White, Thickness.Filled))
+    patch.seamlessCloneInto(canvas, patchMask, Point(100, 100)).bytes(".png")
+  }.get
 ```
 
 ### Blur the background behind a person
@@ -831,12 +823,16 @@ Given a foreground mask (from a segmentation model, or any keying), keep the per
 the compositing behind a virtual background.
 
 ```scala mdoc:silent
-val frame =
-  Image.blank(160, 120, Scalar(60, 60, 60)).drawCircle(Point(80, 60), 30, Scalar(200, 180, 160), Thickness.Filled)
-val personMask =
-  Image.blank(160, 120, Scalar.Black, channels = 1).drawCircle(Point(80, 60), 30, Scalar.White, Thickness.Filled)
-val composited: Either[CvError, Array[Byte]] = frame.blurBackground(personMask, strength = 15).bytes(".png")
-personMask.close()
+val composited: Either[CvError, Array[Byte]] =
+  scala.util.Using.Manager { use =>
+    val frame = use(
+      Image.blank(160, 120, Scalar(60, 60, 60)).drawCircle(Point(80, 60), 30, Scalar(200, 180, 160), Thickness.Filled)
+    )
+    val personMask = use(
+      Image.blank(160, 120, Scalar.Black, channels = 1).drawCircle(Point(80, 60), 30, Scalar.White, Thickness.Filled)
+    )
+    frame.blurBackground(personMask, strength = 15).bytes(".png")
+  }.get
 ```
 
 See [Video conferencing](/conferencing) for producing the mask with a segmentation network, and
@@ -869,9 +865,7 @@ val shapes = Image
   .drawCircle(Point(40, 60), 18, Scalar.White, Thickness.Filled)
   .drawCircle(Point(100, 60), 18, Scalar.White, Thickness.Filled)
   .drawRect(Rect(150, 40, 40, 40), Scalar.White, Thickness.Filled)
-val binary = shapes.gray.threshold(128)
-val shapeCount = binary.contours().size
-binary.close()
+val shapeCount = scala.util.Using.resource(shapes.gray.threshold(128))(_.contours().size)
 ```
 
 ```scala mdoc
@@ -883,12 +877,11 @@ count corners — a filled rectangle simplifies back to four:
 
 ```scala mdoc:silent
 val poly = Image.blank(120, 120, Scalar.Black).drawRect(Rect(20, 20, 80, 80), Scalar.White, Thickness.Filled)
-val polyBin = poly.gray.threshold(128)
-val corners =
+val corners = scala.util.Using.resource(poly.gray.threshold(128)) { polyBin =>
   polyBin.contours().headOption match
     case Some(c) => c.approx(0.02 * c.perimeter).points.size
     case None    => 0
-polyBin.close()
+}
 ```
 
 ```scala mdoc
@@ -908,13 +901,14 @@ val ciTouching =
     .drawCircle(Point(55, 60), 25, Scalar.White, Thickness.Filled)
     .drawCircle(Point(100, 60), 25, Scalar.White, Thickness.Filled) // overlaps the first
 
-val ciTouchingMask = ciTouching.gray.threshold(128)
-val ciTouchingCount = ciTouchingMask.contours().size // one blob, not two
-
-val ciSeparated = ciTouchingMask.erode(radius = 12, shape = MorphShape.Ellipse)
-val ciSeparatedCount = ciSeparated.contours().size
-val ciSeedCentres = ciSeparated.contours().flatMap(_.centroid)
-ciSeparated.close()
+val (ciTouchingCount, ciSeparatedCount, ciSeedCentres) =
+  scala.util.Using.resource(ciTouching.gray.threshold(128)) { ciTouchingMask =>
+    val touchingCount = ciTouchingMask.contours().size // one blob, not two
+    scala.util.Using.resource(ciTouchingMask.erode(radius = 12, shape = MorphShape.Ellipse)) { ciSeparated =>
+      val separated = ciSeparated.contours()
+      (touchingCount, separated.size, separated.flatMap(_.centroid))
+    }
+  }
 ```
 
 ```scala mdoc
@@ -945,15 +939,17 @@ radius works and you need the distance transform plus a watershed, which lives a
 the largest blob's bounding box, drawn back over a copy of the source:
 
 ```scala mdoc:silent
-val src2 = Image
-  .blank(200, 120, Scalar.Black)
-  .drawCircle(Point(50, 60), 12, Scalar.White, Thickness.Filled)
-  .drawRect(Rect(120, 40, 50, 50), Scalar.White, Thickness.Filled)
-val bin2 = src2.copy.gray.threshold(128)
-val boxes = bin2.contours().sortBy(-_.area).map(_.boundingRect)
-val biggestArea = boxes.headOption.map(_.area).getOrElse(0L)
-bin2.close()
-val annotated2: Either[CvError, Array[Byte]] = src2.drawRects(boxes.take(1), Scalar.Green).bytes(".png")
+val (biggestArea, annotated2) = scala.util.Using.Manager { use =>
+  val src2 = use(
+    Image
+      .blank(200, 120, Scalar.Black)
+      .drawCircle(Point(50, 60), 12, Scalar.White, Thickness.Filled)
+      .drawRect(Rect(120, 40, 50, 50), Scalar.White, Thickness.Filled)
+  )
+  val bin2  = use(src2.copy.gray.threshold(128))
+  val boxes = bin2.contours().sortBy(-_.area).map(_.boundingRect)
+  (boxes.headOption.map(_.area).getOrElse(0L), src2.drawRects(boxes.take(1), Scalar.Green).bytes(".png"))
+}.get
 ```
 
 ```scala mdoc
@@ -975,14 +971,12 @@ val ciSizeScene =
     .drawRect(Rect(150, 20, 12, 100), Scalar.White, Thickness.Filled) // a thin sliver — reject
     .drawCircle(Point(60, 110), 5, Scalar.White, Thickness.Filled) // a tiny dot — reject
 
-val ciSizeMask = ciSizeScene.gray.threshold(128)
-
-val ciMeasured =
+val ciMeasured = scala.util.Using.resource(ciSizeScene.gray.threshold(128)) { ciSizeMask =>
   ciSizeMask.contours().map { c =>
     val box = c.boundingRect
     (box, c.area, box.width.toDouble / box.height, c.area / box.area.toDouble)
   }
-ciSizeMask.close()
+}
 
 val ciKept =
   ciMeasured.filter { case (_, area, aspect, fill) =>
@@ -1033,9 +1027,7 @@ def ciClassify(c: Contour): String =
       case 4 => "quadrilateral"
       case n => s"$n-sided"
 
-val ciShapeMask = ciShapeScene.gray.threshold(128)
-val ciShapeNames = ciShapeMask.contours().map(ciClassify).sorted
-ciShapeMask.close()
+val ciShapeNames = scala.util.Using.resource(ciShapeScene.gray.threshold(128))(_.contours().map(ciClassify).sorted)
 ```
 
 ```scala mdoc
@@ -1098,23 +1090,23 @@ To number the things you found, or to print a measurement next to each one, you 
 bounding box corner.
 
 ```scala mdoc:silent
-val ciLabelScene =
-  Image
-    .blank(240, 120, Scalar.Black)
-    .drawCircle(Point(50, 60), 25, Scalar.White, Thickness.Filled)
-    .drawRect(Rect(110, 35, 50, 50), Scalar.White, Thickness.Filled)
-    .drawCircle(Point(200, 60), 20, Scalar.White, Thickness.Filled)
-
-val ciLabelMask = ciLabelScene.copy.gray.threshold(128)
-val ciCentroids = ciLabelMask.contours().flatMap(_.centroid) // Option per contour, flattened
-ciLabelMask.close()
-
-val ciLabelled: Either[CvError, Array[Byte]] =
-  ciCentroids.zipWithIndex
+val (ciCentroids, ciLabelled) = scala.util.Using.Manager { use =>
+  val ciLabelScene = use(
+    Image
+      .blank(240, 120, Scalar.Black)
+      .drawCircle(Point(50, 60), 25, Scalar.White, Thickness.Filled)
+      .drawRect(Rect(110, 35, 50, 50), Scalar.White, Thickness.Filled)
+      .drawCircle(Point(200, 60), 20, Scalar.White, Thickness.Filled)
+  )
+  val ciLabelMask = use(ciLabelScene.copy.gray.threshold(128))
+  val centroids   = ciLabelMask.contours().flatMap(_.centroid) // Option per contour, flattened
+  val labelled = centroids.zipWithIndex
     .foldLeft(ciLabelScene) { case (img, (p, i)) =>
       img.drawText((i + 1).toString, Point(p.x - 6, p.y + 6), Scalar.Red, scale = 0.6)
     }
     .bytes(".png")
+  (centroids, labelled)
+}.get
 ```
 
 ```scala mdoc
@@ -1145,9 +1137,9 @@ Canny produces the edge image the [Hough transform](/hough) needs; `houghLinesP`
 
 ```scala mdoc:silent
 val boxed = Image.blank(120, 120, Scalar.Black).drawRect(Rect(20, 20, 80, 80), Scalar.White, Thickness.Stroke(2))
-val boxEdges = boxed.gray.canny(50, 150)
-val segments = boxEdges.mat.houghLinesP(threshold = 20, minLineLength = 15, maxLineGap = 5)
-boxEdges.close()
+val segments = scala.util.Using.resource(boxed.gray.canny(50, 150))(
+  _.mat.houghLinesP(threshold = 20, minLineLength = 15, maxLineGap = 5)
+)
 ```
 
 ```scala mdoc
@@ -1252,10 +1244,7 @@ val gfxScene = Image
   .drawRect(Rect(100, 30, 50, 60), Scalar.White, Thickness.Filled)
   .drawCircle(Point(200, 60), 20, Scalar.White, Thickness.Filled)
 
-val gfxBinary = gfxScene.copy.gray.threshold(128)
-val gfxBoxes: Seq[Rect] = gfxBinary.contours().map(_.boundingRect)
-gfxBinary.close()
-
+val gfxBoxes: Seq[Rect] = scala.util.Using.resource(gfxScene.copy.gray.threshold(128))(_.contours().map(_.boundingRect))
 val gfxPalette: Seq[Color] = Color.wheel(gfxBoxes.size)
 ```
 
@@ -1268,12 +1257,14 @@ gfxBoxes.size
 
 ```scala mdoc:silent
 val gfxTagged: Either[CvError, Array[Byte]] =
-  gfxBoxes
-    .zip(gfxPalette)
-    .foldLeft(gfxScene) { case (img, (box, colour)) =>
-      img.drawRect(box, colour.toBgrScalar, Thickness.Stroke(2))
-    }
-    .bytes(".png")
+  scala.util.Using.resource(gfxScene) { scene =>
+    gfxBoxes
+      .zip(gfxPalette)
+      .foldLeft(scene) { case (img, (box, colour)) =>
+        img.drawRect(box, colour.toBgrScalar, Thickness.Stroke(2))
+      }
+      .bytes(".png")
+  }
 ```
 
 ```scala mdoc
@@ -1736,7 +1727,7 @@ val advCaptureThread = Thread { () =>
   Camera.using(0) { cam =>
     // framesCopied, not frames: a frame that crosses a thread boundary needs its own pixel buffer.
     Video.framesCopied(cam.capture, attemptsPerFrame = 3) { frames =>
-      frames.takeWhile(_ => advRunning.get()).foreach(advMailbox.offer)
+      while advRunning.get() && frames.hasNext do advMailbox.offer(frames.next())
     }
   }
   ()
@@ -1899,13 +1890,13 @@ def vvDesktop(buttons: Seq[(Int, Int)]): Image =
 ```
 
 ```scala mdoc:silent
-val vvShot = vvDesktop(Seq((30, 24)))
-val vvButton = vvShot.copy.crop(Rect(28, 22, 44, 24)) // cut the template out of a *copy*
-val vvHit: Option[TemplateMatch] = Screen.locate(vvShot, vvButton, minScore = 0.85)
-val vvOutlined: Either[CvError, Array[Byte]] =
-  vvShot.copy.drawRects(vvHit.map(_.location).toSeq, Scalar.Green).bytes(".png")
-vvShot.close()
-vvButton.close()
+val (vvHit, vvOutlined) = scala.util.Using.Manager { use =>
+  val vvShot   = use(vvDesktop(Seq((30, 24))))
+  val vvButton = use(vvShot.copy.crop(Rect(28, 22, 44, 24))) // cut the template out of a *copy*
+  val hit      = Screen.locate(vvShot, vvButton, minScore = 0.85)
+  val outlined = vvShot.copy.drawRects(hit.map(_.location).toSeq, Scalar.Green).bytes(".png")
+  (hit, outlined)
+}.get
 ```
 
 ```scala mdoc
@@ -1939,11 +1930,11 @@ When the same thing can appear more than once — a row of identical buttons, ev
 *different* location rather than the same peak reported twice.
 
 ```scala mdoc:silent
-val vvGrid = vvDesktop(Seq((20, 20), (120, 20), (70, 100)))
-val vvIcon = vvGrid.copy.crop(Rect(18, 18, 44, 24))
-val vvAll: Seq[TemplateMatch] = Screen.findAll(vvGrid, vvIcon, minScore = 0.8, maxMatches = 10)
-vvGrid.close()
-vvIcon.close()
+val vvAll: Seq[TemplateMatch] = scala.util.Using.Manager { use =>
+  val vvGrid = use(vvDesktop(Seq((20, 20), (120, 20), (70, 100))))
+  val vvIcon = use(vvGrid.copy.crop(Rect(18, 18, 44, 24)))
+  Screen.findAll(vvGrid, vvIcon, minScore = 0.8, maxMatches = 10)
+}.get
 ```
 
 ```scala mdoc
@@ -1973,12 +1964,12 @@ is the assertion a visual test makes ("only the dialog changed") and the cheap p
 ("has anything happened?"), with no model and no state kept between calls.
 
 ```scala mdoc:silent
-val vvBefore = vvDesktop(Seq((20, 20)))
-val vvAfter = vvDesktop(Seq((20, 20), (140, 90))) // one new button appears
-val vvChanged: Seq[Rect] = Screen.diff(vvBefore, vvAfter, threshold = 25, minArea = 100)
-val vvDiffPng: Either[CvError, Array[Byte]] = vvAfter.copy.drawRects(vvChanged, Scalar.Red).bytes(".png")
-vvBefore.close()
-vvAfter.close()
+val (vvChanged, vvDiffPng) = scala.util.Using.Manager { use =>
+  val vvBefore = use(vvDesktop(Seq((20, 20))))
+  val vvAfter  = use(vvDesktop(Seq((20, 20), (140, 90)))) // one new button appears
+  val changed  = Screen.diff(vvBefore, vvAfter, threshold = 25, minArea = 100)
+  (changed, vvAfter.copy.drawRects(changed, Scalar.Red).bytes(".png"))
+}.get
 ```
 
 ```scala mdoc
@@ -2069,26 +2060,23 @@ def advIdFrame(step: Int): Image =
     .drawRect(Rect(20 + step * 8, 60, 24, 30), Scalar.White, Thickness.Filled)
     .drawRect(Rect(250 - step * 7, 120, 24, 30), Scalar.White, Thickness.Filled)
 
-val advIdTracker = ObjectTracker.create(iouThreshold = 0.3, maxAge = 5, minHits = 2)
-
-val advIdsPerFrame: Seq[Seq[Int]] =
-  (0 until 4).map { step =>
-    val frame = advIdFrame(step)
-    // Any detector would do here — faces, motion regions, a DNN. These boxes come from contours.
-    val binary = frame.copy.gray.threshold(128)
-    val detections = binary.contours().map(_.boundingRect)
-    binary.close()
-
-    val tracks = advIdTracker.update(detections)
-    frame.drawTracks(tracks).close() // in real code: `.write(s"tracked$step.png")`
-    tracks.map(_.id).sorted
+val (advIdsPerFrame, advDistinctObjects) =
+  Using.resource(ObjectTracker.create(iouThreshold = 0.3, maxAge = 5, minHits = 2)) { advIdTracker =>
+    val perFrame = (0 until 4).map { step =>
+      Using.resource(advIdFrame(step)) { frame =>
+        // Any detector would do here — faces, motion regions, a DNN. These boxes come from contours.
+        val detections = Using.resource(frame.copy.gray.threshold(128))(_.contours().map(_.boundingRect))
+        val tracks = advIdTracker.update(detections)
+        frame.copy.drawTracks(tracks).close() // in real code: `.write(s"tracked$step.png")`
+        tracks.map(_.id).sorted
+      }
+    }
+    (perFrame, advIdTracker.count)
   }
-
-advIdTracker.close()
 ```
 
 ```scala mdoc
-(advIdsPerFrame, advIdTracker.count)
+(advIdsPerFrame, advDistinctObjects)
 ```
 
 The first frame reports nothing and the rest report the same two ids: with `minHits = 2` a track must be
@@ -2171,26 +2159,26 @@ def advFlowScene(ox: Int, oy: Int): Image =
       Thickness.Filled
     )
 
-val advFlowBefore = advFlowScene(0, 0)
-val advFlowAfter = advFlowScene(6, 4) // the whole scene slid right 6 px and down 4 px
+val (advKeptTracks, advMeanShift) = scala.util.Using.Manager { use =>
+  val advFlowBefore = use(advFlowScene(0, 0))
+  val advFlowAfter  = use(advFlowScene(6, 4)) // the whole scene slid right 6 px and down 4 px
 
-val advCorners = OpticalFlow.goodFeatures(advFlowBefore, maxPoints = 120)
-val advKeptTracks =
-  OpticalFlow
-    .track(advFlowBefore, advFlowAfter, advCorners)
-    .filter(_.found)          // a lost point still carries a `to`; ignore it
-    .filter(_.distance > 0.5) // gate out sub-pixel noise from stationary texture
+  val advCorners = OpticalFlow.goodFeatures(advFlowBefore, maxPoints = 120)
+  val keptTracks =
+    OpticalFlow
+      .track(advFlowBefore, advFlowAfter, advCorners)
+      .filter(_.found)          // a lost point still carries a `to`; ignore it
+      .filter(_.distance > 0.5) // gate out sub-pixel noise from stationary texture
 
-val advMeanShift =
-  if advKeptTracks.isEmpty then Point(0, 0)
-  else
-    Point(
-      advKeptTracks.map(_.displacement.x).sum / advKeptTracks.size,
-      advKeptTracks.map(_.displacement.y).sum / advKeptTracks.size
-    )
-
-advFlowBefore.close()
-advFlowAfter.close()
+  val meanShift =
+    if keptTracks.isEmpty then Point(0, 0)
+    else
+      Point(
+        keptTracks.map(_.displacement.x).sum / keptTracks.size,
+        keptTracks.map(_.displacement.y).sum / keptTracks.size
+      )
+  (keptTracks, meanShift)
+}.get
 ```
 
 ```scala mdoc
@@ -2213,27 +2201,23 @@ to the camera motion. Both images are borrowed here, so you close them yourself.
 `FeatureMatch` carries indices, not coordinates, and you look those indices up in the two descriptor sets.
 
 ```scala mdoc:silent
-val advOdoA = advFlowScene(0, 0)
-val advOdoB = advFlowScene(6, 4)
+val (advFromPoints, advToPoints, advMotion) = scala.util.Using.Manager { use =>
+  val advOdoA  = use(advFlowScene(0, 0))
+  val advOdoB  = use(advFlowScene(6, 4))
+  val advDescA = use(Features.detect(advOdoA))
+  val advDescB = use(Features.detect(advOdoB))
 
-val advDescA = Features.detect(advOdoA)
-val advDescB = Features.detect(advOdoB)
+  // queryIndex indexes the FIRST argument's points; trainIndex the SECOND. Swap them and the
+  // estimated motion is silently backwards.
+  val (fromPoints, toPoints) =
+    Features
+      .matches(advDescA, advDescB) // best-first, and tighten `maxDistance` to keep only close ones
+      .map(m => (advDescA.points(m.queryIndex), advDescB.points(m.trainIndex)))
+      .unzip
 
-// queryIndex indexes the FIRST argument's points; trainIndex the SECOND. Swap them and the
-// estimated motion is silently backwards.
-val (advFromPoints, advToPoints) =
-  Features
-    .matches(advDescA, advDescB) // best-first, and tighten `maxDistance` to keep only close ones
-    .map(m => (advDescA.points(m.queryIndex), advDescB.points(m.trainIndex)))
-    .unzip
-
-val advMotion: Option[CameraMotion] =
-  VisualOdometry.estimate(advFromPoints, advToPoints, Intrinsics.approx(advOdoA.size))
-
-advDescA.close()
-advDescB.close()
-advOdoA.close()
-advOdoB.close()
+  val motion = VisualOdometry.estimate(fromPoints, toPoints, Intrinsics.approx(advOdoA.size))
+  (fromPoints, toPoints, motion)
+}.get
 ```
 
 ```scala mdoc
@@ -2269,13 +2253,12 @@ a steering suggestion.
 returns an 8-bit single-channel [`Image`](/image-api) where brighter means nearer:
 
 ```scala mdoc:silent
-val advStereoLeft = advFlowScene(0, 0)
-val advStereoRight = advFlowScene(-3, 0) // the right camera sees everything shifted left
-val advDisparityMap = StereoDepth.disparity(advStereoLeft, advStereoRight, numDisparities = 32, blockSize = 7)
-val advDisparityShape = (advDisparityMap.width, advDisparityMap.height, advDisparityMap.channels)
-advDisparityMap.close()
-advStereoLeft.close()
-advStereoRight.close()
+val advDisparityShape = scala.util.Using.Manager { use =>
+  val advStereoLeft  = use(advFlowScene(0, 0))
+  val advStereoRight = use(advFlowScene(-3, 0)) // the right camera sees everything shifted left
+  val advDisparityMap = use(StereoDepth.disparity(advStereoLeft, advStereoRight, numDisparities = 32, blockSize = 7))
+  (advDisparityMap.width, advDisparityMap.height, advDisparityMap.channels)
+}.get
 ```
 
 ```scala mdoc
@@ -2288,13 +2271,14 @@ half of the pipeline is shown on a hand-drawn map — exactly the shape `dispari
 block ahead and a smaller one to the left:
 
 ```scala mdoc:silent
-val advNearMap = Image
-  .blank(240, 120, Scalar.Black, channels = 1)
-  .drawRect(Rect(80, 20, 80, 90), Scalar(255), Thickness.Filled) // dead ahead, very near
-  .drawRect(Rect(20, 30, 50, 60), Scalar(200), Thickness.Filled) // off to the left
-val advObstacles = Obstacles.fromDisparity(advNearMap, minNearness = 0.5, minArea = 200)
-val advGuidance = Navigator.steer(advNearMap)
-advNearMap.close()
+val (advObstacles, advGuidance) = scala.util.Using.resource(
+  Image
+    .blank(240, 120, Scalar.Black, channels = 1)
+    .drawRect(Rect(80, 20, 80, 90), Scalar(255), Thickness.Filled) // dead ahead, very near
+    .drawRect(Rect(20, 30, 50, 60), Scalar(200), Thickness.Filled) // off to the left
+) { advNearMap =>
+  (Obstacles.fromDisparity(advNearMap, minNearness = 0.5, minArea = 200), Navigator.steer(advNearMap))
+}
 ```
 
 ```scala mdoc
@@ -2323,11 +2307,11 @@ occupied, so a blob seen once is a maybe and a blob seen ten times is a wall. It
 `Navigator` lacks and a planner needs.
 
 ```scala mdoc:silent
-val advGridMap = Image
-  .blank(240, 120, Scalar.Black, channels = 1)
-  .drawRect(Rect(140, 30, 40, 50), Scalar(255), Thickness.Filled)
-val advGridObstacles = Obstacles.fromDisparity(advGridMap, minNearness = 0.5, minArea = 200)
-advGridMap.close()
+val advGridObstacles = scala.util.Using.resource(
+  Image
+    .blank(240, 120, Scalar.Black, channels = 1)
+    .drawRect(Rect(140, 30, 40, 50), Scalar(255), Thickness.Filled)
+)(advGridMap => Obstacles.fromDisparity(advGridMap, minNearness = 0.5, minArea = 200))
 
 // The rig's calibration in three numbers — replace these and everything below is unchanged.
 val advFocalPx = 207.8      // Intrinsics.approx(Size(240, 120)) at a 60° horizontal field of view
@@ -2432,9 +2416,7 @@ so a stale or half-swapped download is returned forever. If you must use it, put
 ```scala mdoc:silent
 val awt: java.awt.image.BufferedImage =
   scala.util.Using.resource(Image.blank(48, 24, Scalar.Blue))(_.toBufferedImage)
-val back: Image = Image.fromBufferedImage(awt)
-val backChannels = back.channels
-back.close()
+val backChannels = scala.util.Using.resource(Image.fromBufferedImage(awt))(_.channels)
 ```
 
 ```scala mdoc
@@ -2447,10 +2429,7 @@ BLOB), and `decode` them back:
 ```scala mdoc:silent
 val encodedRed: Either[CvError, Array[Byte]] = Image.blank(32, 32, Scalar.Red).bytes(".png")
 val decodedWidth: Either[CvError, Int] =
-  encodedRed.flatMap(Image.decode(_)).map { img =>
-    try img.width
-    finally img.close()
-  }
+  encodedRed.flatMap(Image.decode(_)).map(img => scala.util.Using.resource(img)(_.width))
 ```
 
 ```scala mdoc
@@ -2599,26 +2578,23 @@ otsuValue > 0
 
 **Needs `scalacv-vision`.** `Qr` is the vision module's QR detector.
 
-```scala mdoc:silent
+```scala mdoc
 import org.opencv.objdetect.QRCodeEncoder
 import org.opencv.imgproc.Imgproc
 import org.opencv.core.{Mat, Size => CvSize}
 
-// Encode one to decode it back — no fixture file needed.
-val qr = Mat()
-QRCodeEncoder.create().encode("https://github.com/w0rxbend/scalacv", qr)
-val big = Mat()
-Imgproc.resize(qr, big, CvSize(qr.cols * 10, qr.rows * 10), 0, 0, Imgproc.INTER_NEAREST)
-val bgr = Mat()
-Imgproc.cvtColor(big, bgr, Imgproc.COLOR_GRAY2BGR)
-```
+given Releasable[QRCodeEncoder] = Releasable.nativeHandle
 
-```scala mdoc
-Qr.detectAndDecode(bgr).map(_.text)
-```
-
-```scala mdoc:invisible
-qr.release(); big.release(); bgr.release()
+Managed.scope: own =>
+  // Encode one to decode it back — no fixture file needed.
+  val encoder = own(QRCodeEncoder.create())
+  val qr      = own(Mat())
+  encoder.encode("https://github.com/w0rxbend/scalacv", qr)
+  val big = own(Mat())
+  Imgproc.resize(qr, big, CvSize(qr.cols * 10, qr.rows * 10), 0, 0, Imgproc.INTER_NEAREST)
+  val bgr = own(Mat())
+  Imgproc.cvtColor(big, bgr, Imgproc.COLOR_GRAY2BGR)
+  Qr.detectAndDecode(bgr).map(_.text)
 ```
 
 ### Find faces with a Haar cascade

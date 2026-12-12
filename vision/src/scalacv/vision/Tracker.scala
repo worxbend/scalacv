@@ -46,6 +46,9 @@ enum TrackerKind:
   */
 final class Tracker private (private val handle: Managed[CvTracker], kind: TrackerKind) extends AutoCloseable:
 
+  // Binary-compatible 1-arg constructor retained for v0.4.x callers.
+  private[vision] def this(handle: Managed[CvTracker]) = this(handle, TrackerKind.Csrt)
+
   private var started = false
 
   /** The smallest box side MIL accepts: its native init hangs instead of failing on anything narrower or

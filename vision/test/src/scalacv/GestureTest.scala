@@ -34,3 +34,19 @@ class GestureTest extends munit.FunSuite:
     val unscoredJoint = base.keypoints.updated(indexPip, base.keypoints(indexPip).copy(score = 0.1f))
     val pose = Pose(unscoredJoint, base.topology)
     assertEquals(GestureRecognizer.recognize(pose, minScore = 0.3f), HandGesture.Fist)
+
+  test("a NaN-scored or non-finite wrist yields Unknown"):
+    val base = Hands.pose(Set(Index))
+    val wrist = base.keypoints(PoseTopology.Hand21Wrist)
+    for badWrist <- Seq(
+        wrist.copy(score = Float.NaN),
+        wrist.copy(point = Point(Double.NaN, 100)),
+        wrist.copy(point = Point(Double.PositiveInfinity, 100))
+      )
+    do
+      val pose = Pose(base.keypoints.updated(PoseTopology.Hand21Wrist, badWrist), base.topology)
+      assertEquals(GestureRecognizer.recognize(pose, minScore = 0.3f), HandGesture.Unknown)
+
+  test("NaN minScore is rejected"):
+    val pose = Hands.pose(Set.empty)
+    intercept[IllegalArgumentException](GestureRecognizer.recognize(pose, minScore = Float.NaN))

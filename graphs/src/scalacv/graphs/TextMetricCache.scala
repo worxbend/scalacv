@@ -32,7 +32,7 @@ final class TextMetricCache(
 
   import TextMetricCache.{AccessOrder, InitialCapacity, LoadFactor}
 
-  private final case class Key(text: String, font: Font, scaleBits: Long)
+  private case class Key(text: String, font: Font, scaleBits: Long)
   private val entries = new LinkedHashMap[Key, TextMetrics](InitialCapacity, LoadFactor, AccessOrder)
   private var characters = 0L
 
@@ -52,7 +52,9 @@ final class TextMetricCache(
     if maxEntries == 0 || maxChars == 0 || text.length > maxChars then backend.measure(text, font, scale)
     else
       val key = Key(text, font, JDouble.doubleToRawLongBits(scale))
-      Option(entries.get(key)).getOrElse {
+      val cached = entries.get(key)
+      if cached != null then cached
+      else
         val measured = backend.measure(text, font, scale)
         while entries.size() >= maxEntries || characters + text.length > maxChars do
           val oldest = entries.keySet().iterator()
@@ -61,7 +63,6 @@ final class TextMetricCache(
         val _ = entries.put(key, measured)
         characters += text.length
         measured
-      }
   }
 
 object TextMetricCache:
@@ -73,8 +74,8 @@ object TextMetricCache:
   val DefaultMaxChars: Int = 16384
 
   /** `LinkedHashMap`'s default sizing: the cache grows on demand up to its limits. */
-  private val InitialCapacity = 16
-  private val LoadFactor = 0.75f
+  private inline val InitialCapacity = 16
+  private inline val LoadFactor = 0.75f
 
   // Access order makes iteration start at the least-recently-used key, which eviction removes first.
-  private val AccessOrder = true
+  private inline val AccessOrder = true

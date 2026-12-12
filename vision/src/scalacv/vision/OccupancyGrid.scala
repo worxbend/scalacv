@@ -24,7 +24,7 @@ import scalacv.*
   */
 final class OccupancyGrid private (val cols: Int, val rows: Int, val resolution: Double):
 
-  import OccupancyGrid.{Clamp, DefaultOccupiedThreshold, LogHit, LogMiss, MaxIntCell, MinIntCell}
+  import OccupancyGrid.{Clamp, DefaultOccupiedThreshold, LogHit, LogMiss}
 
   /** A clipping parameter kept as an exact `numerator / denominator` fraction. */
   private final case class Fraction(numerator: Decimal, denominator: Decimal)
@@ -36,6 +36,10 @@ final class OccupancyGrid private (val cols: Int, val rows: Int, val resolution:
     * inside the grid (so the leave cell is a hit rather than just the boundary).
     */
   private final case class ClippedRay(enterX: Int, enterY: Int, leaveX: Int, leaveY: Int, hitInside: Boolean)
+
+  /** The `Int` range [[cellOf]] can return, exact, for range-checking a scaled cell index. */
+  private val MinIntCell = Decimal.valueOf(Int.MinValue.toLong)
+  private val MaxIntCell = Decimal.valueOf(Int.MaxValue.toLong)
 
   /** The largest cell index on each axis, exact, for clipping rays against the grid. */
   private val maxX = Decimal.valueOf(cols.toLong - 1)
@@ -300,10 +304,6 @@ final class OccupancyGrid private (val cols: Int, val rows: Int, val resolution:
 
 object OccupancyGrid:
 
-  /** The `Int` range [[OccupancyGrid.cellOf]] can return, exact, for range-checking a scaled cell index. */
-  private val MinIntCell = Decimal.valueOf(Int.MinValue.toLong)
-  private val MaxIntCell = Decimal.valueOf(Int.MaxValue.toLong)
-
   /** The log-odds a single obstacle reading adds to a cell. */
   private val LogHit = 0.85
 
@@ -318,7 +318,7 @@ object OccupancyGrid:
   private val Clamp = 4.0
 
   /** The probability at or above which [[OccupancyGrid.isOccupied]] calls a cell occupied by default. */
-  private val DefaultOccupiedThreshold = 0.5
+  private inline val DefaultOccupiedThreshold = 0.5
 
   /** A `cols`×`rows` grid, each cell `resolution` world-units square, centred on the origin.
     *

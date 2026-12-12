@@ -69,6 +69,7 @@ It builds isolated local clones at these existing tags in `TMPDIR`, using each t
 | `v0.4.2` | `6a6e3040a890f2724a539834ea51d8e3a2b23d5c` |
 | `v0.4.3` | `7f2d0e6c5130b9ab8e81984afaa937e6526259fe` |
 | `v0.4.4` | `32fd13a5c4aa8e1394703182cf0f163d40ac0d06` |
+| `v0.4.5` | `6699c91841994dac97ce1fea8995f690e6d9eeaf` |
 
 Every baseline is compared to each corresponding current jar: core, vision, graphs and zio.
 Missing tags/dependencies, moved tags, build failures and binary incompatibilities fail the gate;

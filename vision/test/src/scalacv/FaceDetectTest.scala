@@ -1,7 +1,11 @@
 package scalacv
 
+import java.lang.ref.{Reference, ReferenceQueue, WeakReference}
 import java.nio.file.{Files, Path}
 import java.security.MessageDigest
+import java.util.concurrent.TimeUnit
+
+import scala.util.Using
 
 import org.opencv.core.{Core, CvType, Mat, Point as CvPoint, Scalar as CvScalar, Size as CvSize}
 import org.opencv.imgproc.Imgproc
@@ -34,15 +38,15 @@ private final case class FaceTruth(
   * mis-indexed 15-column decode fails.
   *
   * Everything that needs the model needs the network the first time it runs, so those tests `assume`-skip
-  * rather than fail when it is not reachable. The model is cached in the system temp directory and reused.
+  * rather than fail when it is not reachable. The model is cached in the user cache directory and reused.
   */
-class FaceDetectTest extends munit.FunSuite:
+class FaceDetectTest extends SuiteTempDirectories:
 
   override def beforeAll(): Unit = OpenCv.load()
 
-  private val modelDir: Path = Path.of(System.getProperty("java.io.tmpdir"), "scalacv-models")
+  private val modelCacheDir: Path = Path.of(System.getProperty("user.home"), ".cache", "scalacv-models")
 
-  private lazy val model: Either[CvError, Path] = FaceDetect.downloadModel(modelDir)
+  private lazy val model: Either[CvError, Path] = Models.fetchCached(FaceDetect.modelSpec, modelCacheDir)
 
   /** The model path, or a skip carrying the reason the download failed. CI sets `SCALACV_REQUIRE_MODELS=1`,
     * and there an unobtainable model is a failure, not a skip: a silently skipped detector suite would turn a
@@ -123,7 +127,7 @@ class FaceDetectTest extends munit.FunSuite:
   // ---------------------------------------------------------------- create
 
   test("create on a path with no file is a Left, not a detector that silently finds nothing"):
-    val missing = modelDir.resolve("definitely-not-here.onnx").toString
+    val missing = suiteTempDirectory("scalacv-yunet-missing-").resolve("definitely-not-here.onnx").toString
     FaceDetect.create(missing, Size(320, 320)) match
       case Left(CvError.LoadFailed(resource, _)) => assertEquals(resource, missing)
       case Left(e) => fail(s"wrong error for a missing model: $e", e)
@@ -132,7 +136,7 @@ class FaceDetectTest extends munit.FunSuite:
         fail("create accepted a model path that does not exist")
 
   test("create from a Path reports a missing model exactly as the String form does"):
-    val missing = modelDir.resolve("definitely-not-here.onnx")
+    val missing = suiteTempDirectory("scalacv-yunet-missing-").resolve("definitely-not-here.onnx")
     val fromString = FaceDetect.create(missing.toString, Size(320, 320))
     assertEquals(FaceDetect.create(missing, Size(320, 320)), fromString)
     assertEquals(FaceDetect.create(missing, Size(320, 320), 0.9f, 0.3f), fromString)
@@ -161,6 +165,7 @@ class FaceDetectTest extends munit.FunSuite:
 
   test("create rejects a degenerate input size and out-of-range thresholds"):
     rejects("got 0x320 after truncation")(FaceDetect.create("ignored.onnx", Size(0, 320)))
+    rejects("Int.MaxValue")(FaceDetect.create("ignored.onnx", Size(Int.MaxValue.toDouble + 1, 320)))
     rejects("scoreThreshold is a confidence in [0, 1], was 1.5")(
       FaceDetect.create("ignored.onnx", Size(320, 320), scoreThreshold = 1.5f)
     )
@@ -171,8 +176,7 @@ class FaceDetectTest extends munit.FunSuite:
   test("create rejects an input size that truncates to zero before loading the model"):
     // No model and no network: the precondition must fire before the path is even looked at. Size(0.5, 0.5)
     // is positive as Doubles but 0x0 once OpenCV truncates it.
-    val e = intercept[IllegalArgumentException](FaceDetect.create("/nonexistent.onnx", Size(0.5, 0.5)))
-    assert(e.getMessage.contains("0x0"), e.getMessage)
+    rejects("0x0")(FaceDetect.create("/nonexistent.onnx", Size(0.5, 0.5)))
 
   // ---------------------------------------------------------------- detect
 
@@ -241,9 +245,10 @@ class FaceDetectTest extends munit.FunSuite:
     }
 
   test("markFaces on no faces is a no-op that still yields a writable image"):
-    val annotated = Image.blank(160, 120, Scalar(200, 200, 200)).markFaces(Seq.empty)
-    assertEquals(annotated.width, 160)
-    annotated.bytes(".png").orFail
+    Using.resource(Image.blank(160, 120, Scalar(200, 200, 200)).markFaces(Seq.empty)): annotated =>
+      assertEquals(annotated.width, 160)
+      annotated.bytes(".png").orFail
+      ()
 
   test("scoreThreshold reaches the detector"):
     // The drawn face scores ~0.89, so it survives 0.5 (asserted above) and must not survive 0.99. Were
@@ -272,18 +277,38 @@ class FaceDetectTest extends munit.FunSuite:
     assertEquals(ok.rightMouthCorner, Point(4, 4))
     assertEquals(ok.leftMouthCorner, Point(5, 5))
 
+  private def releaseAndTrackDetector(
+      path: String,
+      queue: ReferenceQueue[FaceDetectorYN]
+  ): WeakReference[FaceDetectorYN] =
+    val managed = FaceDetect.create(path, Size(320, 320)).orFail
+    val detector = managed.get
+    val ref = new WeakReference(detector, queue)
+    managed.release()
+    assertEquals(detector.getNativeObjAddr, 0L, "release must zero nativeObj so finalize() deletes nullptr")
+    ref
+
   test("released detectors survive garbage collection"):
     // The binding's finalize() calls delete(nativeObj) too, so a detector we have already freed is a
     // double free waiting for the collector — and a double free here is a SIGSEGV on the Finalizer
     // thread, which takes the whole JVM down rather than failing a test. That is what this run looked
     // like before FaceDetect's Releasable zeroed nativeObj first, so: build a batch, free them, and
-    // insist the collector actually gets to them while the process is still standing.
+    // observe their WeakReferences enqueued while running finalizers with the process still standing.
     val path = modelPath
-    for _ <- 1 to 16 do FaceDetect.create(path, Size(320, 320)).orFail.release()
-    for _ <- 1 to 3 do
+    val queue = new ReferenceQueue[FaceDetectorYN]
+    val refs = (1 to 16).map(_ => releaseAndTrackDetector(path, queue))
+    var collected = 0
+    val deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(10L)
+    while collected < refs.size && System.nanoTime() < deadline do
       System.gc()
       System.runFinalization()
-      Thread.sleep(100)
+      while collected < refs.size && queue.poll() != null do collected += 1
+      if collected < refs.size && queue.remove(50L) != null then
+        collected += 1
+        while collected < refs.size && queue.poll() != null do collected += 1
+    System.runFinalization()
+    Reference.reachabilityFence(refs)
+    assertEquals(collected, refs.size, s"expected GC to enqueue all ${refs.size} released detectors")
     // Still alive, and OpenCV is still usable afterwards.
     withDetector() { det =>
       withFace(320, 320)((image, _) => assertEquals(FaceDetect.detect(det, image).size, 1))

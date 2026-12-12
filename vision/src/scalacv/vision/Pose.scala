@@ -114,15 +114,6 @@ object PoseTopology:
       Seq((Hand21Wrist, base)) ++ (0 until 3).map(k => (base + k, base + k + 1))
     PoseTopology(names, edges)
 
-/** The five fingers of a [[PoseTopology.Hand21]] hand, in landmark order (thumb first). Pass one to
-  * [[PoseTopology.hand21Tip]] or [[PoseTopology.hand21Pip]] for its landmark indices.
-  */
-enum Hand21Finger:
-  case Thumb, Index, Middle, Ring, Pinky
-
-  /** The lowercase prefix of this finger's landmark names, e.g. `thumb` in `thumb_tip`. */
-  def landmarkName: String = toString.toLowerCase(Locale.ROOT)
-
 /** A detected pose — an ordered set of [[Keypoint]]s for a known [[PoseTopology]], as plain immutable data
   * that stays valid after the frame and the network output are freed.
   *
@@ -146,7 +137,9 @@ final case class Pose(keypoints: Seq[Keypoint], topology: PoseTopology):
   def apply(name: String): Option[Keypoint] = keypoints.find(_.name == name)
 
   /** Keypoints at or above `minScore`. */
-  def confident(minScore: Float = DefaultPoseMinScore): Seq[Keypoint] = keypoints.filter(_.score >= minScore)
+  def confident(minScore: Float = DefaultPoseMinScore): Seq[Keypoint] =
+    require(!minScore.isNaN, "minScore cannot be NaN")
+    keypoints.filter(_.score >= minScore)
 
   /** Mean confidence across all keypoints — a quick "is there a pose here at all" score. */
   def meanScore: Float = if keypoints.isEmpty then 0f else keypoints.map(_.score).sum / keypoints.size
@@ -155,10 +148,19 @@ final case class Pose(keypoints: Seq[Keypoint], topology: PoseTopology):
     * to draw.
     */
   def bones(minScore: Float = DefaultPoseMinScore): Seq[(Point, Point)] =
-    val indexed = keypoints.toIndexedSeq
+    require(!minScore.isNaN, "minScore cannot be NaN")
     topology.edges.collect:
-      case (a, b) if indexed(a).score >= minScore && indexed(b).score >= minScore =>
-        (indexed(a).point, indexed(b).point)
+      case (a, b) if keypoints(a).score >= minScore && keypoints(b).score >= minScore =>
+        (keypoints(a).point, keypoints(b).point)
+
+/** The five fingers of a [[PoseTopology.Hand21]] hand, in landmark order (thumb first). Pass one to
+  * [[PoseTopology.hand21Tip]] or [[PoseTopology.hand21Pip]] for its landmark indices.
+  */
+enum Hand21Finger:
+  case Thumb, Index, Middle, Ring, Pinky
+
+  /** The lowercase prefix of this finger's landmark names, e.g. `thumb` in `thumb_tip`. */
+  def landmarkName: String = toString.toLowerCase(Locale.ROOT)
 
 /** The keypoint confidence the pose helpers treat as "seen" unless told otherwise. A top-level value, not a
   * member of an explicit `Pose` companion, so the case class keeps its synthetic companion.

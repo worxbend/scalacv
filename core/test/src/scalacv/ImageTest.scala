@@ -38,25 +38,28 @@ class ImageTest extends munit.FunSuite:
     assert(out.orFail.nonEmpty)
 
   test("a transform spends the image it was called on"):
-    val img = sample()
-    val g = img.gray
-    intercept[IllegalStateException](img.width) // the source is spent
-    assertEquals(g.channels, 1)
-    g.close()
+    Using
+      .Manager: use =>
+        val img = use(sample())
+        val g = use(img.gray)
+        intercept[IllegalStateException](img.width) // the source is spent
+        assertEquals(g.channels, 1)
+      .get
 
   test("blur spends the image for every non-negative radius, including the 0 identity"):
     for r <- Seq(0, 2) do
-      val img = sample()
-      val blurred = img.blur(r)
-      intercept[IllegalStateException](img.width) // the source is spent even when r == 0
-      assertEquals((blurred.width, blurred.height), (Width, Height)) // the handle moved, not the pixels
-      blurred.close()
+      Using
+        .Manager: use =>
+          val img = use(sample())
+          val blurred = use(img.blur(r))
+          intercept[IllegalStateException](img.width) // the source is spent even when r == 0
+          assertEquals((blurred.width, blurred.height), (Width, Height)) // the handle moved, not the pixels
+        .get
 
   test("a query borrows: the image is still usable afterwards"):
-    val img = sample()
-    assertEquals(img.qrCodes, Seq.empty) // there is no QR code in the scene
-    assertEquals(img.width, Width) // still alive after the query
-    img.close()
+    Using.resource(sample()): img =>
+      assertEquals(img.qrCodes, Seq.empty) // there is no QR code in the scene
+      assertEquals(img.width, Width) // still alive after the query
 
   test("a terminal releases: using the image after write throws"):
     val img = sample()
@@ -66,11 +69,13 @@ class ImageTest extends munit.FunSuite:
       assert(Files.size(tmp) > 0)
 
   test("gray reduces to one channel; the scene starts at three"):
-    val img = sample()
-    assertEquals(img.channels, 3)
-    val g = img.gray
-    assertEquals(g.channels, 1)
-    g.close()
+    Using
+      .Manager: use =>
+        val img = use(sample())
+        assertEquals(img.channels, 3)
+        val g = use(img.gray)
+        assertEquals(g.channels, 1)
+      .get
 
   test("gray converts 3- and 4-channel input by the BGR weights"):
     for channels <- Seq(3, 4) do
@@ -95,22 +100,29 @@ class ImageTest extends munit.FunSuite:
     intercept[IllegalStateException](img.width)
 
   test("resize and scale change the dimensions"):
-    val resized = sample().resize(80, 60)
-    assertEquals((resized.width, resized.height), (80, 60))
-    resized.close()
-    val scaled = sample().scale(0.5)
-    assertEquals((scaled.width, scaled.height), (Width / 2, Height / 2))
-    scaled.close()
+    Using.resource(sample().resize(80, 60)): resized =>
+      assertEquals((resized.width, resized.height), (80, 60))
+    Using.resource(sample().scale(0.5)): scaled =>
+      assertEquals((scaled.width, scaled.height), (Width / 2, Height / 2))
 
   test("crop returns an independent copy of the requested size"):
-    val cropped = sample().crop(Rect(10, 10, 40, 30))
-    assertEquals((cropped.width, cropped.height), (40, 30))
-    cropped.close()
+    Using.resource(sample().crop(Rect(10, 10, 40, 30))): cropped =>
+      assertEquals((cropped.width, cropped.height), (40, 30))
 
   test("crop rejects a rectangle that runs off the image"):
-    val img = sample()
-    intercept[IllegalArgumentException](img.crop(Rect(0, 0, Width + 10, Height)))
-    img.close()
+    Using.resource(sample()): img =>
+      rejects("does not fit inside")(img.crop(Rect(0, 0, Width + 10, Height)))
+
+  test("crop rejects zero-width or zero-height rectangles and leaves the image usable"):
+    for (label, rect) <- Seq(
+        "zero width" -> Rect(0, 0, 0, 10),
+        "zero height" -> Rect(0, 0, 10, 0),
+        "zero width and height" -> Rect(0, 0, 0, 0)
+      )
+    do
+      Using.resource(sample()): img =>
+        rejects("positive width and height")(img.crop(rect))
+        assertEquals((img.width, img.height), (Width, Height), s"$label must preserve the image")
 
   // `x + width` and `y + height` are Int sums; a Rect admits Int.MaxValue extents, so the naive bounds check
   // wraps negative, passes, and the ROI reaches `submat`/`clone` with the JVM as the only thing left to fail.
@@ -122,20 +134,15 @@ class ImageTest extends munit.FunSuite:
     )
   do
     test(s"crop rejects a rectangle whose far edge overflows Int through its $edge, before native code"):
-      val img = sample()
-      try
-        val e = intercept[IllegalArgumentException](img.crop(rect))
-        assert(e.getMessage.contains("does not fit inside"), e.getMessage)
+      Using.resource(sample()): img =>
+        rejects("does not fit inside")(img.crop(rect))
         assertEquals(img.width, Width) // rejected up front, so the image is still usable
-      finally img.close()
 
   test("blank makes a canvas of the requested size and channel count"):
-    val one = Image.blank(50, 40, channels = 1)
-    assertEquals((one.width, one.height, one.channels), (50, 40, 1))
-    one.close()
-    val four = Image.blank(10, 10, channels = 4)
-    assertEquals(four.channels, 4)
-    four.close()
+    Using.resource(Image.blank(50, 40, channels = 1)): one =>
+      assertEquals((one.width, one.height, one.channels), (50, 40, 1))
+    Using.resource(Image.blank(10, 10, channels = 4)): four =>
+      assertEquals(four.channels, 4)
     rejects("channels must be 1, 3 or 4")(Image.blank(10, 10, channels = 2))
 
   test("an allocation OpenCV refuses is a named NativeCall, not a raw CvException"):
@@ -147,34 +154,31 @@ class ImageTest extends munit.FunSuite:
     val ops =
       Seq[(String, Image => Image)]("blur" -> (_.blur(radius)), "medianBlur" -> (_.medianBlur(radius)))
     for (name, op) <- ops do
-      val img = sample()
-      try
-        val e = intercept[IllegalArgumentException](op(img))
-        assert(e.getMessage.contains(s"$name radius $radius"), e.getMessage)
+      Using.resource(sample()): img =>
+        rejects(s"$name radius $radius")(op(img))
         assertEquals(img.width, Width) // rejected up front, so the image is still usable
-      finally img.close()
 
   test("scale rejects a non-finite factor up front"):
     for factor <- Seq(Double.PositiveInfinity, Double.NaN) do
-      val img = sample()
-      try
-        intercept[IllegalArgumentException](img.scale(factor))
+      Using.resource(sample()): img =>
+        rejects("scale factor must be positive and finite")(img.scale(factor))
         assertEquals(img.width, Width)
-      finally img.close()
 
   test("copy lets one image feed two independent chains"):
-    val img = sample()
-    val branch = img.copy // independent deep copy
-    val a = img.gray.bytes(".png")
-    val b = branch.canny(80, 160).bytes(".png")
-    a.orFail
-    b.orFail
+    Using
+      .Manager: use =>
+        val img = use(sample())
+        val branch = use(img.copy) // independent deep copy
+        val a = img.gray.bytes(".png")
+        val b = branch.canny(80, 160).bytes(".png")
+        a.orFail
+        b.orFail
+      .get
 
   test("mat borrows the underlying handle without consuming the image"):
-    val img = sample()
-    assertEquals(img.mat.rows, Height) // low-level escape hatch
-    assertEquals(img.width, Width) // still owned afterwards
-    img.close()
+    Using.resource(sample()): img =>
+      assertEquals(img.mat.rows, Height) // low-level escape hatch
+      assertEquals(img.width, Width) // still owned afterwards
 
   test("Image.reading closes the image and returns a query result"):
     TempDirs.withTempFile("scalacv-reading-", ".png"): tmp =>
@@ -283,9 +287,7 @@ class ImageTest extends munit.FunSuite:
 
   test("extractChannel rejects an index past the last channel and a negative one, naming the index"):
     Managed.use(Mat(2, 2, CvType.CV_8UC3)): m =>
-      for index <- Seq(3, -1) do
-        val e = intercept[IllegalArgumentException](m.extractChannel(index))
-        assert(e.getMessage.contains(s"channel $index"), e.getMessage)
+      for index <- Seq(3, -1) do rejects(s"channel $index")(m.extractChannel(index))
 
   test("inRange lights only the pixels whose every channel lies inside the bounds"):
     val scene = Image
@@ -326,9 +328,9 @@ class ImageTest extends munit.FunSuite:
 
   test("flip mirrors the marked pixel across the axis its name promises"):
     for (how, x, y) <- Seq((Flip.Horizontal, 3, 0), (Flip.Vertical, 0, 2), (Flip.Both, 3, 2)) do
-      val flipped = marked().flip(how)
-      assertEquals(pixel(flipped, x, y), On, s"$how")
-      assertEquals(lit(flipped), 1, s"$how must move the pixel, not copy it")
+      Using.resource(marked().flip(how)): flipped =>
+        assertEquals(pixel(flipped, x, y), On, s"$how")
+        assertEquals(lit(flipped), 1, s"$how must move the pixel, not copy it")
 
   test("a quarter-turn carries the marked corner clockwise to top-right, counter-clockwise to bottom-left"):
     val cases = Seq(
@@ -337,10 +339,10 @@ class ImageTest extends munit.FunSuite:
       (Rotation.Half, (4, 3), 3, 2)
     )
     for (rotation, size, x, y) <- cases do
-      val turned = marked().rotate(rotation)
-      assertEquals((turned.width, turned.height), size, s"$rotation")
-      assertEquals(pixel(turned, x, y), On, s"$rotation")
-      assertEquals(lit(turned), 1, s"$rotation must move the pixel, not copy it")
+      Using.resource(marked().rotate(rotation)): turned =>
+        assertEquals((turned.width, turned.height), size, s"$rotation")
+        assertEquals(pixel(turned, x, y), On, s"$rotation")
+        assertEquals(lit(turned), 1, s"$rotation must move the pixel, not copy it")
 
   test("blend weights this image by `weight` and the borrowed other by its complement"):
     Using
@@ -373,6 +375,17 @@ class ImageTest extends munit.FunSuite:
     try assertEquals(image.mat.get(0, 0).toSeq, Seq(0.0, 0.0, 0.0))
     finally image.close()
 
+  test("adjust rejects non-finite brightness or contrast and leaves the image usable"):
+    for bad <- Seq(Double.NaN, Double.PositiveInfinity, Double.NegativeInfinity) do
+      for (label, op) <- Seq[(String, Image => Image)](
+          s"brightness=$bad" -> (_.adjust(brightness = bad)),
+          s"contrast=$bad" -> (_.adjust(contrast = bad))
+        )
+      do
+        Using.resource(sample()): img =>
+          rejects("adjust")(op(img))
+          assertEquals((img.width, img.height), (Width, Height), s"$label must preserve the image")
+
   private def blockScene(): Image =
     Image.blank(20, 10, Scalar(1, 2, 3)).drawRect(Rect(12, 4, 5, 3), Scalar.Red, Thickness.Filled)
 
@@ -398,11 +411,10 @@ class ImageTest extends munit.FunSuite:
     val corner = blockScene().crop(Rect(19, 9, 1, 1))
     try assertEquals((corner.width, corner.height, pixel(corner, 0, 0)), (1, 1, Backdrop))
     finally corner.close()
-    val img = blockScene()
-    intercept[IllegalArgumentException](img.crop(Rect(16, 0, 5, 10))) // x + width = 21
-    intercept[IllegalArgumentException](img.crop(Rect(0, 8, 20, 3))) // y + height = 11
-    assertEquals(img.width, 20) // rejected up front, so the image is still usable
-    img.close()
+    Using.resource(blockScene()): img =>
+      rejects("does not fit inside")(img.crop(Rect(16, 0, 5, 10))) // x + width = 21
+      rejects("does not fit inside")(img.crop(Rect(0, 8, 20, 3))) // y + height = 11
+      assertEquals(img.width, 20) // rejected up front, so the image is still usable
 
   test("pad honours BorderType.Wrap, tiling the opposite edge in"):
     val stripe = Image
@@ -429,10 +441,8 @@ class ImageTest extends munit.FunSuite:
     finally flat.close()
 
   test("border rejects a negative width by name"):
-    val img = Image.blank(4, 4)
-    val e = intercept[IllegalArgumentException](img.border(-1, 0, 0, 0))
-    assert(e.getMessage.contains("negative"), e.getMessage)
-    img.close()
+    Using.resource(Image.blank(4, 4)): img =>
+      rejects("negative")(img.border(-1, 0, 0, 0))
 
   /** A 40×20 BGR scene on a flat colour with a white block, for the arbitrary-angle rotations. */
   private def wide(): Image =
@@ -460,9 +470,8 @@ class ImageTest extends munit.FunSuite:
     finally src.close()
 
   test("rotate rejects a non-positive scale"):
-    val img = wide()
-    intercept[IllegalArgumentException](img.rotate(10.0, scale = 0))
-    img.close()
+    Using.resource(wide()): img =>
+      rejects("rotated scale must be finite and positive")(img.rotate(10.0, scale = 0))
 
   /** A 5×3 single-channel image whose every pixel holds a distinct value, so a shifted rotation shows. */
   private def distinct(): Image =
@@ -485,10 +494,10 @@ class ImageTest extends munit.FunSuite:
     Image.blank(11, 11, Scalar.Black, channels = 1).drawRect(Rect(5, 5, 1, 1), Scalar.White, Thickness.Filled)
 
   test("dilate grows a lone pixel into the (2r + 1)-square its radius names"):
-    val grown = dot().dilate(radius = 1)
-    assertEquals(pixel(grown, 4, 4), On) // the block's top-left corner
-    assertEquals(pixel(grown, 3, 3), Off) // just outside it
-    assertEquals(lit(grown), 9)
+    Using.resource(dot().dilate(radius = 1)): grown =>
+      assertEquals(pixel(grown, 4, 4), On) // the block's top-left corner
+      assertEquals(pixel(grown, 3, 3), Off) // just outside it
+      assertEquals(lit(grown), 9)
     assertEquals(lit(dot().dilate(radius = 2)), 25)
 
   test("dilate repeats its kernel per iteration: two radius-1 passes grow a lone pixel into a 5x5 block"):
@@ -525,7 +534,5 @@ class ImageTest extends munit.FunSuite:
 
   test("adaptiveThreshold rejects an even or sub-3 blockSize by name"):
     for blockSize <- Seq(4, 1) do
-      val img = flat()
-      val e = intercept[IllegalArgumentException](img.adaptiveThreshold(blockSize = blockSize))
-      assert(e.getMessage.contains("blockSize"), e.getMessage)
-      img.close()
+      Using.resource(flat()): img =>
+        rejects("blockSize")(img.adaptiveThreshold(blockSize = blockSize))

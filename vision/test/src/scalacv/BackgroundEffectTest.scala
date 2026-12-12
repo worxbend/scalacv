@@ -202,6 +202,22 @@ class BackgroundEffectTest extends munit.FunSuite:
       intercept[IllegalStateException](negativeFeather.width): Unit
     finally mask.close()
 
+  test(
+    "oversized feather names blurBackground or replaceBackground instead of alphaBlend, consuming the receiver"
+  ):
+    Using.Manager { use =>
+      val mask = use(leftMask())
+      val bg = use(Image.blank(W, H, Scalar(0, 255, 0)))
+
+      val blurred = scene()
+      rejects("blurBackground feather")(blurred.blurBackground(mask, feather = Int.MaxValue))
+      intercept[IllegalStateException](blurred.width)
+
+      val replaced = scene()
+      rejects("replaceBackground feather")(replaced.replaceBackground(mask, bg, feather = Int.MaxValue))
+      intercept[IllegalStateException](replaced.width): Unit
+    }.get
+
   test("replaceBackground stretches a background of another size to the frame, borrowing the background"):
     Using.Manager { use =>
       val img = use(scene())

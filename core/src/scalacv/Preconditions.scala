@@ -118,13 +118,14 @@ private[scalacv] object Preconditions:
         s"but got ${mat.cols()}x${mat.rows()} of type ${CvType.typeToString(mat.`type`())}"
     )
 
-  /** `op` needs `rect` to lie inside `mat`.
+  /** `op` needs `rect` to have positive width and height and lie inside `mat`.
     *
     * The sums widen to `Long` before the comparison: a `Rect` admits `Int.MaxValue` extents, and `x + width`
     * as an `Int` wraps negative, passes a naive `<= cols` check, and hands an out-of-range ROI to `submat`,
     * where the only thing left to fail is the JVM itself (a `SIGSEGV` in `Mat.clone`).
     */
   def requireInside(op: String, rect: Rect, mat: Mat): Unit =
+    require(rect.width > 0 && rect.height > 0, s"$op $rect must have positive width and height")
     require(
       rect.x >= 0 && rect.y >= 0 &&
         rect.x.toLong + rect.width <= mat.cols && rect.y.toLong + rect.height <= mat.rows,
@@ -167,3 +168,22 @@ private[scalacv] object Preconditions:
     */
   def requireFiniteScale(op: String, scale: Double): Unit =
     require(scale.isFinite && scale >= 0, s"$op: scale must be finite and non-negative, got $scale")
+
+  private val Vowels: Set[Char] = Set('a', 'e', 'i', 'o', 'u')
+
+  /** `op` needs `size` (`what`) to stay within `Int.MaxValue` and truncate to at least 1×1 whole pixels,
+    * matching the `int` cast OpenCV performs across the JNI boundary.
+    */
+  def requirePositiveRasterSize(op: String, size: Size, what: String = "size"): Unit =
+    require(
+      size.width <= Int.MaxValue && size.height <= Int.MaxValue,
+      s"$op $what exceeds Int.MaxValue pixels, got $size"
+    )
+    val w = size.width.toInt
+    val h = size.height.toInt
+    val article = if what.headOption.exists(c => Vowels.contains(c.toLower)) then "an" else "a"
+    require(
+      w > 0 && h > 0,
+      s"$op needs $article $what of at least 1x1 pixel (at least one whole pixel per side), " +
+        s"got ${w}x$h after truncation from $size"
+    )

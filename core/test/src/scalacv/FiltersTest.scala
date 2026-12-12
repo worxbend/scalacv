@@ -171,6 +171,30 @@ class FiltersTest extends munit.FunSuite:
         val e = intercept[IllegalArgumentException](call().release())
         assert(e.getMessage.contains(op) && e.getMessage.endsWith("Infinity"), e.getMessage)
 
+  test("photo-module effects reject NaN and Infinity, naming the op and preserving the Mat"):
+    val nonFinite = Seq(Float.NaN, Float.PositiveInfinity, Float.NegativeInfinity)
+    Managed.use(Mat(4, 4, CvType.CV_8UC3)): colour =>
+      val beforeAddr = colour.dataAddr()
+      for bad <- nonFinite do
+        val calls: Seq[(String, () => Unit)] = Seq(
+          "stylize" -> (() => colour.stylize(strength = bad).release()),
+          "stylize" -> (() => colour.stylize(detail = bad).release()),
+          "pencilSketchBoth" -> (() => colour.pencilSketch(strength = bad).release()),
+          "pencilSketchBoth" -> (() => colour.pencilSketch(detail = bad).release()),
+          "pencilSketchBoth" -> (() => colour.pencilSketch(shade = bad).release()),
+          "pencilSketchBoth" -> (() => colour.pencilSketchBoth(strength = bad).close()),
+          "pencilSketchBoth" -> (() => colour.pencilSketchBoth(detail = bad).close()),
+          "pencilSketchBoth" -> (() => colour.pencilSketchBoth(shade = bad).close()),
+          "detailEnhance" -> (() => colour.detailEnhance(strength = bad).release()),
+          "detailEnhance" -> (() => colour.detailEnhance(detail = bad).release()),
+          "edgePreserving" -> (() => colour.edgePreserving(strength = bad).release()),
+          "edgePreserving" -> (() => colour.edgePreserving(detail = bad).release())
+        )
+        for (op, call) <- calls do
+          val e = intercept[IllegalArgumentException](call())
+          assert(e.getMessage.contains(op), s"expected $op in ${e.getMessage}")
+          assert(!colour.empty() && colour.dataAddr() == beforeAddr, s"$op with $bad must preserve Mat")
+
   test("edgePreserving flattens noise inside a region while keeping the edge between regions"):
     val m = Mat(60, 60, CvType.CV_8UC3, cv.Scalar(60, 60, 60))
     val noisy = Cleanup.releasingOnFailure(m.release()):

@@ -19,6 +19,28 @@ abstract class scalacv.graphs.RenderPrimitive
   extends java.lang.Object
   implements scala.Product, scala.reflect.Enum
   def <init>(): void
+class scalacv.graphs.TextMetricCache.Key
+  extends java.lang.Object
+  implements java.io.Serializable, scala.Product
+  def <init>(scalacv.graphs.TextMetricCache, java.lang.String, scalacv.Font, long): void
+  def _1(): java.lang.String
+  def _2(): scalacv.Font
+  def _3(): long
+  def canEqual(java.lang.Object): boolean
+  def copy$default$1(): java.lang.String
+  def copy$default$2(): scalacv.Font
+  def copy$default$3(): long
+  def copy(java.lang.String, scalacv.Font, long): scalacv.graphs.TextMetricCache$Key
+  def equals(java.lang.Object): boolean
+  def font(): scalacv.Font
+  def hashCode(): int
+  def productArity(): int
+  def productElement(int): java.lang.Object
+  def productElementName(int): java.lang.String
+  def productPrefix(): java.lang.String
+  def scaleBits(): long
+  def text(): java.lang.String
+  def toString(): java.lang.String
 final class scalacv.graphs.Affine
   extends java.lang.Object
   implements java.io.Serializable, scala.Product
@@ -342,7 +364,7 @@ final class scalacv.graphs.PictureLayout
 final class scalacv.graphs.PictureLayout.Packing
   extends java.lang.Object
   implements java.io.Serializable, scala.Product
-  def <init>(scala.collection.immutable.Vector<scalacv.graphs.Picture>, scala.Option<scalacv.graphs.Bounds>): void
+  def <init>(scalacv.graphs.PictureLayout, scala.collection.immutable.Vector, scala.Option) /* erased */: void
   def _1(): scala.collection.immutable.Vector<scalacv.graphs.Picture>
   def _2(): scala.Option<scalacv.graphs.Bounds>
   def accumulated(): scala.Option<scalacv.graphs.Bounds>
@@ -494,28 +516,6 @@ final class scalacv.graphs.TextMetricCache
   def maxEntries(): int
   def measure(java.lang.String, scalacv.Font, double): scalacv.TextMetrics
   def retainedChars(): long
-final class scalacv.graphs.TextMetricCache.Key
-  extends java.lang.Object
-  implements java.io.Serializable, scala.Product
-  def <init>(scalacv.graphs.TextMetricCache, java.lang.String, scalacv.Font, long): void
-  def _1(): java.lang.String
-  def _2(): scalacv.Font
-  def _3(): long
-  def canEqual(java.lang.Object): boolean
-  def copy$default$1(): java.lang.String
-  def copy$default$2(): scalacv.Font
-  def copy$default$3(): long
-  def copy(java.lang.String, scalacv.Font, long): scalacv.graphs.TextMetricCache$Key
-  def equals(java.lang.Object): boolean
-  def font(): scalacv.Font
-  def hashCode(): int
-  def productArity(): int
-  def productElement(int): java.lang.Object
-  def productElementName(int): java.lang.String
-  def productPrefix(): java.lang.String
-  def scaleBits(): long
-  def text(): java.lang.String
-  def toString(): java.lang.String
 object scalacv.graphs.Affine
   extends java.lang.Object
   implements java.io.Serializable, scala.deriving.Mirror$Product
@@ -583,7 +583,6 @@ object scalacv.graphs.Color
   def Green(): scalacv.graphs.Color
   def LightGray(): scalacv.graphs.Color
   def Magenta(): scalacv.graphs.Color
-  def MaxChannel(): int
   def Orange(): scalacv.graphs.Color
   def Pink(): scalacv.graphs.Color
   def Purple(): scalacv.graphs.Color
@@ -601,9 +600,6 @@ object scalacv.graphs.Color
   def ramp(scalacv.graphs.Color, scalacv.graphs.Color, int): scala.collection.immutable.Seq<scalacv.graphs.Color>
   def rgb(int, int, int): scalacv.graphs.Color
   def rgba(int, int, int, int): scalacv.graphs.Color
-  def scalacv$graphs$Color$$$clampChannel(int): int
-  def scalacv$graphs$Color$$$clampUnitChecked(java.lang.String, double): double
-  def scalacv$graphs$Color$$$isChannelValue(int): boolean
   def toUnit(int): double
   def unapply(scalacv.graphs.Color): scalacv.graphs.Color
   def wheel$default$2(): double
@@ -626,19 +622,7 @@ object scalacv.graphs.Graphics
   extends java.lang.Object
   implements java.io.Serializable
   def renderTo(scalacv.graphs.Picture, org.opencv.core.Mat): void
-  def scalacv$graphs$Graphics$$$along(scalacv.Point, scalacv.Point, double): scalacv.Point
-  def scalacv$graphs$Graphics$$$alpha(org.opencv.core.Mat, scalacv.graphs.Color, scala.Function0<scalacv.Rect>, scala.Function1<org.opencv.core.Mat, scala.runtime.BoxedUnit>): void
-  def scalacv$graphs$Graphics$$$circlePolygon(scalacv.Point, int): scala.collection.immutable.Seq<scalacv.Point>
-  def scalacv$graphs$Graphics$$$clipAxis(scala.Tuple2<java.lang.Object, java.lang.Object>, double, double, double, double): scala.Tuple2<java.lang.Object, java.lang.Object>
-  def scalacv$graphs$Graphics$$$cvColor(scalacv.graphs.Color): org.opencv.core.Scalar
-  def scalacv$graphs$Graphics$$$displacement(scalacv.Point, scalacv.Point): scala.Tuple2<scalacv.Point, java.lang.Object>
-  def scalacv$graphs$Graphics$$$emitDashes(org.opencv.core.Mat, scalacv.Point, scalacv.Point, double, double, scalacv.graphs.Graphics$Stroke): void
-  def scalacv$graphs$Graphics$$$inkMargin(int): double
-  def scalacv$graphs$Graphics$$$lineType(scalacv.graphs.PictureStyle): int
-  def scalacv$graphs$Graphics$$$unitOf(scalacv.Point, double): scalacv.Point
-  static final val scalacv$graphs$Graphics$$$MinDashResolution: double
-  static final val scalacv$graphs$Graphics$$$Stroke: scalacv.graphs.Graphics$Stroke$
-  static final val scalacv$graphs$Graphics$$$VisibleLengthSlack: double
+  def scalacv$graphs$Graphics$$$drawPrim(scalacv.graphs.RenderPrimitive, org.opencv.core.Mat, scalacv.graphs.PictureStyle): void
 object scalacv.graphs.Graphics.Stroke
   extends java.lang.Object
   implements java.io.Serializable, scala.deriving.Mirror$Product
@@ -808,11 +792,10 @@ object scalacv.graphs.PictureLayout
   def enclosing(scala.collection.immutable.Seq<scalacv.Point>): scalacv.graphs.Bounds
   def openCv(): scalacv.graphs.PictureLayout
   def textCorners(scalacv.Point, scalacv.TextMetrics): scala.collection.immutable.Seq<scalacv.Point>
-  static final val scalacv$graphs$PictureLayout$$$Packing: scalacv.graphs.PictureLayout$Packing$
 object scalacv.graphs.PictureLayout.Packing
   extends java.lang.Object
   implements java.io.Serializable, scala.deriving.Mirror$Product
-  def <init>(): void
+  def <init>(scalacv.graphs.PictureLayout): void
   def apply(scala.collection.immutable.Vector<scalacv.graphs.Picture>, scala.Option<scalacv.graphs.Bounds>): scalacv.graphs.PictureLayout$Packing
   def fromProduct(scala.Product): scalacv.graphs.PictureLayout$Packing
   def toString(): java.lang.String
@@ -900,9 +883,6 @@ object scalacv.graphs.TextMetricCache
   def <init>$default$3(): int
   def DefaultMaxChars(): int
   def DefaultMaxEntries(): int
-  static final val scalacv$graphs$TextMetricCache$$$AccessOrder: boolean
-  static final val scalacv$graphs$TextMetricCache$$$InitialCapacity: int
-  static final val scalacv$graphs$TextMetricCache$$$LoadFactor: float
 object scalacv.graphs.TextMetricCache.Key
   extends java.lang.Object
   implements java.io.Serializable, scala.deriving.Mirror$Product

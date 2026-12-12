@@ -69,7 +69,7 @@ object Chart:
     requireFinite(values)
     require(gap >= 0, s"bar gap must be non-negative, got $gap")
     require(
-      values.size <= width,
+      values.sizeIs <= width,
       s"bar chart needs at least one pixel per bar, got ${values.size} bars in width $width"
     )
     if values.isEmpty then Picture.empty
@@ -212,13 +212,14 @@ object Chart:
       // directly, with no side effect: it stays correct for any `Seq`, including a lazy or re-traversed one.
       val sweeps = positive.map(_ / total * FullTurnDegrees)
       val starts = sweeps.scanLeft(TwelveOClockDegrees)(_ + _)
+      val colors = palette.toIndexedSeq
       // A zero-value slice keeps its palette index but draws nothing: a zero-sweep sector would still paint
       // a spoke from the centre to the rim in its colour.
       Picture.all(sweeps.zip(starts).zipWithIndex.collect {
         case ((sweep, start), i) if sweep > 0 =>
           Picture
             .sector(center, radius, radius, start, start + sweep)
-            .fillColor(palette(i % palette.size))
+            .fillColor(colors(i % colors.size))
             .noStroke
       })
 

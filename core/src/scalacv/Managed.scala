@@ -55,7 +55,8 @@ final class Managed[A] private (initial: A, releaser: Releasable[A]) extends Aut
 
   /** Consumes the input, rolling back an output if input cleanup prevents returning it. */
   private[scalacv] def replacing[B](f: A => Managed[B]): Managed[B] =
-    Managed.releasingRecordedOnFailure(record => use(value => record(alongside(f(value)))))
+    Cleanup.producing[Managed[B], Managed[B]](_.release()): record =>
+      use(value => record(alongside(f(value))))
 
   /** The object's class, captured at construction so that [[spentError]] can name the type without this
     * `Managed` holding on to the object itself. Keeping the `initial` parameter alive would defeat the point
@@ -206,15 +207,8 @@ object Managed:
     * the body produced its handle, that handle is released too instead of being stranded.
     */
   private[scalacv] def scopeProducing[B](body: Scope => Managed[B]): Managed[B] =
-    releasingRecordedOnFailure(record => scope(own => record(body(own))))
-
-  /** Runs `run`, handing it a `record` callback for the handle it produces. When `run` throws after a handle
-    * was recorded — the cleanup that follows producing it failed — that handle is released too, ranked by
-    * [[Cleanup.rethrowAfterRelease]], instead of being stranded. Nothing recorded: the failure propagates as
-    * it is.
-    */
-  private def releasingRecordedOnFailure[B](run: (Managed[B] => Managed[B]) => Managed[B]): Managed[B] =
-    Cleanup.producing[Managed[B], Managed[B]](_.release())(run)
+    Cleanup.producing[Managed[B], Managed[B]](_.release()): record =>
+      scope(own => record(body(own)))
 
   /** The `own` handed to a [[Managed.scope]] body: registers a native object with the scope and hands it
     * straight back, so `val m = own(Mat())` reads as an ordinary binding.

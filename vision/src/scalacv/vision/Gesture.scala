@@ -35,29 +35,32 @@ object GestureRecognizer:
     )
     require(!minScore.isNaN, "minScore cannot be NaN")
     val kp = pose.keypoints.toIndexedSeq
-    val wrist = kp(PoseTopology.Hand21Wrist).point
+    val wristKp = kp(PoseTopology.Hand21Wrist)
+    if !wristKp.point.isFinite || wristKp.score.isNaN then HandGesture.Unknown
+    else
+      val wrist = wristKp.point
 
-    // A finger is extended when its tip sits farther from the wrist than its middle joint — orientation
-    // independent, so it holds whichever way the hand is turned. BOTH landmarks must clear `minScore`:
-    // comparing against a joint the model could not actually see (score below the gate, point meaningless)
-    // would let a confident tip alone read a curled finger as extended.
-    def extended(tip: Int, joint: Int): Boolean =
-      kp(tip).score >= minScore && kp(joint).score >= minScore &&
-        kp(tip).point.distanceTo(wrist) > kp(joint).point.distanceTo(wrist)
+      // A finger is extended when its tip sits farther from the wrist than its middle joint — orientation
+      // independent, so it holds whichever way the hand is turned. BOTH landmarks must clear `minScore`:
+      // comparing against a joint the model could not actually see (score below the gate, point meaningless)
+      // would let a confident tip alone read a curled finger as extended.
+      def extended(tip: Int, joint: Int): Boolean =
+        kp(tip).score >= minScore && kp(joint).score >= minScore &&
+          kp(tip).point.distanceTo(wrist) > kp(joint).point.distanceTo(wrist)
 
-    def fingerExtended(finger: Hand21Finger): Boolean =
-      extended(PoseTopology.hand21Tip(finger), PoseTopology.hand21Pip(finger))
+      def fingerExtended(finger: Hand21Finger): Boolean =
+        extended(PoseTopology.hand21Tip(finger), PoseTopology.hand21Pip(finger))
 
-    val thumb = fingerExtended(Hand21Finger.Thumb)
-    val index = fingerExtended(Hand21Finger.Index)
-    val middle = fingerExtended(Hand21Finger.Middle)
-    val ring = fingerExtended(Hand21Finger.Ring)
-    val pinky = fingerExtended(Hand21Finger.Pinky)
+      val thumb = fingerExtended(Hand21Finger.Thumb)
+      val index = fingerExtended(Hand21Finger.Index)
+      val middle = fingerExtended(Hand21Finger.Middle)
+      val ring = fingerExtended(Hand21Finger.Ring)
+      val pinky = fingerExtended(Hand21Finger.Pinky)
 
-    (thumb, index, middle, ring, pinky) match
-      case (false, false, false, false, false) => HandGesture.Fist
-      case (true, false, false, false, false) => HandGesture.ThumbsUp
-      case (false, true, false, false, false) => HandGesture.Pointing
-      case (false, true, true, false, false) => HandGesture.Victory
-      case (t, i, m, r, p) if Seq(t, i, m, r, p).count(identity) >= 4 => HandGesture.OpenPalm
-      case _ => HandGesture.Unknown
+      (thumb, index, middle, ring, pinky) match
+        case (false, false, false, false, false) => HandGesture.Fist
+        case (true, false, false, false, false) => HandGesture.ThumbsUp
+        case (false, true, false, false, false) => HandGesture.Pointing
+        case (false, true, true, false, false) => HandGesture.Victory
+        case (t, i, m, r, p) if Seq(t, i, m, r, p).count(identity) >= 4 => HandGesture.OpenPalm
+        case _ => HandGesture.Unknown

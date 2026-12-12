@@ -54,7 +54,7 @@ final class Undistorter private (
     val height = src.rows()
     dst.create(height, width, src.`type`())
     Undistorter
-      .stripes(width, height)
+      .stripes(height, Undistorter.stripeHeight(width, height))
       .foreach: (y, end) =>
         Managed.scope: own =>
           val first = own(coordinates.submat(y, end, 0, width))
@@ -74,7 +74,7 @@ object Undistorter:
   private val RemapMaxSide = Short.MaxValue.toInt
 
   /** Pixels per stripe in OpenCV 4.14 undistort's map computation; see [[fillMaps]]. */
-  private val StripePixels = 4096
+  private inline val StripePixels = 4096
 
   /** Builds maps for a positive integer resolution below OpenCV remap's 32767-pixel limit per side.
     * Preparation releases intermediate camera matrices and rolls back map buffers on failure.
@@ -114,12 +114,12 @@ object Undistorter:
         Cv.orThrow("prepare undistort")(fillMaps(snapshot, size, map1.get, map2.get, observe))
         new Undistorter(size, map1, map2)
 
-  private def stripeHeight(width: Int, height: Int): Int = math.min(math.max(1, StripePixels / width), height)
+  private def stripeHeight(width: Int, height: Int): Int =
+    math.min(math.max(1, StripePixels / width), height)
 
   // One cursor for map init and float remap. Those calls must keep the same row spans or a map
   // coordinate can round onto a different interpolation bin than the remap that consumes it.
-  private def stripes(width: Int, height: Int): Iterator[(Int, Int)] =
-    val band = stripeHeight(width, height)
+  private inline def stripes(height: Int, band: Int): Iterator[(Int, Int)] =
     Iterator.unfold(0): y =>
       if y < height then
         val end = math.min(y + band, height)
@@ -145,7 +145,7 @@ object Undistorter:
       // OpenCV 4.14 undistort computes maps in ~4096-pixel stripes, shifting cy for each stripe.
       // Preserve that floating-point evaluation order: a single full-height init can round a map
       // coordinate differently at interpolation-bin boundaries. These map views are preparation-only.
-      stripes(width, height).foreach: (y, end) =>
+      stripes(height, stripeHeight(width, height)).foreach: (y, end) =>
         Managed.scope: stripe =>
           val first = observe(stripe(map1.submat(y, end, 0, width)))
           val second = observe(stripe(map2.submat(y, end, 0, width)))

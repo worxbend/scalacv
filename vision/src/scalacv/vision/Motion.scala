@@ -122,10 +122,10 @@ object MotionDetector:
   /** The MOG2 mask level kept as foreground: MOG2 marks 0 = background, 127 = shadow, 255 = foreground, so a
     * cut between the last two keeps only strong foreground.
     */
-  private val ForegroundCut = 200.0
+  private inline val ForegroundCut = 200.0
 
   /** Radius, in pixels, of the morphological opening that drops speckle from the MOG2 mask. */
-  private val NoiseOpenRadius = 2
+  private inline val NoiseOpenRadius = 2
 
   /** Frame-difference motion detection: each frame is compared to the previous one. The first frame reports
     * [[Motion.still]] and becomes the baseline.
@@ -201,11 +201,19 @@ object MotionDetector:
     require(motionRatio >= 0 && motionRatio <= 1, s"motionRatio must be in [0, 1], got $motionRatio")
 
   /** What `detect` throws once its detector is closed. */
-  private def closedDetector(): IllegalStateException =
+  private inline def closedDetector(): IllegalStateException =
     IllegalStateException(
       "this MotionDetector has been closed — detecting now would retain a frame no one releases. " +
         "Create a fresh detector."
     )
+
+  /** Grayscale + optional blur — the front end of frame differencing. */
+  private def prepare(mat: Mat, blurRadius: Int): Managed[Mat] =
+    val blurKernel = Preconditions.squareKernel("frameDifference", blurRadius, "blurRadius")
+    // gaussianBlur allocates its own destination and only borrows its receiver, so a grey frame is blurred
+    // through withGrayscale's borrowed view, without a defensive clone. Without a blur, grayscale clones
+    // an already-grey frame: the caller keeps `mat`, so a view of it cannot be handed back.
+    if blurRadius > 0 then Mats.withGrayscale(mat)(_.gaussianBlur(blurKernel)) else Mats.grayscale(mat)
 
   /** A binary foreground mask (`CV_8UC1`, 0/255) → a [[Motion]]: change ratio plus the bounding boxes of the
     * blobs that survive `minArea`.
@@ -233,10 +241,12 @@ object MotionDetector:
     private def rejectIfClosed(): Unit =
       if closed then throw closedDetector()
 
-    def detect(image: Image): Motion =
+    def detect(image: Image): Motion = detectOpen(image)
+
+    private def detectOpen(image: Image): Motion =
       gate.locked(rejectIfClosed())
       ChangeMask.requireEightBit(image.mat, "the frame")
-      val current = prepare(image.mat)
+      val current = prepare(image.mat, blurRadius)
       // Every path that installs `current` as the baseline returns any displaced baseline to release *outside*
       // `releasingOnFailure(current.release())`: once `current` is installed in `previous`, a failure while
       // releasing the displaced baseline must not release `current` and poison `previous`.
@@ -304,17 +314,7 @@ object MotionDetector:
           previous = Some(current)
           installed
 
-    /** The pre-blur kernel. `blurRadius` was validated by the factory, so this cannot throw. */
-    private val blurKernel: Size = Preconditions.squareKernel("frameDifference", blurRadius, "blurRadius")
-
-    /** FrameDiff's front end: grayscale plus optional blur. A 2-channel `mat` is rejected by the grayscale
-      * step, before anything is allocated.
-      */
-    private def prepare(mat: Mat): Managed[Mat] =
-      // gaussianBlur allocates its own destination and only borrows its receiver, so a grey frame is blurred
-      // through withGrayscale's borrowed view, without a defensive clone. Without a blur, grayscale clones
-      // an already-grey frame: the caller keeps `mat`, so a view of it cannot be handed back.
-      if blurRadius > 0 then Mats.withGrayscale(mat)(_.gaussianBlur(blurKernel)) else Mats.grayscale(mat)
+    // `prepare` lives on the companion object so v0.4.x binary compatibility is preserved.
 
     private def difference(baseline: Mat, frame: Mat): Motion =
       baseline
@@ -352,10 +352,13 @@ object MotionDetector:
     private var closed = false
     private val gate = InFlightGate()
 
-    def detect(image: Image): Motion =
-      val model = gate.enter:
+    private def enterModel(): Managed[BackgroundSubtractorMOG2] =
+      gate.enter:
         if closed then throw closedDetector()
         subtractor
+
+    def detect(image: Image): Motion =
+      val model = enterModel()
       try
         Managed.use(Mat()): fgMask =>
           Cv.orThrow("BackgroundSubtractorMOG2.apply")(model.get.apply(image.mat, fgMask, learningRate))

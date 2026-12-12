@@ -84,10 +84,8 @@ Mid-level `cvtColor` takes a typed [`ColorConversion`](/geometry) — no raw `in
 result's channel count follows the conversion, not the source:
 
 ```scala mdoc:silent
-val srcCol = bgr()
 val grayBytes: Either[CvError, Array[Byte]] =
-  srcCol.cvtColor(ColorConversion.BgrToGray).use(Images.encode(_, ".png"))
-srcCol.release()
+  Managed.use(bgr())(_.cvtColor(ColorConversion.BgrToGray).use(Images.encode(_, ".png")))
 ```
 
 High-level, `convert` is the same thing, and `gray` is the common `BgrToGray` case named:
@@ -128,12 +126,12 @@ Blurs come in a family, each with a different trade of speed against what it pre
 sigma); `boxBlur` is the normalised box filter. Both return an owned `Managed[Mat]`:
 
 ```scala mdoc:silent
-val srcBlur = bgr()
-val soft: Either[CvError, Array[Byte]] =
-  srcBlur.gaussianBlur(Size(5, 5), sigmaX = 1.5).use(Images.encode(_, ".png"))
-val boxed: Either[CvError, Array[Byte]] =
-  srcBlur.boxBlur(Size(3, 3)).use(Images.encode(_, ".png"))
-srcBlur.release()
+val (soft, boxed) = Managed.use(bgr()) { srcBlur =>
+  (
+    srcBlur.gaussianBlur(Size(5, 5), sigmaX = 1.5).use(Images.encode(_, ".png")),
+    srcBlur.boxBlur(Size(3, 3)).use(Images.encode(_, ".png"))
+  )
+}
 ```
 
 :::note[Why `boxBlur`, not `blur`, at the mid level]
@@ -146,12 +144,12 @@ Median and bilateral are the noise-specific tools. `medianBlur` wants an odd `ks
 smooths flat regions while leaving edges alone (markedly slower than a Gaussian):
 
 ```scala mdoc:silent
-val srcNoise = bgr()
-val median: Either[CvError, Array[Byte]] =
-  srcNoise.medianBlur(3).use(Images.encode(_, ".png"))
-val bilateral: Either[CvError, Array[Byte]] =
-  srcNoise.bilateralFilter(diameter = 9, sigmaColor = 75, sigmaSpace = 75).use(Images.encode(_, ".png"))
-srcNoise.release()
+val (median, bilateral) = Managed.use(bgr()) { srcNoise =>
+  (
+    srcNoise.medianBlur(3).use(Images.encode(_, ".png")),
+    srcNoise.bilateralFilter(diameter = 9, sigmaColor = 75, sigmaSpace = 75).use(Images.encode(_, ".png"))
+  )
+}
 ```
 
 High-level `blur(radius)` is the quick radius form — `radius` 2 is a 5×5 kernel, `radius` 0 is the
@@ -171,10 +169,8 @@ scene().bilateralFilter().close()
 firm sharpen, higher haloes the edges:
 
 ```scala mdoc:silent
-val srcSharp = bgr()
 val crisp: Either[CvError, Array[Byte]] =
-  srcSharp.sharpen(1.0).use(Images.encode(_, ".png"))
-srcSharp.release()
+  Managed.use(bgr())(_.sharpen(1.0).use(Images.encode(_, ".png")))
 
 scene().sharpen().close()
 ```
@@ -184,12 +180,13 @@ scene().sharpen().close()
 `canny` always produces a `CV_8UC1` result regardless of the source type:
 
 ```scala mdoc:silent
-val srcEdge = bgr()
 val edges: Either[CvError, Array[Byte]] =
-  srcEdge.cvtColor(ColorConversion.BgrToGray)
-     .pipe(_.canny(60, 180))
-     .use(Images.encode(_, ".png"))
-srcEdge.release()
+  Managed.use(bgr()) { srcEdge =>
+    srcEdge
+      .cvtColor(ColorConversion.BgrToGray)
+      .pipe(_.canny(60, 180))
+      .use(Images.encode(_, ".png"))
+  }
 ```
 
 `scene().gray.canny(60, 180)` is the high-level equivalent.
@@ -209,27 +206,27 @@ derivative to zero, so half of each edge silently disappears. The fix is to comp
 takes the absolute value, and saturating-casts). `Mats.chain` threads that through cleanly:
 
 ```scala mdoc:silent
-val srcSobel = bgr()
 val gradientX: Either[CvError, Array[Byte]] =
-  Mats.chain(srcSobel)(
-    _.cvtColor(ColorConversion.BgrToGray),
-    _.sobel(dx = 1, dy = 0, depth = OutputDepth.Signed16),
-    _.convertScaleAbs()
-  ).use(Images.encode(_, ".png"))
-srcSobel.release()
+  Managed.use(bgr()) { srcSobel =>
+    Mats.chain(srcSobel)(
+      _.cvtColor(ColorConversion.BgrToGray),
+      _.sobel(dx = 1, dy = 0, depth = OutputDepth.Signed16),
+      _.convertScaleAbs()
+    ).use(Images.encode(_, ".png"))
+  }
 ```
 
 `laplacian` has the same depth consideration and the same `Signed16` → `convertScaleAbs` remedy:
 
 ```scala mdoc:silent
-val srcLap = bgr()
 val lap: Either[CvError, Array[Byte]] =
-  Mats.chain(srcLap)(
-    _.cvtColor(ColorConversion.BgrToGray),
-    _.laplacian(depth = OutputDepth.Signed16),
-    _.convertScaleAbs()
-  ).use(Images.encode(_, ".png"))
-srcLap.release()
+  Managed.use(bgr()) { srcLap =>
+    Mats.chain(srcLap)(
+      _.cvtColor(ColorConversion.BgrToGray),
+      _.laplacian(depth = OutputDepth.Signed16),
+      _.convertScaleAbs()
+    ).use(Images.encode(_, ".png"))
+  }
 ```
 
 The `OutputDepth` cases:
@@ -247,10 +244,8 @@ The `OutputDepth` cases:
 accepts `CV_8UC1` only, so it is normally preceded by a `gray` step:
 
 ```scala mdoc:silent
-val flat = Mat(120, 160, CvType.CV_8UC1, CvScalar(90))
 val stretched: Either[CvError, Array[Byte]] =
-  flat.equalizeHist().use(Images.encode(_, ".png"))
-flat.release()
+  Managed.use(Mat(120, 160, CvType.CV_8UC1, CvScalar(90)))(_.equalizeHist().use(Images.encode(_, ".png")))
 ```
 
 High-level: `scene().gray.equalizeHist`. For a gentler linear stretch instead, `normalize(min, max)`
@@ -272,25 +267,24 @@ passed back; for the automatic methods it is the threshold OpenCV *chose* — of
 it. Select a method with [`Threshold`](/geometry): a plain `Threshold.Mode`, or `Threshold.otsu(...)` /
 `Threshold.triangle(...)`:
 
-```scala mdoc:silent
-val gray = Mat(120, 160, CvType.CV_8UC1, CvScalar(90))
-Imgproc.rectangle(gray, CvPoint(20, 20), CvPoint(90, 100), CvScalar(220), -1)
-```
-
 ```scala mdoc
-val Thresholded(otsuMask, otsuResult) = gray.threshold(0, 255, Threshold.otsu())
-otsuResult.value // the level Otsu picked
+val otsuLevel: Double =
+  Managed.use(Mat(120, 160, CvType.CV_8UC1, CvScalar(90))) { gray =>
+    Imgproc.rectangle(gray, CvPoint(20, 20), CvPoint(90, 100), CvScalar(220), -1)
+    val Thresholded(otsuMask, otsuResult) = gray.threshold(0, 255, Threshold.otsu())
+    otsuMask.release()
+    otsuResult.value // the level Otsu picked
+  }
 ```
 
 A fixed threshold is the same shape with the default `Binary` mode:
 
 ```scala mdoc:silent
-val Thresholded(mask, _) = gray.threshold(127, 255, Threshold(Threshold.Mode.BinaryInv))
-mask.release()
-```
-
-```scala mdoc:invisible
-otsuMask.release(); gray.release()
+Managed.use(Mat(120, 160, CvType.CV_8UC1, CvScalar(90))) { gray =>
+  Imgproc.rectangle(gray, CvPoint(20, 20), CvPoint(90, 100), CvScalar(220), -1)
+  val Thresholded(mask, _) = gray.threshold(127, 255, Threshold(Threshold.Mode.BinaryInv))
+  mask.release()
+}
 ```
 
 The `Threshold.Mode` cases decide what happens on each side of the cut:
@@ -318,11 +312,11 @@ and is the standard OCR pre-step. `CV_8UC1` only; `blockSize` is the odd neighbo
 constant subtracted from the local mean (raise it to keep less):
 
 ```scala mdoc:silent
-val srcAdapt = Mat(120, 160, CvType.CV_8UC1, CvScalar(90))
-Imgproc.rectangle(srcAdapt, CvPoint(20, 20), CvPoint(90, 100), CvScalar(220), -1)
 val docMask: Either[CvError, Array[Byte]] =
-  srcAdapt.adaptiveThreshold(blockSize = 15, c = 4).use(Images.encode(_, ".png"))
-srcAdapt.release()
+  Managed.use(Mat(120, 160, CvType.CV_8UC1, CvScalar(90))) { srcAdapt =>
+    Imgproc.rectangle(srcAdapt, CvPoint(20, 20), CvPoint(90, 100), CvScalar(220), -1)
+    srcAdapt.adaptiveThreshold(blockSize = 15, c = 4).use(Images.encode(_, ".png"))
+  }
 
 scene().gray.adaptiveThreshold(blockSize = 15, c = 4).close()
 ```
@@ -340,12 +334,12 @@ Mid-level distinguishes an absolute target `Size` (`resize`) from independent x/
 each with a typed [`Interpolation`](/geometry):
 
 ```scala mdoc:silent
-val srcResize = bgr()
-val small: Either[CvError, Array[Byte]] =
-  srcResize.resize(Size(80, 60)).use(Images.encode(_, ".png"))
-val half: Either[CvError, Array[Byte]] =
-  srcResize.scaled(0.5, 0.5, Interpolation.Area).use(Images.encode(_, ".png"))
-srcResize.release()
+val (small, half) = Managed.use(bgr()) { srcResize =>
+  (
+    srcResize.resize(Size(80, 60)).use(Images.encode(_, ".png")),
+    srcResize.scaled(0.5, 0.5, Interpolation.Area).use(Images.encode(_, ".png"))
+  )
+}
 ```
 
 High-level offers `resize(width, height)`, `resizeTo(size)`, `scale(factor)`, and `crop(rect)` (which
@@ -373,12 +367,12 @@ Flips and quarter-turns are exact — no interpolation, no data loss. `flip` mir
 `rotate(Rotation)` turns in 90° steps:
 
 ```scala mdoc:silent
-val srcGeo = bgr()
-val mirrored: Either[CvError, Array[Byte]] =
-  srcGeo.flip(Flip.Horizontal).use(Images.encode(_, ".png"))
-val turned: Either[CvError, Array[Byte]] =
-  srcGeo.rotate(Rotation.Clockwise).use(Images.encode(_, ".png"))
-srcGeo.release()
+val (mirrored, turned) = Managed.use(bgr()) { srcGeo =>
+  (
+    srcGeo.flip(Flip.Horizontal).use(Images.encode(_, ".png")),
+    srcGeo.rotate(Rotation.Clockwise).use(Images.encode(_, ".png"))
+  )
+}
 
 scene().flip(Flip.Vertical).close()
 scene().rotate(Rotation.Half).close()
@@ -393,10 +387,8 @@ scene().rotate(Rotation.Half).close()
 — **expanding the canvas so no corner is clipped**, filling the exposed border:
 
 ```scala mdoc:silent
-val srcRot = bgr()
 val tilted: Either[CvError, Array[Byte]] =
-  srcRot.rotated(degrees = 15, scale = 1.0).use(Images.encode(_, ".png"))
-srcRot.release()
+  Managed.use(bgr())(_.rotated(degrees = 15, scale = 1.0).use(Images.encode(_, ".png")))
 
 scene().rotate(15.0).close()
 ```
@@ -405,11 +397,11 @@ scene().rotate(15.0).close()
 [`Intrinsics`](/calibration); `deskew` finds the dominant text tilt and straightens it (the OCR step):
 
 ```scala mdoc:silent
-val srcBorder = bgr()
 val padded: Either[CvError, Array[Byte]] =
-  srcBorder.border(top = 10, bottom = 10, left = 10, right = 10, color = Scalar.White)
-    .use(Images.encode(_, ".png"))
-srcBorder.release()
+  Managed.use(bgr()) { srcBorder =>
+    srcBorder.border(top = 10, bottom = 10, left = 10, right = 10, color = Scalar.White)
+      .use(Images.encode(_, ".png"))
+  }
 
 scene().pad(10, color = Scalar.White).close()
 scene().deskew().close()
@@ -422,12 +414,12 @@ to clean up a mask (see [colour masking](/color-masking)). `erode` shrinks brigh
 specks; `dilate` grows them and fills gaps. `morphology` runs the compound operations:
 
 ```scala mdoc:silent
-val srcMorph = bgr()
-val opened: Either[CvError, Array[Byte]] =
-  srcMorph.morphology(MorphOp.Open, radius = 2).use(Images.encode(_, ".png"))
-val eroded: Either[CvError, Array[Byte]] =
-  srcMorph.erode(radius = 1).use(Images.encode(_, ".png"))
-srcMorph.release()
+val (opened, eroded) = Managed.use(bgr()) { srcMorph =>
+  (
+    srcMorph.morphology(MorphOp.Open, radius = 2).use(Images.encode(_, ".png")),
+    srcMorph.erode(radius = 1).use(Images.encode(_, ".png"))
+  )
+}
 
 scene().dilate(radius = 2).close()
 scene().morphology(MorphOp.Close, radius = 2).close()
@@ -451,24 +443,24 @@ keeps the source only where a borrowed mask is non-zero; `bitwiseNot` inverts; `
 channel out; `absdiff` is the per-pixel `|a - b|` behind frame-difference [motion detection](/motion-detection):
 
 ```scala mdoc:silent
-val srcSeg = bgr()
 val redMask: Either[CvError, Array[Byte]] =
-  srcSeg.cvtColor(ColorConversion.BgrToHsv)
-    .pipe(_.inRange(Scalar(0, 100, 100), Scalar(10, 255, 255)))
-    .use(Images.encode(_, ".png"))
-srcSeg.release()
+  Managed.use(bgr()) { srcSeg =>
+    srcSeg.cvtColor(ColorConversion.BgrToHsv)
+      .pipe(_.inRange(Scalar(0, 100, 100), Scalar(10, 255, 255)))
+      .use(Images.encode(_, ".png"))
+  }
 ```
 
 `masked` and `inpaint` take a **borrowed** mask — it is not consumed, so you close it yourself:
 
 ```scala mdoc:silent
-val photo = bgr()
-val maskMat = Mat(120, 160, CvType.CV_8UC1, CvScalar(0))
-Imgproc.circle(maskMat, CvPoint(80, 60), 30, CvScalar(255), -1)
 val cutout: Either[CvError, Array[Byte]] =
-  photo.masked(maskMat).use(Images.encode(_, ".png"))
-maskMat.release() // the mask is borrowed — release it yourself
-photo.release()
+  Managed.scope { own =>
+    val photo   = own(bgr())
+    val maskMat = own(Mat(120, 160, CvType.CV_8UC1, CvScalar(0)))
+    Imgproc.circle(maskMat, CvPoint(80, 60), 30, CvScalar(255), -1)
+    photo.masked(maskMat).use(Images.encode(_, ".png"))
+  }
 ```
 
 High-level equivalents — `inRange` and `applyMask` consume the receiver; the mask passed to `applyMask`
@@ -491,10 +483,8 @@ These reshape intensity or colour without changing geometry. `convertScaleAbs` (
 is `self * alpha + beta` saturating to 8-bit — the high-level `adjust(brightness, contrast)` wraps it:
 
 ```scala mdoc:silent
-val srcTone = bgr()
 val brighter: Either[CvError, Array[Byte]] =
-  srcTone.convertScaleAbs(alpha = 1.2, beta = 20).use(Images.encode(_, ".png"))
-srcTone.release()
+  Managed.use(bgr())(_.convertScaleAbs(alpha = 1.2, beta = 20).use(Images.encode(_, ".png")))
 
 scene().adjust(brightness = 20, contrast = 1.2).close()
 ```
@@ -538,21 +528,23 @@ borrowed, exactly like the receiver. The high-level `blend(other, weight)` is th
 case:
 
 ```scala mdoc:silent
-val a = bgr()
-val b = Mat(120, 160, CvType.CV_8UC3, CvScalar(10, 60, 10))
 val blended: Either[CvError, Array[Byte]] =
-  a.addWeighted(0.7, b, 0.3).use(Images.encode(_, ".png"))
-a.release(); b.release()
+  Managed.scope { own =>
+    val a = own(bgr())
+    val b = own(Mat(120, 160, CvType.CV_8UC3, CvScalar(10, 60, 10)))
+    a.addWeighted(0.7, b, 0.3).use(Images.encode(_, ".png"))
+  }
 ```
 
 `absdiff` is the difference twin — `|a - b|` — the basis of frame-difference motion detection:
 
 ```scala mdoc:silent
-val f1 = bgr()
-val f2 = Mat(120, 160, CvType.CV_8UC3, CvScalar(50, 50, 50))
 val diff: Either[CvError, Array[Byte]] =
-  f1.absdiff(f2).use(Images.encode(_, ".png"))
-f1.release(); f2.release()
+  Managed.scope { own =>
+    val f1 = own(bgr())
+    val f2 = own(Mat(120, 160, CvType.CV_8UC3, CvScalar(50, 50, 50)))
+    f1.absdiff(f2).use(Images.encode(_, ".png"))
+  }
 ```
 
 ## Photo filters and restoration
@@ -571,13 +563,13 @@ scene().edgePreserving().close()   // flatten texture, keep edges
 mask (`CV_8UC1`, non-zero = repair) is **borrowed**:
 
 ```scala mdoc:silent
-val toFix = bgr()
-val repairMask = Mat(120, 160, CvType.CV_8UC1, CvScalar(0))
-Imgproc.line(repairMask, CvPoint(30, 30), CvPoint(120, 90), CvScalar(255), 3)
 val repaired: Either[CvError, Array[Byte]] =
-  toFix.inpaint(repairMask, radius = 3.0).use(Images.encode(_, ".png"))
-repairMask.release() // borrowed — release yourself
-toFix.release()
+  Managed.scope { own =>
+    val toFix      = own(bgr())
+    val repairMask = own(Mat(120, 160, CvType.CV_8UC1, CvScalar(0)))
+    Imgproc.line(repairMask, CvPoint(30, 30), CvPoint(120, 90), CvScalar(255), 3)
+    toFix.inpaint(repairMask, radius = 3.0).use(Images.encode(_, ".png"))
+  }
 ```
 
 `seamlessCloneInto` pastes an object into a background via Poisson blending, so the seam disappears — the
@@ -586,7 +578,11 @@ compositing behind a good virtual background. `background` and `mask` are borrow
 
 ```scala mdoc:compile-only
 // foreground.seamlessCloneInto(background, mask, center) — result is background-sized
-scene().seamlessCloneInto(scene(), scene().gray, Point(80, 60))
+scala.util.Using.Manager { use =>
+  val bg   = use(scene())
+  val mask = use(scene().gray)
+  use(scene().seamlessCloneInto(bg, mask, Point(80, 60))).bytes(".png")
+}.get
 ```
 
 ### Named filter presets
@@ -625,12 +621,13 @@ stage has produced its own output, so it can neither leak nor be used after the 
 (touching it afterwards throws, rather than reading freed memory):
 
 ```scala mdoc:silent
-val srcPipe = bgr()
 val cannyBytes: Either[CvError, Array[Byte]] =
-  srcPipe.gaussianBlur(Size(5, 5), 1.5)
-     .pipe(_.canny(50, 150))
-     .use(Images.encode(_, ".png"))
-srcPipe.release()
+  Managed.use(bgr()) { srcPipe =>
+    srcPipe
+      .gaussianBlur(Size(5, 5), 1.5)
+      .pipe(_.canny(50, 150))
+      .use(Images.encode(_, ".png"))
+  }
 ```
 
 `Mats.chain` is the n-stage form — a list of stages reads better than nested `pipe`s, and it releases
@@ -638,14 +635,14 @@ each intermediate as soon as the next stage consumes it (even if a stage throws)
 borrowed and never released; it belongs to whoever created it:
 
 ```scala mdoc:silent
-val frame = bgr()
 val result: Either[CvError, Array[Byte]] =
-  Mats.chain(frame)(
-    _.cvtColor(ColorConversion.BgrToGray),
-    _.gaussianBlur(Size(5, 5), 1.5),
-    _.canny(50, 150)
-  ).use(Images.encode(_, ".png"))
-frame.release()
+  Managed.use(bgr()) { frame =>
+    Mats.chain(frame)(
+      _.cvtColor(ColorConversion.BgrToGray),
+      _.gaussianBlur(Size(5, 5), 1.5),
+      _.canny(50, 150)
+    ).use(Images.encode(_, ".png"))
+  }
 ```
 
 `use` (or `Managed.use`) is the terminal when the last stage yields something other than a `Mat` — a

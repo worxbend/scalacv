@@ -1,5 +1,8 @@
 package scalacv
 
+import java.lang.ref.{Reference, ReferenceQueue, WeakReference}
+import java.util.concurrent.TimeUnit
+
 import org.opencv.dnn.Net
 import org.opencv.objdetect.{ArucoDetector, CascadeClassifier, QRCodeDetector}
 
@@ -28,32 +31,57 @@ class DoubleFreeTest extends munit.FunSuite:
   private given Releasable[ArucoDetector] = Releasable.nativeHandle
   private given Releasable[Net] = Releasable.nativeHandle
 
-  /** Enough allocations to make the collector run, and enough GC pressure to drain the finalizer queue while
-    * the test is still in scope rather than after the JVM has moved on.
+  /** Allocates, tracks, and immediately releases one native handle, verifying its `nativeObj` is zeroed. */
+  private def releaseAndTrack[A <: AnyRef](
+      make: () => A,
+      nativeAddr: A => Long,
+      queue: ReferenceQueue[A]
+  )(using Releasable[A]): WeakReference[A] =
+    val instance = make()
+    val ref = new WeakReference(instance, queue)
+    Managed(instance).release()
+    assertEquals(nativeAddr(instance), 0L, "release must zero nativeObj so finalize() deletes nullptr")
+    ref
+
+  /** Drives GC and finalization until every tracked reference has been enqueued onto `queue`. */
+  private def awaitFinalization[A](queue: ReferenceQueue[A], refs: Seq[WeakReference[A]]): Unit =
+    var collected = 0
+    val deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(10L)
+    while collected < refs.size && System.nanoTime() < deadline do
+      System.gc()
+      System.runFinalization()
+      while collected < refs.size && queue.poll() != null do collected += 1
+      if collected < refs.size && queue.remove(50L) != null then
+        collected += 1
+        while collected < refs.size && queue.poll() != null do collected += 1
+    System.runFinalization()
+    Reference.reachabilityFence(refs)
+    assertEquals(collected, refs.size, s"expected GC to enqueue all ${refs.size} released handles")
+
+  /** Enough allocations to make the collector run, and a ReferenceQueue sentinel confirming finalizers
+    * drained while the test is still in scope rather than after the JVM has moved on.
     */
-  private def churn[A <: AnyRef](make: () => A)(using Releasable[A]): Unit =
-    (0 until 300).foreach: i =>
-      Managed(make()).release()
+  private def churn[A <: AnyRef](make: () => A, nativeAddr: A => Long)(using Releasable[A]): Unit =
+    val queue = new ReferenceQueue[A]
+    val refs = (0 until 300).map: i =>
+      val ref = releaseAndTrack(make, nativeAddr, queue)
       if i % 50 == 49 then
         System.gc()
-        Thread.sleep(20)
-    System.gc()
-    Thread.sleep(120)
-    // No assertion here on purpose: this is a crash canary. Reaching this point without the JVM having
-    // SIGSEGV'd IS the pass — a double-free would have taken the whole run down. The disarm mechanism
-    // itself is asserted directly, structurally, in the test below.
+        System.runFinalization()
+      ref
+    awaitFinalization(queue, refs)
 
   test("releasing 300 CascadeClassifiers does not double-free"):
-    churn(() => CascadeClassifier())
+    churn(() => CascadeClassifier(), _.getNativeObjAddr)
 
   test("releasing 300 QRCodeDetectors does not double-free"):
-    churn(() => QRCodeDetector())
+    churn(() => QRCodeDetector(), _.getNativeObjAddr)
 
   test("releasing 300 ArucoDetectors does not double-free"):
-    churn(() => ArucoDetector())
+    churn(() => ArucoDetector(), _.getNativeObjAddr)
 
   test("releasing 300 Nets does not double-free"):
-    churn(() => Net())
+    churn(() => Net(), _.getNativeObjAddr)
 
   test("the disarm actually zeroes nativeObj, which is what makes the finalizer harmless"):
     // The mechanism, asserted directly rather than inferred from survival — so a regression is

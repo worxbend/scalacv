@@ -50,3 +50,26 @@ class PnpTest extends munit.FunSuite:
   test("three points are too few for EPnP and are declined"):
     val three = square.take(3)
     assertEquals(translation(three, three.map(project), PnpSolver.EPnP), Right(None))
+
+  test("coordinates beyond Float.MaxValue are declined as ill-posed before native narrowing"):
+    val hugeObject = square.updated(0, Point3(1e40, 0.5, 0))
+    val hugeObjectZ = square.updated(2, Point3(0.5, -0.5, -1e40))
+    val hugeImage = square.map(project).updated(1, Point(1e40, 240))
+    val hugeImageNeg = square.map(project).updated(3, Point(320, -1e40))
+    assertEquals(translation(hugeObject, square.map(project)), Right(None))
+    assertEquals(translation(hugeObjectZ, square.map(project)), Right(None))
+    assertEquals(translation(square, hugeImage), Right(None))
+    assertEquals(translation(square, hugeImageNeg), Right(None))
+
+  test("extreme reprojection residuals are rejected by the reprojection gate"):
+    // A self-intersecting bowtie at Float32-valid scale cannot be the perspective image of a square;
+    // EPnP returns a pose whose reprojection error is ~1e37, exercising the scaled RMS and finite gate.
+    val bowtie = Seq(Point(0, 0), Point(1e37, 0), Point(0, 1e37), Point(1e37, 1e37))
+    assertEquals(translation(square, bowtie, PnpSolver.EPnP), Right(None))
+
+    // Extreme focal lengths can cause projectPoints to overflow Float32 to +Infinity; the gate must reject.
+    val extremeIntrinsics = Intrinsics(fx = 1e160, fy = 1e160, cx = 320, cy = 240)
+    val res = Pnp.solve(square, square.map(project), extremeIntrinsics, PnpSolver.EPnP)((_, _, tvec) =>
+      Mats.readColumn(tvec, 3)
+    )
+    assertEquals(res, Right(None))
