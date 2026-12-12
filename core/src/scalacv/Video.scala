@@ -235,12 +235,20 @@ object Video:
   /** Opens a file, URL or device path, with [[CaptureOptions.Default]]. */
   def open(source: String): Either[CvError, Managed[VideoCapture]] = open(source, CaptureOptions.Default)
 
-  /** Opens a file at `path`, with [[CaptureOptions.Default]]. */
-  def open(path: Path): Either[CvError, Managed[VideoCapture]] = open(path.toString, CaptureOptions.Default)
+  /** Opens a file at `path`, with [[CaptureOptions.Default]]; OpenCV opens video by native path string, so
+    * the `Path` must be on the default filesystem.
+    */
+  def open(path: Path): Either[CvError, Managed[VideoCapture]] = open(path, CaptureOptions.Default)
 
-  /** Opens a file at `path` with explicit `options`. */
+  /** Opens a file at `path` with explicit `options`; OpenCV opens video by native path string, so the `Path`
+    * must be on the default filesystem.
+    */
   def open(path: Path, options: CaptureOptions): Either[CvError, Managed[VideoCapture]] =
-    open(path.toString, options)
+    Preconditions
+      .defaultFileSystemPath(path)
+      .left
+      .map(CvError.LoadFailed(path.toString, _))
+      .flatMap(open(_, options))
 
   /** Opens a file, URL or device path.
     *

@@ -47,6 +47,7 @@ final class Recorder private (
     *   if the frame size does not match [[size]], or if the frame is not 8-bit (`CV_8U` depth).
     */
   def write(frame: Mat): Either[CvError, Unit] =
+    val vw = handle.get
     require(
       frame.cols == size.width.toInt && frame.rows == size.height.toInt,
       s"frame ${frame.cols}x${frame.rows} does not match the recorder's " +
@@ -66,7 +67,7 @@ final class Recorder private (
     if !channelsSuitColourMode(frame.channels) then
       val mode = if color then "colour" else "greyscale"
       Left(CvError.EncodeFailed(path, s"a $mode recorder cannot take a ${frame.channels}-channel frame"))
-    else Cv.attempt("VideoWriter.write")(handle.get.write(frame))
+    else Cv.attempt("VideoWriter.write")(vw.write(frame))
 
   private def channelsSuitColourMode(channels: Int): Boolean =
     if color then channels >= 3 else channels == 1
@@ -81,6 +82,13 @@ object Recorder:
 
   /** The frame rate [[open]] and [[using]] record at when the caller names none. */
   private val DefaultFps: Double = 30.0
+
+  /** Validates the opening parameters shared by the `String` and `Path` `open` / `using` entry points. */
+  private def requireOpenParams(size: Size, fps: Double): Unit =
+    require(fps.isFinite && fps > 0, s"fps must be positive and finite, got $fps")
+    // Checked after truncation, the way VideoWriter reads it: Size(0.5, 0.5) is positive and opens a 0x0
+    // writer.
+    Preconditions.requirePositiveRasterSize("Recorder.open", size, "frame size")
 
   /** Opens a recorder writing to `path`.
     *
@@ -107,10 +115,7 @@ object Recorder:
       codec: Codec = Codec.Mjpg,
       color: Boolean = true
   ): Either[CvError, Recorder] =
-    require(fps.isFinite && fps > 0, s"fps must be positive and finite, got $fps")
-    // Checked after truncation, the way VideoWriter reads it: Size(0.5, 0.5) is positive and opens a 0x0
-    // writer.
-    Preconditions.requirePositiveRasterSize("Recorder.open", size, "frame size")
+    requireOpenParams(size, fps)
     val vw = VideoWriter()
     // `vw` has no owner until `new Recorder`. `Cv.attempt` returns Left for an OpenCV failure but rethrows
     // RuntimeException and Error, so a null codec or a throw from `isOpened` never becomes a Left. Those
@@ -132,13 +137,19 @@ object Recorder:
   /** The `String` `open` for a `java.nio.file.Path`, with the default fps, codec and colour; OpenCV opens
     * video by native path string, so the `Path` must be on the default filesystem.
     */
-  def open(path: Path, size: Size): Either[CvError, Recorder] = open(path.toString, size)
+  def open(path: Path, size: Size): Either[CvError, Recorder] =
+    open(path, size, DefaultFps, Codec.Mjpg, true)
 
   /** The `String` `open` for a `java.nio.file.Path`; OpenCV opens video by native path string, so the `Path`
     * must be on the default filesystem.
     */
   def open(path: Path, size: Size, fps: Double, codec: Codec, color: Boolean): Either[CvError, Recorder] =
-    open(path.toString, size, fps, codec, color)
+    requireOpenParams(size, fps)
+    Preconditions
+      .defaultFileSystemPath(path)
+      .left
+      .map(CvError.LoadFailed(path.toString, _))
+      .flatMap(open(_, size, fps, codec, color))
 
   /** Opens a recorder, runs `use`, and closes it afterwards — even on an exception. `codec` defaults to
     * `Codec.Mjpg` for the reason given on [[open]]; `path` should end in `.avi` to match it.
@@ -163,7 +174,7 @@ object Recorder:
     * video by native path string, so the `Path` must be on the default filesystem.
     */
   def using[A](path: Path, size: Size)(use: Recorder => A): Either[CvError, A] =
-    using(path.toString, size)(use)
+    using(path, size, DefaultFps, Codec.Mjpg, true)(use)
 
   /** The `String` `using` for a `java.nio.file.Path`; OpenCV opens video by native path string, so the `Path`
     * must be on the default filesystem.
@@ -171,4 +182,9 @@ object Recorder:
   def using[A](path: Path, size: Size, fps: Double, codec: Codec, color: Boolean)(
       use: Recorder => A
   ): Either[CvError, A] =
-    using(path.toString, size, fps, codec, color)(use)
+    requireOpenParams(size, fps)
+    Preconditions
+      .defaultFileSystemPath(path)
+      .left
+      .map(CvError.LoadFailed(path.toString, _))
+      .flatMap(nativePath => using(nativePath, size, fps, codec, color)(use))

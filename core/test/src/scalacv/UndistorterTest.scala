@@ -9,6 +9,8 @@ import scala.util.Using
 import munit.FunSuite
 import org.opencv.core.{Core, CvException, CvType, Mat, Scalar as CvScalar}
 
+import scalacv.Rejects.rejects
+
 class UndistorterTest extends FunSuite:
   override def beforeAll(): Unit = OpenCv.load()
 
@@ -108,19 +110,23 @@ class UndistorterTest extends FunSuite:
         Size(Int.MaxValue.toDouble, 1)
       )
     do
-      intercept[IllegalArgumentException]:
+      rejects(s"needs integer dimensions in [1, 32767), got $size"):
         Using.resource(Undistorter.prepare(calibration, size))(_ => ())
 
-  test("wrong frame dimensions and empty input are rejected without consuming the source"):
+  test("wrong frame dimensions, 3-D Mats and empty input are rejected without consuming the source"):
     val calibration = Intrinsics(100, 100, 50, 50)
     Using.resource(Undistorter.prepare(calibration, Size(100, 80))): prepared =>
       for (width, height) <- Seq(99 -> 80, 100 -> 79, 80 -> 100) do
         Managed.use(fixture(width, height)): src =>
           val before = PixelHash.of(src)
-          intercept[IllegalArgumentException](prepared(src).close())
+          rejects(s"needs a 100x80 image, got ${width}x$height with 2 dims")(prepared(src).close())
           assertEquals(PixelHash.of(src), before)
+      Managed.use(Mat(Array(2, 80, 100), CvType.CV_8UC3, CvScalar.all(0))): threeD =>
+        val addr = threeD.dataAddr()
+        rejects("needs a 100x80 image, got -1x-1 with 3 dims")(prepared(threeD).close())
+        assertEquals(threeD.dataAddr(), addr)
       Managed.use(Mat()): empty =>
-        intercept[IllegalArgumentException](prepared(empty).close())
+        rejects("needs a 100x80 image, got 0x0 with 0 dims")(prepared(empty).close())
 
   // Observe real native buffers without widening the public API with mutable map accessors.
   test("close releases both real map buffers and preserves already-returned images"):

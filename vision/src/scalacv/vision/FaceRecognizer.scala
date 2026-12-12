@@ -240,8 +240,15 @@ object FaceRecognizer:
       )(FaceRecognizerSF.create(modelPath, ""))
       .map(sf => new FaceRecognizer(Managed(sf)))
 
-  /** [[load]] from a `java.nio.file.Path` — the same recognizer and failures as the `String` form. */
-  def load(modelPath: Path): Either[CvError, FaceRecognizer] = load(modelPath.toString)
+  /** [[load]] from a `java.nio.file.Path` — the same recognizer and failures as the `String` form. OpenCV
+    * loads the model by native path string, so the `Path` must be on the default filesystem.
+    */
+  def load(modelPath: Path): Either[CvError, FaceRecognizer] =
+    Preconditions
+      .defaultFileSystemPath(modelPath)
+      .left
+      .map(CvError.LoadFailed(modelPath.toString, _))
+      .flatMap(load)
 
   /** The 1×15 detection row SFace's `alignCrop` expects: box, five landmarks, score — the YuNet output format
     * reconstructed from a decoded [[Face]] by `FaceDetect.toRow`, the one place the YuNet row format is

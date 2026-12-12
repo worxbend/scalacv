@@ -7,7 +7,7 @@ import scala.util.Using
 import org.opencv.core.Mat
 
 import scalacv.Rejects.rejects
-import scalacv.TestEither.leftOrFail
+import scalacv.TestEither.{leftOrFail, orFail}
 
 /** The ownership promises [[Image]] makes on its *failure* paths.
   *
@@ -58,6 +58,129 @@ class ImageOwnershipTest extends SuiteTempDirectories:
     assert(zeroWidth.getMessage.contains("positive size"), zeroWidth.getMessage)
     val negativeHeight = intercept[IllegalArgumentException](Image.blank(5, -1))
     assert(negativeHeight.getMessage.contains("positive size"), negativeHeight.getMessage)
+
+  test(
+    "scalar and geometry precondition failures across Image transforms and draws preserve the receiver and native buffer"
+  ):
+    Using
+      .Manager: use =>
+        val mask = use(Image.blank(16, 16, Scalar.Black, channels = 1))
+        val background = use(Image.blank(32, 32))
+        val badRect = Rect(Int.MaxValue - 5, 0, 100, 10)
+        val cases: Seq[(String, String, Image => Image)] = Seq(
+          ("gaussianBlur even", "odd, positive kernel", _.gaussianBlur(Size(4, 4), 1.0)),
+          ("gaussianBlur zero", "positive sigmaX", _.gaussianBlur(Size(0.5, 0.5))),
+          ("canny aperture", "apertureSize must be 3, 5 or 7", _.canny(50, 150, apertureSize = 4)),
+          ("canny NaN", "thresholds must be finite", _.canny(Double.NaN, 150)),
+          ("threshold NaN", "value and maxValue must be finite", _.threshold(Double.NaN)),
+          ("resizeTo 0x0", "at least 1x1 pixel", _.resizeTo(Size(0.5, 0.5))),
+          ("resize 0x10", "at least 1x1 pixel", _.resize(0, 10)),
+          ("rotate scale=0", "rotated scale must be finite and positive", _.rotate(15.0, scale = 0.0)),
+          ("rotate NaN", "rotated degrees must be finite", _.rotate(Double.NaN, Scalar.White)),
+          ("pad(-1)", "border widths cannot be negative", _.pad(-1)),
+          ("border(-1)", "border widths cannot be negative", _.border(0, -1, 0, 0)),
+          ("bilateralFilter NaN", "sigmas must be finite", _.bilateralFilter(sigmaColor = Double.NaN)),
+          ("adaptiveThreshold blockSize", "blockSize", _.adaptiveThreshold(blockSize = 4)),
+          (
+            "adaptiveThreshold mode",
+            "Binary or BinaryInv",
+            _.adaptiveThreshold(mode = Threshold.Mode.Truncate)
+          ),
+          ("erode(0)", "erode radius must be ≥ 1", _.erode(0)),
+          ("dilate(0)", "dilate radius must be ≥ 1", _.dilate(0)),
+          ("morphology(0)", "morphologyEx radius must be ≥ 1", _.morphology(MorphOp.Open, 0)),
+          ("sharpen(-1)", "sharpen amount must be finite and non-negative", _.sharpen(-1.0)),
+          ("normalize NaN", "alpha and beta must be finite", _.normalize(min = Double.NaN)),
+          ("stylize NaN", "stylize strength and detail must be finite", _.stylize(strength = Float.NaN)),
+          (
+            "sketch NaN",
+            "pencilSketchBoth strength, detail and shade must be finite",
+            _.sketch(shade = Float.NaN)
+          ),
+          ("enhance NaN", "detailEnhance strength and detail must be finite", _.enhance(detail = Float.NaN)),
+          (
+            "edgePreserving NaN",
+            "edgePreserving strength and detail must be finite",
+            _.edgePreserving(strength = Float.NaN)
+          ),
+          ("inpaint(0)", "inpaint radius must be finite and positive", _.inpaint(mask, 0.0)),
+          (
+            "seamlessCloneInto NaN",
+            "seamlessCloneInto: center",
+            _.seamlessCloneInto(background, mask, Point(Double.NaN, 8))
+          ),
+          ("gamma(0)", "gamma must be positive", _.gamma(0.0)),
+          ("posterize(1)", "levels must be in [2, 256]", _.posterize(1)),
+          ("saturate(-0.1)", "saturation factor must be finite and non-negative", _.saturate(-0.1)),
+          ("temperature(1.5)", "temperature shift must be in [-1, 1]", _.temperature(1.5)),
+          ("deskew(0)", "maxAngle must be in (0, 90]", _.deskew(0.0)),
+          ("inRange inverted", "inRange needs lo <= hi", _.inRange(Scalar(0, 200, 0), Scalar(255, 100, 255))),
+          ("drawRect overflow", "far edge exceeds Int range", _.drawRect(badRect)),
+          ("drawCircle negative", "negative radius", _.drawCircle(Point(8, 8), -1)),
+          ("drawCircle NaN", "drawCircle: center", _.drawCircle(Point(Double.NaN, 8), 2)),
+          ("drawText NaN", "drawText: at", _.drawText("hi", Point(Double.NaN, 8))),
+          ("drawText scale", "drawText: scale must be finite", _.drawText("hi", Point(2, 8), scale = -1.0)),
+          (
+            "drawContours NaN",
+            "drawContours: points(0)",
+            _.drawContours(Seq(Contour(Seq(Point(Double.NaN, 0), Point(1, 1)))))
+          ),
+          ("drawRects overflow", "far edge exceeds Int range", _.drawRects(Seq(Rect(0, 0, 4, 4), badRect)))
+        )
+        for (label, fragment, call) <- cases do
+          Using.resource(Image.blank(16, 16)): img =>
+            val raw = img.mat
+            rejects(fragment)(call(img))
+            assertEquals(img.width, 16, s"$label must not consume the receiver")
+            assert(raw.dataAddr() != 0L, s"$label must not free the receiver's native buffer")
+      .get
+
+  test(
+    "closed borrowed arguments throw IllegalStateException without consuming or releasing the receiver, and a closed receiver still fails first"
+  ):
+    Using
+      .Manager: use =>
+        val liveMask = use(Image.blank(16, 16, Scalar.Black, channels = 1))
+        val liveBackground = use(Image.blank(32, 32))
+        val closedMask = Image.blank(16, 16, Scalar.Black, channels = 1)
+        closedMask.close()
+        val closedBackground = Image.blank(32, 32)
+        closedBackground.close()
+        val closedOther = Image.blank(16, 16)
+        closedOther.close()
+
+        val borrowedFailures: Seq[(String, Image => Image)] = Seq(
+          ("inpaint closed mask", _.inpaint(closedMask)),
+          (
+            "seamlessCloneInto closed background",
+            _.seamlessCloneInto(closedBackground, liveMask, Point(16, 16))
+          ),
+          ("seamlessCloneInto closed mask", _.seamlessCloneInto(liveBackground, closedMask, Point(16, 16))),
+          ("applyMask closed mask", _.applyMask(closedMask)),
+          ("blend closed other", _.blend(closedOther, 0.5))
+        )
+        for (label, call) <- borrowedFailures do
+          Using.resource(Image.blank(16, 16)): img =>
+            val raw = img.mat
+            intercept[IllegalStateException](call(img))
+            assertEquals(img.width, 16, s"$label must not consume the receiver")
+            assert(raw.dataAddr() != 0L, s"$label must not free the receiver's native buffer")
+
+        val closedReceiverCalls: Seq[Image => Image] = Seq(
+          _.inpaint(liveMask),
+          _.inpaint(closedMask),
+          _.seamlessCloneInto(liveBackground, liveMask, Point(16, 16)),
+          _.seamlessCloneInto(closedBackground, closedMask, Point(16, 16)),
+          _.applyMask(liveMask),
+          _.applyMask(closedMask),
+          _.blend(liveMask, 0.5),
+          _.blend(closedOther, 0.5)
+        )
+        for call <- closedReceiverCalls do
+          val closedReceiver = Image.blank(16, 16)
+          closedReceiver.close()
+          intercept[IllegalStateException](call(closedReceiver))
+      .get
 
   test(
     "a failed terminal still releases: bytes with an unknown format and write into a missing directory are EncodeFailed and the image is spent"
@@ -128,10 +251,11 @@ class ImageOwnershipTest extends SuiteTempDirectories:
     intercept[IllegalStateException](img.width)
     assertEquals(img.toString, "Image(<closed>)")
 
-    // A Left of any CvError: today imencode's rejection surfaces through Cv.attempt as NativeCall, and which
-    // case it is belongs to Images.encode, not to the terminal's release promise.
+    // Images.encode rejects an empty Mat up front as EncodeFailed; bytes must still release the Image.
     val img2 = Image.wrap(Managed(Mat()))
-    assert(img2.bytes().isLeft, "encoding an empty Mat must be a Left, not a throw")
+    img2.bytes().leftOrFail match
+      case _: CvError.EncodeFailed => ()
+      case other => fail(s"expected EncodeFailed, got $other", other)
     intercept[IllegalStateException](img2.width)
 
     // Encoding completes before the destination is touched, so a failed encode leaves no file behind.
@@ -145,6 +269,11 @@ class ImageOwnershipTest extends SuiteTempDirectories:
     try assertEquals(blank.toString, "Image(16x16, 3ch)")
     finally blank.close()
 
+  private def assertClosedAndFreed(label: String, handle: Option[(Image, Mat)])(using munit.Location): Unit =
+    val (img, raw) = handle.orFail(label)
+    intercept[IllegalStateException](img.width)
+    assertEquals(raw.dataAddr(), 0L, s"$label native Mat must be freed")
+
   test(
     "Image.reading turns a NativeCall thrown inside the body into a Left, lets programmer errors escape, closes even after the body consumed the image, and never runs the body for an unreadable path"
   ):
@@ -152,11 +281,31 @@ class ImageOwnershipTest extends SuiteTempDirectories:
       // Three channels, so equalizeHist fails inside OpenCV rather than in a precondition.
       assertEquals(Image.blank(32, 24, Scalar(30, 30, 30)).write(png), Right(()))
 
-      Image.reading(png)(_.equalizeHist).leftOrFail match
+      var nativeSrc: Option[(Image, Mat)] = None
+      var nativeBranch: Option[(Image, Mat)] = None
+      val nativeErr = Image
+        .reading(png): img =>
+          val branch = img.copy
+          nativeSrc = Some((img, img.mat))
+          nativeBranch = Some((branch, branch.mat))
+          img.equalizeHist
+        .leftOrFail
+      nativeErr match
         case e: CvError.NativeCall => assertEquals(e.operation, "equalizeHist")
         case other => fail(s"expected the body's NativeCall as a Left, got $other", other)
+      assertClosedAndFreed("NativeCall source image", nativeSrc)
+      assertClosedAndFreed("NativeCall copy branch", nativeBranch)
 
-      intercept[IllegalArgumentException](Image.reading(png.toString)(_.blur(-1)))
+      var argSrc: Option[(Image, Mat)] = None
+      var argBranch: Option[(Image, Mat)] = None
+      intercept[IllegalArgumentException]:
+        Image.reading(png.toString): img =>
+          val branch = img.copy
+          argSrc = Some((img, img.mat))
+          argBranch = Some((branch, branch.mat))
+          img.blur(-1)
+      assertClosedAndFreed("IllegalArgumentException source image", argSrc)
+      assertClosedAndFreed("IllegalArgumentException copy branch", argBranch)
 
       val width = Image.reading(png.toString): img =>
         val g = img.gray // spends `img`; reading's own close afterwards must be a harmless no-op

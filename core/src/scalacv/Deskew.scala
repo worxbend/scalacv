@@ -25,7 +25,7 @@ extension (self: Mat)
     *   if `maxAngle` is outside `(0, 90]`, or if the receiver has two channels (no greyscale conversion).
     */
   def deskew(maxAngle: Double = 45.0): Managed[Mat] =
-    require(maxAngle > 0 && maxAngle <= 90, s"maxAngle must be in (0, 90], got $maxAngle")
+    Preconditions.requireDeskewMaxAngle(maxAngle)
     // The scope owns the working Mats; the rotated result this returns is allocated outside it and escapes.
     Managed.scopeProducing: own =>
       // Otsu-inverted, so the text becomes white and `findNonZero` reads the ink rather than the page.

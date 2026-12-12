@@ -1783,26 +1783,56 @@ object scalacv.PolarLineWithVotes
 object scalacv.Preconditions
   extends java.lang.Object
   implements java.io.Serializable
+  def defaultFileSystemPath(java.nio.file.Path): scala.util.Either<java.lang.String, java.lang.String>
+  def inFloatRange(scalacv.Point): boolean
   def inRasterRange(scalacv.Point): boolean
   def isImageChannelCount(int): boolean
   def kernelSide$default$3(): java.lang.String
   def kernelSide(java.lang.String, int, java.lang.String): int
   def require8Bit3Channel(java.lang.String, org.opencv.core.Mat): void
   def requireAdaptiveBlockSize(int): void
+  def requireAdaptiveThreshold(double, int, double, scalacv.Threshold$Mode): void
+  def requireBilateralFilter(double, double): void
+  def requireBorderWidths(int, int, int, int): void
+  def requireCanny(double, double, int): void
+  def requireDeskewMaxAngle(double): void
+  def requireDrawCircle(scalacv.Point, int): void
+  def requireDrawContours(scala.collection.immutable.Seq<scalacv.Contour>): void
+  def requireDrawRects(scala.collection.immutable.Seq<scalacv.Rect>): void
+  def requireDrawText(scalacv.Point, double): void
+  def requireFiniteEffectParams(java.lang.String, float, float): void
   def requireFiniteScale(java.lang.String, double): void
+  def requireFloatPoint(java.lang.String, java.lang.String, scalacv.Point): void
+  def requireFloatPoints(java.lang.String, scala.collection.immutable.Seq<scalacv.Point>): void
+  def requireGamma(double): void
+  def requireGaussianBlur$default$4(): scalacv.BorderType
+  def requireGaussianBlur(scalacv.Size, double, double, scalacv.BorderType): void
   def requireGray8(java.lang.String, org.opencv.core.Mat): void
+  def requireInRangeBounds(scalacv.Scalar, scalacv.Scalar): void
+  def requireInpaintRadius(double): void
   def requireInside(java.lang.String, scalacv.Rect, org.opencv.core.Mat): void
   def requireKernelRadius$default$3(): java.lang.String
   def requireKernelRadius(java.lang.String, int, java.lang.String): void
+  def requireMorphology$default$3(): int
+  def requireMorphology(java.lang.String, int, int): void
   def requireNonEmpty(java.lang.String, org.opencv.core.Mat): void
+  def requireNormalizeBounds(double, double): void
   def requireOddKernel(java.lang.String, scalacv.Size): void
   def requireOddKernelOrSigmaDerived(java.lang.String, scalacv.Size): void
+  def requirePencilSketchParams(float, float, float): void
   def requirePositiveRasterSize$default$3(): java.lang.String
   def requirePositiveRasterSize(java.lang.String, scalacv.Size, java.lang.String): void
+  def requirePosterizeLevels(int): void
   def requireRasterPoint(java.lang.String, java.lang.String, scalacv.Point): void
   def requireRasterPoints(java.lang.String, scala.collection.immutable.Seq<scalacv.Point>): void
   def requireRasterRect(java.lang.String, scalacv.Rect): void
+  def requireRotated$default$2(): double
+  def requireRotated(double, double): void
+  def requireSaturationFactor(double): void
+  def requireSharpenAmount(double): void
   def requireSobelAperture(java.lang.String, int): void
+  def requireTemperatureShift(double): void
+  def requireThreshold(double, double): void
   def squareKernel$default$3(): java.lang.String
   def squareKernel(java.lang.String, int, java.lang.String): scalacv.Size
 object scalacv.Recorder

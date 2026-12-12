@@ -1,7 +1,7 @@
 package scalacv.zio
 
 import java.nio.charset.StandardCharsets.UTF_8
-import java.nio.file.{Files, Path}
+import java.nio.file.{FileSystems, Files, Path}
 
 import _root_.zio.*
 import _root_.zio.test.*
@@ -482,6 +482,36 @@ object ScalacvZioSpec extends ZIOSpecDefault:
           !cap.isOpened,
           failed.causeOption.exists(_.defects.isEmpty)
         ) && assert(failed)(fails(openFailedFor(MissingVideo)))
+    ,
+
+    test("the Path captureScoped rejects a non-default filesystem Path without touching the host file"):
+      ZIO.scoped:
+        for
+          _ <- loadNatives
+          hostVideo <- writeSample()
+          dir <- ZIO.acquireRelease(ZIO.attemptBlocking(Files.createTempDirectory("scalacv-zio-zip-")))(d =>
+            nativeFinalizer:
+              Files.deleteIfExists(d.resolve("archive.zip"))
+              Files.deleteIfExists(d)
+          )
+          zipFs <- ZIO.acquireRelease(
+            ZIO.attemptBlocking(
+              FileSystems.newFileSystem(dir.resolve("archive.zip"), java.util.Map.of("create", "true"))
+            )
+          )(fs => nativeFinalizer(fs.close()))
+          shadowed = zipFs.getPath(hostVideo.toString)
+          defaultExit <- ZIO.scoped(captureScoped(shadowed)).exit
+          optionsExit <- ZIO.scoped(captureScoped(shadowed, CaptureOptions.Default)).exit
+          expectedFailure = isSubtype[CvError.LoadFailed](
+            hasField("resource", (e: CvError.LoadFailed) => e.resource, equalTo(shadowed.toString)) &&
+              hasField("details", (e: CvError.LoadFailed) => e.details, containsString("jar"))
+          )
+        yield assert(defaultExit)(fails(expectedFailure)) &&
+          assert(optionsExit)(fails(expectedFailure)) &&
+          assertTrue(
+            defaultExit.causeOption.exists(_.defects.isEmpty),
+            optionsExit.causeOption.exists(_.defects.isEmpty)
+          )
     ,
 
     test("processFrames on a capture that never opened fails with LoadFailed and clones nothing"):

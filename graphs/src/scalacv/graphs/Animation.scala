@@ -64,6 +64,13 @@ object Animation:
   private def requireFrameCount(name: String, n: Int): Unit =
     require(n >= 0, s"$name cannot be negative, got $n")
 
+  private def requireGifParams(frames: Int, fps: Double): Unit =
+    requireFrameCount("frames", frames)
+    require(fps.isFinite && fps > 0, s"fps must be positive, got $fps")
+
+  private def defaultEncodePath(path: Path): Either[CvError, String] =
+    Preconditions.defaultFileSystemPath(path).left.map(CvError.EncodeFailed(path.toString, _))
+
   /** Frame `i` as the picture `frame(i)` drawn on a fresh `width`×`height` `background` canvas, owned by the
     * caller.
     */
@@ -137,7 +144,7 @@ object Animation:
     * writes video by native path string, so the `Path` must be on the default filesystem.
     */
   def record(path: Path, frames: Int, width: Int, height: Int)(frame: Int => Picture): Either[CvError, Long] =
-    record(path.toString, frames, width, height)(frame)
+    record(path, frames, width, height, DefaultVideoFps, Color.Black, Codec.Mjpg)(frame)
 
   /** The `String` [[record]] for a `java.nio.file.Path`. OpenCV writes video by native path string, so the
     * `Path` must be on the default filesystem.
@@ -151,7 +158,8 @@ object Animation:
       background: Color,
       codec: Codec
   )(frame: Int => Picture): Either[CvError, Long] =
-    record(path.toString, frames, width, height, fps, background, codec)(frame)
+    requireFrameCount("frames", frames)
+    defaultEncodePath(path).flatMap(record(_, frames, width, height, fps, background, codec)(frame))
 
   /** Renders and writes frames `0 until frames` in order, closing each canvas after its write. A failed
     * encode is thrown as its [[CvError]]; the caller owns and closes `recorder`.
@@ -250,8 +258,7 @@ object Animation:
       background: Color = Color.Black,
       loop: Boolean = true
   )(frame: Int => Picture): Either[CvError, Long] =
-    requireFrameCount("frames", frames)
-    require(fps.isFinite && fps > 0, s"fps must be positive, got $fps")
+    requireGifParams(frames, fps)
     if frames == 0 then Right(0L)
     else
       val images = renderAll(frames)(renderer(width, height, background)(frame))
@@ -262,7 +269,7 @@ object Animation:
     * writes images by native path string, so the `Path` must be on the default filesystem.
     */
   def gif(path: Path, frames: Int, width: Int, height: Int)(frame: Int => Picture): Either[CvError, Long] =
-    gif(path.toString, frames, width, height)(frame)
+    gif(path, frames, width, height, DefaultGifFps, Color.Black, true)(frame)
 
   /** The `String` [[gif]] for a `java.nio.file.Path`. OpenCV writes images by native path string, so the
     * `Path` must be on the default filesystem.
@@ -276,7 +283,8 @@ object Animation:
       background: Color,
       loop: Boolean
   )(frame: Int => Picture): Either[CvError, Long] =
-    gif(path.toString, frames, width, height, fps, background, loop)(frame)
+    requireGifParams(frames, fps)
+    defaultEncodePath(path).flatMap(gif(_, frames, width, height, fps, background, loop)(frame))
 
   /** Hands every canvas to `imwriteanimation` in one call. The caller owns and closes `images`. */
   private def encodeGif(

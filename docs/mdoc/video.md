@@ -98,6 +98,31 @@ Camera.using(0) { cam =>
 Both forms accept [`CaptureOptions`](#backends-and-options) — the same options `Video.open` takes,
 for picking a backend or setting network timeouts.
 
+### `java.nio.file.Path` overloads
+
+`Camera.openFile`, `Camera.usingFile`, `Camera.recordTo`, `Recorder.open`, `Recorder.using`, and
+`Video.open` all provide `java.nio.file.Path` overloads alongside their `String` signatures:
+
+```scala mdoc:compile-only
+import java.nio.file.Path
+import scalacv.*
+
+val clipPath: Path = Path.of("clip.mp4")
+val outPath: Path  = Path.of("edges.avi")
+
+Camera.usingFile(clipPath) { cam =>
+  cam.recordTo(outPath)(_.gray.canny(80, 160))
+}.flatten
+```
+
+:::note[Default-filesystem paths only for video]
+OpenCV's `VideoCapture` and `VideoWriter` open and write media by native path string (`const char*`),
+so `Video`, `Camera`, and `Recorder` `Path` overloads require paths on `FileSystems.getDefault` and
+reject non-default `java.nio.file.FileSystem` providers (such as zip or in-memory filesystems) with a
+`Left` before crossing JNI. By contrast, [`Images` and `Image`](/image-io) perform file I/O on the JVM
+side and work across any `java.nio.file.FileSystem`.
+:::
+
 :::tip[Every `using` returns `Either[CvError, A]`]
 `Camera.using` and `usingFile` wrap your block's result in the `Right`, and surface a failed open as
 the `Left` — so the whole capture-and-process is one value you can `.map` / `.flatMap`. The inner
@@ -305,14 +330,15 @@ import scalacv.*
 
 val written: Either[CvError, Long] =
   Camera.usingFile("clip.mp4") { cam =>
-    cam.recordTo("edges.avi")(_.gray.canny(80, 160).convert(ColorConversion.GrayToBgr))
+    cam.recordTo("edges.avi")(_.gray.canny(80, 160))
   }.flatten
 ```
 
-The `transform` is any `Image => Image`. It must return a **3-channel, 8-bit** frame, because the
-recorder is opened `color = true` — that is why the Canny example ends
-`.convert(ColorConversion.GrayToBgr)`: `canny` produces a single-channel edge map, and it has to
-become BGR again before it can be written.
+The `transform` is any `Image => Image`. `recordTo` also picks colour vs. greyscale from the **first
+transformed frame** (`color = first.channels != 1`): a 1-channel transform (like `_.gray` or
+`_.gray.canny(...)`) opens a greyscale recorder directly with no `GrayToBgr` conversion needed, while a
+3-channel (or 4-channel) transform opens a colour recorder. Frames must be 8-bit (`CV_8U`), and
+2-channel outputs are rejected.
 
 A source that yields no frames at all returns `Right(0)` and creates no file — there was never a
 frame to size a writer from, so there is nothing to write.
@@ -320,9 +346,9 @@ frame to size a writer from, so there is nothing to write.
 ```scala mdoc:compile-only
 import scalacv.*
 
-// Blur every frame, keeping it BGR throughout — no channel round-trip needed.
+// Uniformly resize and blur every frame — the first frame sets the output size and colour mode.
 Camera.usingFile("clip.mp4") { cam =>
-  cam.recordTo("blurred.avi", codec = Codec.Mjpg)(_.blur(4))
+  cam.recordTo("blurred.avi", codec = Codec.Mjpg)(_.resize(320, 240).blur(4))
 }
 ```
 
@@ -538,10 +564,10 @@ handing you **exactly one** reused `Mat` that every frame decodes into, in place
 
 ### Opening a source
 
-`Video.open` takes a device index or a source string and returns
-`Either[CvError, Managed[VideoCapture]]` — not a bare capture. It checks `isOpened` before handing
-the capture back, so a `Right` can actually deliver frames; you never get a silently empty stream
-that looks like a zero-frame video.
+`Video.open` takes a device index, a source string, or a default-filesystem `java.nio.file.Path`, and
+returns `Either[CvError, Managed[VideoCapture]]` — not a bare capture. It checks `isOpened` before
+handing the capture back, so a `Right` can actually deliver frames; you never get a silently empty
+stream that looks like a zero-frame video.
 
 ```scala mdoc:compile-only
 import scalacv.*

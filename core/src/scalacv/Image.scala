@@ -145,6 +145,7 @@ final class Image private (private val handle: Managed[Mat]) extends AutoCloseab
     *   extents, or if it is zero with no positive `sigmaX` to derive it from.
     */
   def gaussianBlur(kernel: Size, sigmaX: Double = 0, sigmaY: Double = 0): Image =
+    Preconditions.requireGaussianBlur(kernel, sigmaX, sigmaY)
     transform(_.gaussianBlur(kernel, sigmaX, sigmaY))
 
   /** Canny edge detection. The result is always `CV_8UC1`. `threshold1` is the weak (linking) edge and
@@ -160,6 +161,7 @@ final class Image private (private val handle: Managed[Mat]) extends AutoCloseab
       apertureSize: Int = 3,
       l2Gradient: Boolean = false
   ): Image =
+    Preconditions.requireCanny(threshold1, threshold2, apertureSize)
     transform(_.canny(threshold1, threshold2, apertureSize, l2Gradient))
 
   /** Histogram equalisation — `CV_8UC1` only, so usually preceded by [[gray]]. */
@@ -174,6 +176,7 @@ final class Image private (private val handle: Managed[Mat]) extends AutoCloseab
       maxValue: Double = 255,
       kind: Threshold = Threshold.Binary
   ): Image =
+    Preconditions.requireThreshold(value, maxValue)
     transform(_.threshold(value, maxValue, kind).image)
 
   /** Resizes to an absolute pixel size.
@@ -182,6 +185,7 @@ final class Image private (private val handle: Managed[Mat]) extends AutoCloseab
     *   as the mid-level `resize`: if `size` truncates to less than 1x1 pixel.
     */
   def resizeTo(size: Size, interpolation: Interpolation = Interpolation.Linear): Image =
+    Preconditions.requirePositiveRasterSize("resize", size, "target")
     transform(_.resize(size, interpolation))
 
   /** Resizes to absolute `width`×`height`.
@@ -228,7 +232,9 @@ final class Image private (private val handle: Managed[Mat]) extends AutoCloseab
     *   if `degrees` is not finite, if `scale` is not finite and positive, or if the expanded canvas would be
     *   empty or wider or taller than `Int.MaxValue` pixels.
     */
-  def rotate(degrees: Double, scale: Double = 1.0): Image = transform(_.rotated(degrees, scale))
+  def rotate(degrees: Double, scale: Double = 1.0): Image =
+    Preconditions.requireRotated(degrees, scale)
+    transform(_.rotated(degrees, scale))
 
   /** Rotates by an arbitrary angle (degrees, counter-clockwise) at scale 1, expanding the canvas so no corner
     * is clipped and filling the exposed corners with `color` — white for a scanned page, say.
@@ -237,7 +243,9 @@ final class Image private (private val handle: Managed[Mat]) extends AutoCloseab
     *   if `degrees` is not finite, or if the expanded canvas would be empty or wider or taller than
     *   `Int.MaxValue` pixels.
     */
-  def rotate(degrees: Double, color: Scalar): Image = transform(_.rotated(degrees, color = color))
+  def rotate(degrees: Double, color: Scalar): Image =
+    Preconditions.requireRotated(degrees)
+    transform(_.rotated(degrees, color = color))
 
   /** Removes lens distortion using calibrated camera [[Intrinsics]], straightening the lines a real lens
     * bends. With an uncalibrated [[Intrinsics.approx]] guess (no distortion) this is a plain copy. Given a
@@ -252,6 +260,7 @@ final class Image private (private val handle: Managed[Mat]) extends AutoCloseab
     *   as the mid-level `border`: if `size` is negative.
     */
   def pad(size: Int, borderType: BorderType = BorderType.Constant, color: Scalar = Scalar.Black): Image =
+    Preconditions.requireBorderWidths(size, size, size, size)
     transform(_.border(size, size, size, size, borderType, color))
 
   /** Adds a border of independent widths per side.
@@ -266,7 +275,9 @@ final class Image private (private val handle: Managed[Mat]) extends AutoCloseab
       right: Int,
       borderType: BorderType = BorderType.Constant,
       color: Scalar = Scalar.Black
-  ): Image = transform(_.border(top, bottom, left, right, borderType, color))
+  ): Image =
+    Preconditions.requireBorderWidths(top, bottom, left, right)
+    transform(_.border(top, bottom, left, right, borderType, color))
 
   /** Median blur (`radius` 1 = 3×3) — the standard cure for salt-and-pepper noise.
     *
@@ -280,6 +291,7 @@ final class Image private (private val handle: Managed[Mat]) extends AutoCloseab
 
   /** Edge-preserving bilateral filter — smooths while keeping edges crisp (slower than a Gaussian). */
   def bilateralFilter(diameter: Int = 9, sigmaColor: Double = 75, sigmaSpace: Double = 75): Image =
+    Preconditions.requireBilateralFilter(sigmaColor, sigmaSpace)
     transform(_.bilateralFilter(diameter, sigmaColor, sigmaSpace))
 
   /** Adaptive threshold — a per-neighbourhood threshold that holds up under uneven lighting (document scans,
@@ -301,21 +313,27 @@ final class Image private (private val handle: Managed[Mat]) extends AutoCloseab
       c: Double = 2.0,
       method: AdaptiveMethod = AdaptiveMethod.Gaussian,
       mode: Threshold.Mode = Threshold.Mode.Binary
-  ): Image = transform(_.adaptiveThreshold(255, method, blockSize, c, mode))
+  ): Image =
+    Preconditions.requireAdaptiveThreshold(255, blockSize, c, mode)
+    transform(_.adaptiveThreshold(255, method, blockSize, c, mode))
 
   /** Morphological erosion — shrinks bright regions, clears small bright specks.
     *
     * @throws IllegalArgumentException
     *   as the mid-level `erode`: if `radius` is less than 1 or too large for a kernel side.
     */
-  def erode(radius: Int = 1, shape: MorphShape = MorphShape.Rect): Image = transform(_.erode(radius, shape))
+  def erode(radius: Int = 1, shape: MorphShape = MorphShape.Rect): Image =
+    Preconditions.requireMorphology("erode", radius)
+    transform(_.erode(radius, shape))
 
   /** Morphological dilation — grows bright regions, fills small dark gaps.
     *
     * @throws IllegalArgumentException
     *   as the mid-level `dilate`: if `radius` is less than 1 or too large for a kernel side.
     */
-  def dilate(radius: Int = 1, shape: MorphShape = MorphShape.Rect): Image = transform(_.dilate(radius, shape))
+  def dilate(radius: Int = 1, shape: MorphShape = MorphShape.Rect): Image =
+    Preconditions.requireMorphology("dilate", radius)
+    transform(_.dilate(radius, shape))
 
   /** A compound morphological operation — opening, closing, gradient, top-hat, black-hat. See [[MorphOp]].
     * (There is no bare `close` method because `close()` already releases the image.)
@@ -324,6 +342,7 @@ final class Image private (private val handle: Managed[Mat]) extends AutoCloseab
     *   as the mid-level `morphology`: if `radius` is less than 1 or too large for a kernel side.
     */
   def morphology(op: MorphOp, radius: Int = 1, shape: MorphShape = MorphShape.Rect): Image =
+    Preconditions.requireMorphology("morphologyEx", radius)
     transform(_.morphology(op, radius, shape))
 
   /** Inverts the image (`255 - v`). */
@@ -350,7 +369,9 @@ final class Image private (private val handle: Managed[Mat]) extends AutoCloseab
     * @throws IllegalArgumentException
     *   as the mid-level `sharpen`: if `amount` is negative or not finite.
     */
-  def sharpen(amount: Double = 1.0): Image = transform(_.sharpen(amount))
+  def sharpen(amount: Double = 1.0): Image =
+    Preconditions.requireSharpenAmount(amount)
+    transform(_.sharpen(amount))
 
   /** Min-max normalises values into `[min, max]` — a quick contrast stretch, and the standard way of making a
     * non-8-bit result (a disparity map, a distance transform, a float Sobel response) displayable.
@@ -364,7 +385,9 @@ final class Image private (private val handle: Managed[Mat]) extends AutoCloseab
       min: Double = 0,
       max: Double = 255,
       depth: OutputDepth = OutputDepth.Unsigned8
-  ): Image = transform(_.normalize(min, max, depth))
+  ): Image =
+    Preconditions.requireNormalizeBounds(min, max)
+    transform(_.normalize(min, max, depth))
 
   /** Extracts a single channel as its own single-channel image.
     *
@@ -383,7 +406,9 @@ final class Image private (private val handle: Managed[Mat]) extends AutoCloseab
     * @throws IllegalArgumentException
     *   as the mid-level `stylize`: if the receiver is not an 8-bit 3-channel (`CV_8UC3`) image.
     */
-  def stylize(strength: Float = 60, detail: Float = 0.45f): Image = transform(_.stylize(strength, detail))
+  def stylize(strength: Float = 60, detail: Float = 0.45f): Image =
+    Preconditions.requireFiniteEffectParams("stylize", strength, detail)
+    transform(_.stylize(strength, detail))
 
   /** A colour pencil-sketch rendering.
     *
@@ -391,6 +416,7 @@ final class Image private (private val handle: Managed[Mat]) extends AutoCloseab
     *   as the mid-level `pencilSketch`: if the receiver is not an 8-bit 3-channel (`CV_8UC3`) image.
     */
   def sketch(strength: Float = 60, detail: Float = 0.07f, shade: Float = 0.02f): Image =
+    Preconditions.requirePencilSketchParams(strength, detail, shade)
     transform(_.pencilSketch(strength, detail, shade))
 
   /** Detail enhancement — boosts local contrast and texture.
@@ -398,30 +424,38 @@ final class Image private (private val handle: Managed[Mat]) extends AutoCloseab
     * @throws IllegalArgumentException
     *   as the mid-level `detailEnhance`: if the receiver is not an 8-bit 3-channel (`CV_8UC3`) image.
     */
-  def enhance(strength: Float = 10, detail: Float = 0.15f): Image = transform(
-    _.detailEnhance(strength, detail)
-  )
+  def enhance(strength: Float = 10, detail: Float = 0.15f): Image =
+    Preconditions.requireFiniteEffectParams("detailEnhance", strength, detail)
+    transform(_.detailEnhance(strength, detail))
 
   /** Edge-preserving smoothing — flattens texture while keeping edges.
     *
     * @throws IllegalArgumentException
     *   as the mid-level `edgePreserving`: if the receiver is not an 8-bit 3-channel (`CV_8UC3`) image.
     */
-  def edgePreserving(strength: Float = 60, detail: Float = 0.4f): Image = transform(
-    _.edgePreserving(strength, detail)
-  )
+  def edgePreserving(strength: Float = 60, detail: Float = 0.4f): Image =
+    Preconditions.requireFiniteEffectParams("edgePreserving", strength, detail)
+    transform(_.edgePreserving(strength, detail))
 
   /** Inpaints the region under `mask` (non-zero = repair) from its surroundings — remove a scratch, object,
     * or watermark. `mask` is borrowed.
     */
-  def inpaint(mask: Image, radius: Double = 3.0): Image = transform(_.inpaint(mask.mat, radius))
+  def inpaint(mask: Image, radius: Double = 3.0): Image =
+    Preconditions.requireInpaintRadius(radius)
+    val _ = handle.get
+    val maskMat = mask.mat
+    transform(_.inpaint(maskMat, radius))
 
   /** Seamlessly clones this image (the object, under `mask`) into `background` at `center` via Poisson
     * blending — an invisible paste, the compositing behind a good virtual background. `background` and `mask`
     * are borrowed; the result is `background`-sized.
     */
   def seamlessCloneInto(background: Image, mask: Image, center: Point): Image =
-    transform(_.seamlessCloneInto(background.mat, mask.mat, center))
+    Preconditions.requireRasterPoint("seamlessCloneInto", "center", center)
+    val _ = handle.get
+    val backgroundMat = background.mat
+    val maskMat = mask.mat
+    transform(_.seamlessCloneInto(backgroundMat, maskMat, center))
 
   /** Sepia tone.
     *
@@ -436,7 +470,9 @@ final class Image private (private val handle: Managed[Mat]) extends AutoCloseab
     *   as the mid-level `gamma`: if `g` is not a finite positive number, or the receiver is not an 8-bit
     *   3-channel (`CV_8UC3`) image.
     */
-  def gamma(g: Double): Image = transform(_.gamma(g))
+  def gamma(g: Double): Image =
+    Preconditions.requireGamma(g)
+    transform(_.gamma(g))
 
   /** Posterises to `levels` tones per channel. Needs 8-bit input; other depths fail as
     * [[CvError.NativeCall]].
@@ -444,7 +480,9 @@ final class Image private (private val handle: Managed[Mat]) extends AutoCloseab
     * @throws IllegalArgumentException
     *   as the mid-level `posterize`: if `levels` is outside `[2, 256]`.
     */
-  def posterize(levels: Int): Image = transform(_.posterize(levels))
+  def posterize(levels: Int): Image =
+    Preconditions.requirePosterizeLevels(levels)
+    transform(_.posterize(levels))
 
   /** Emboss. */
   def emboss: Image = transform(_.emboss)
@@ -455,7 +493,9 @@ final class Image private (private val handle: Managed[Mat]) extends AutoCloseab
     *   as the mid-level `saturate`: if `factor` is negative or not finite, or the receiver is not an 8-bit
     *   3-channel (`CV_8UC3`) image.
     */
-  def saturate(factor: Double): Image = transform(_.saturate(factor))
+  def saturate(factor: Double): Image =
+    Preconditions.requireSaturationFactor(factor)
+    transform(_.saturate(factor))
 
   /** Colour temperature (`> 0` warm, `< 0` cool).
     *
@@ -463,7 +503,9 @@ final class Image private (private val handle: Managed[Mat]) extends AutoCloseab
     *   as the mid-level `temperature`: if `shift` is outside `[-1, 1]`, or the receiver is not an 8-bit
     *   3-channel (`CV_8UC3`) image.
     */
-  def temperature(shift: Double): Image = transform(_.temperature(shift))
+  def temperature(shift: Double): Image =
+    Preconditions.requireTemperatureShift(shift)
+    transform(_.temperature(shift))
 
   /** Applies a named, composable [[Filter]] — `image.filter(Filter.vintage)`. */
   def filter(f: Filter): Image = f(this)
@@ -474,7 +516,9 @@ final class Image private (private val handle: Managed[Mat]) extends AutoCloseab
     * @throws IllegalArgumentException
     *   as the mid-level `deskew`: if `maxAngle` is outside `(0, 90]`, or if the image has two channels.
     */
-  def deskew(maxAngle: Double = 45.0): Image = transform(_.deskew(maxAngle))
+  def deskew(maxAngle: Double = 45.0): Image =
+    Preconditions.requireDeskewMaxAngle(maxAngle)
+    transform(_.deskew(maxAngle))
 
   /** A binary mask of the pixels whose channels all fall within `[lo, hi]` — the core of colour segmentation.
     * Consumes this image and returns the mask; usually run after [[toHsv]].
@@ -482,10 +526,15 @@ final class Image private (private val handle: Managed[Mat]) extends AutoCloseab
     * @throws IllegalArgumentException
     *   as the mid-level `inRange`: if `lo` exceeds `hi` in any channel.
     */
-  def inRange(lo: Scalar, hi: Scalar): Image = transform(_.inRange(lo, hi))
+  def inRange(lo: Scalar, hi: Scalar): Image =
+    Preconditions.requireInRangeBounds(lo, hi)
+    transform(_.inRange(lo, hi))
 
   /** Keeps this image only where `mask` is non-zero (elsewhere black). `mask` is borrowed, not consumed. */
-  def applyMask(mask: Image): Image = transform(_.masked(mask.mat))
+  def applyMask(mask: Image): Image =
+    val _ = handle.get
+    val maskMat = mask.mat
+    transform(_.masked(maskMat))
 
   /** Alpha-blends `other` over this image: `this * weight + other * (1 - weight)`. Both must match in size
     * and type; `other` is borrowed.
@@ -495,7 +544,9 @@ final class Image private (private val handle: Managed[Mat]) extends AutoCloseab
     */
   def blend(other: Image, weight: Double = 0.5): Image =
     require(weight >= 0 && weight <= 1, s"blend weight must be in [0, 1], got $weight")
-    transform(_.addWeighted(weight, other.mat, 1 - weight))
+    val _ = handle.get
+    val otherMat = other.mat
+    transform(_.addWeighted(weight, otherMat, 1 - weight))
 
   // -- Drawing: mutate in place (we own the Mat), consume this Image -------------------------------
 
@@ -506,6 +557,7 @@ final class Image private (private val handle: Managed[Mat]) extends AutoCloseab
     *   as the mid-level `drawRect`: if the image is empty, or `rect`'s far edge exceeds `Int` range.
     */
   def drawRect(rect: Rect, color: Scalar = Scalar.White, thickness: Thickness = Thickness.Default): Image =
+    Preconditions.requireRasterRect("drawRect", rect)
     paint(_.drawRect(rect, color, thickness))
 
   /** Draws a circle.
@@ -520,6 +572,7 @@ final class Image private (private val handle: Managed[Mat]) extends AutoCloseab
       color: Scalar = Scalar.White,
       thickness: Thickness = Thickness.Default
   ): Image =
+    Preconditions.requireDrawCircle(center, radius)
     paint(_.drawCircle(center, radius, color, thickness))
 
   /** Draws text with its baseline's left end at `at` (see [[Draw]] for the baseline caveat).
@@ -529,6 +582,7 @@ final class Image private (private val handle: Managed[Mat]) extends AutoCloseab
     *   `scale` is not finite.
     */
   def drawText(text: String, at: Point, color: Scalar = Scalar.White, scale: Double = 1.0): Image =
+    Preconditions.requireDrawText(at, scale)
     paint(_.drawText(text, at, color, scale = scale))
 
   /** Draws every contour — [[Thickness.Filled]] turns them back into a mask.
@@ -542,6 +596,7 @@ final class Image private (private val handle: Managed[Mat]) extends AutoCloseab
       color: Scalar = Scalar.White,
       thickness: Thickness = Thickness.Default
   ): Image =
+    Preconditions.requireDrawContours(contours)
     paint(_.drawContours(contours, color, thickness))
 
   /** Draws every rectangle in one pass — detector bounding boxes, motion regions, ROIs. `color` defaults to
@@ -556,7 +611,9 @@ final class Image private (private val handle: Managed[Mat]) extends AutoCloseab
       rects: Seq[Rect],
       color: Scalar = Scalar.Green,
       thickness: Thickness = Thickness.Default
-  ): Image = paint(Draw.drawRectsInto(_, rects, color, thickness))
+  ): Image =
+    Preconditions.requireDrawRects(rects)
+    paint(Draw.drawRectsInto(_, rects, color, thickness))
 
   // Domain overlays that turn a domain result into pixels — `markFaces` (FaceDetect.scala), `drawSkeleton`
   // (Pose.scala), `drawMarkerAxes`/`drawMarkerCube` (Ar.scala), `drawTracks` (ObjectTracker.scala), and

@@ -77,11 +77,14 @@ def chessboard(): Image =
   val square = 40; val margin = 40
   val w = (board.columns + 1) * square + 2 * margin
   val h = (board.rows + 1) * square + 2 * margin
-  val m = Mat(h, w, CvType.CV_8UC3, cv.Scalar(255, 255, 255))
-  for r <- 0 until board.rows + 1; c <- 0 until board.columns + 1 if (r + c) % 2 == 0 do
-    val roi = m.submat(margin + r * square, margin + (r + 1) * square, margin + c * square, margin + (c + 1) * square)
-    roi.setTo(cv.Scalar(0, 0, 0)); roi.release()
-  Image.wrap(Managed(m))
+  Image.wrap(
+    Managed.use(Mat(h, w, CvType.CV_8UC3, cv.Scalar(255, 255, 255))): m =>
+      for r <- 0 until board.rows + 1; c <- 0 until board.columns + 1 if (r + c) % 2 == 0 do
+        Managed.use(
+          m.submat(margin + r * square, margin + (r + 1) * square, margin + c * square, margin + (c + 1) * square)
+        )(_.setTo(cv.Scalar(0, 0, 0)))
+      Managed(m.clone())
+  )
 ```
 
 ```scala mdoc

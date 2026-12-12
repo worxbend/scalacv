@@ -68,18 +68,7 @@ extension (self: Mat)
       sigmaY: Double = 0,
       border: BorderType = BorderType.Reflect101
   ): Managed[Mat] =
-    Preconditions.requireOddKernelOrSigmaDerived("gaussianBlur", kernel)
-    require(
-      sigmaX.isFinite && sigmaY.isFinite,
-      s"gaussianBlur sigmas must be finite, got sigmaX=$sigmaX sigmaY=$sigmaY"
-    )
-    // `.toInt`, as `requireOddKernel` truncates: `Size(0.5, 0.5)` is positive as a Double and a 0x0 kernel
-    // natively.
-    require(
-      sigmaX > 0 || kernel.width.toInt > 0,
-      s"gaussianBlur needs either a positive sigmaX or a real kernel; got sigmaX=$sigmaX and $kernel"
-    )
-    BorderType.requireFilterSupport("gaussianBlur", border)
+    Preconditions.requireGaussianBlur(kernel, sigmaX, sigmaY, border)
     Mats.produce("gaussianBlur"):
       Imgproc.GaussianBlur(self, _, kernel.toCv, sigmaX, sigmaY, border.cvValue)
 
@@ -127,14 +116,7 @@ extension (self: Mat)
       apertureSize: Int = 3,
       l2Gradient: Boolean = false
   ): Managed[Mat] =
-    require(
-      threshold1.isFinite && threshold2.isFinite,
-      s"canny thresholds must be finite, got threshold1=$threshold1 threshold2=$threshold2"
-    )
-    require(
-      apertureSize == 3 || apertureSize == 5 || apertureSize == 7,
-      s"canny apertureSize must be 3, 5 or 7, not $apertureSize"
-    )
+    Preconditions.requireCanny(threshold1, threshold2, apertureSize)
     Mats.produce("canny"):
       Imgproc.Canny(self, _, threshold1, threshold2, apertureSize, l2Gradient)
 
@@ -224,10 +206,7 @@ extension (self: Mat)
       maxValue: Double = 255,
       kind: Threshold = Threshold.Binary
   ): Thresholded =
-    require(
-      value.isFinite && maxValue.isFinite,
-      s"threshold value and maxValue must be finite, got value=$value maxValue=$maxValue"
-    )
+    Preconditions.requireThreshold(value, maxValue)
     val (out, computed) =
       Mats.produceWith("threshold")(dst => Imgproc.threshold(self, dst, value, maxValue, kind.cvValue))
     Thresholded(out, ThresholdResult(computed))
@@ -328,10 +307,7 @@ extension (self: Mat)
     * Gaussian. `diameter` ≤ 0 lets OpenCV derive it from `sigmaSpace`.
     */
   def bilateralFilter(diameter: Int, sigmaColor: Double, sigmaSpace: Double): Managed[Mat] =
-    require(
-      sigmaColor.isFinite && sigmaSpace.isFinite,
-      s"bilateralFilter sigmas must be finite, got sigmaColor=$sigmaColor sigmaSpace=$sigmaSpace"
-    )
+    Preconditions.requireBilateralFilter(sigmaColor, sigmaSpace)
     Mats.produce("bilateralFilter")(Imgproc.bilateralFilter(self, _, diameter, sigmaColor, sigmaSpace))
 
   /** Adaptive threshold — a threshold computed per neighbourhood rather than once for the whole image, which
@@ -357,16 +333,7 @@ extension (self: Mat)
       c: Double = 2.0,
       mode: Threshold.Mode = Threshold.Mode.Binary
   ): Managed[Mat] =
-    require(
-      maxValue.isFinite && c.isFinite,
-      s"adaptiveThreshold maxValue and c must be finite, got maxValue=$maxValue c=$c"
-    )
-    Preconditions.requireAdaptiveBlockSize(blockSize)
-    require(
-      mode == Threshold.Mode.Binary || mode == Threshold.Mode.BinaryInv,
-      s"adaptiveThreshold accepts only Binary or BinaryInv, not $mode — OpenCV has no adaptive " +
-        "Truncate/ToZero"
-    )
+    Preconditions.requireAdaptiveThreshold(maxValue, blockSize, c, mode)
     Mats.produce("adaptiveThreshold"):
       Imgproc.adaptiveThreshold(self, _, maxValue, method.cvValue, mode.cvValue, blockSize, c)
 
@@ -399,8 +366,7 @@ extension (self: Mat)
       border: BorderType = BorderType.Constant,
       color: Scalar = Scalar.Black
   ): Managed[Mat] =
-    require(degrees.isFinite, s"rotated degrees must be finite, got $degrees")
-    require(scale.isFinite && scale > 0, s"rotated scale must be finite and positive, got $scale")
+    Preconditions.requireRotated(degrees, scale)
     warpAboutCenter(self, degrees, scale, Canvas.Expand, interpolation, border, color, "warpAffine")
 
   /** Removes lens distortion using calibrated camera [[Intrinsics]] — the barrel/pincushion bend a real lens
@@ -427,10 +393,7 @@ extension (self: Mat)
       borderType: BorderType = BorderType.Constant,
       color: Scalar = Scalar.Black
   ): Managed[Mat] =
-    require(
-      top >= 0 && bottom >= 0 && left >= 0 && right >= 0,
-      s"border widths cannot be negative: top=$top bottom=$bottom left=$left right=$right"
-    )
+    Preconditions.requireBorderWidths(top, bottom, left, right)
     Mats.produce("copyMakeBorder"):
       Core.copyMakeBorder(self, _, top, bottom, left, right, borderType.cvValue, color.toCv)
 
@@ -487,10 +450,7 @@ extension (self: Mat)
     *   if `lo` exceeds `hi` in any channel.
     */
   def inRange(lo: Scalar, hi: Scalar): Managed[Mat] =
-    require(
-      lo.v0 <= hi.v0 && lo.v1 <= hi.v1 && lo.v2 <= hi.v2 && lo.v3 <= hi.v3,
-      s"inRange needs lo <= hi channel by channel, got lo=$lo hi=$hi"
-    )
+    Preconditions.requireInRangeBounds(lo, hi)
     Mats.produce("inRange")(Core.inRange(self, lo.toCv, hi.toCv, _))
 
   /** Keeps this image only where `mask` (`CV_8UC1`) is non-zero; the rest becomes black. `mask` is borrowed.
@@ -519,10 +479,7 @@ extension (self: Mat)
       beta: Double = 255,
       depth: OutputDepth = OutputDepth.Unsigned8
   ): Managed[Mat] =
-    require(
-      alpha.isFinite && beta.isFinite,
-      s"normalize alpha and beta must be finite, got alpha=$alpha beta=$beta"
-    )
+    Preconditions.requireNormalizeBounds(alpha, beta)
     Mats.produce("normalize")(Core.normalize(self, _, alpha, beta, Core.NORM_MINMAX, depth.cvValue))
 
   /** Extracts a single channel as its own image.
@@ -544,7 +501,7 @@ extension (self: Mat)
     *   if `amount` is negative or not finite
     */
   def sharpen(amount: Double = 1.0): Managed[Mat] =
-    require(amount.isFinite && amount >= 0, s"sharpen amount must be finite and non-negative, got $amount")
+    Preconditions.requireSharpenAmount(amount)
     gaussianBlur(Size(0, 0), sigmaX = 3.0).replacing(blurred => addWeighted(1 + amount, blurred, -amount))
 
   /** Applies a false-colour map — turns a single-channel image (a depth map, a motion field, any data) into a
@@ -560,7 +517,7 @@ extension (self: Mat)
     *   if `radius` is not finite and positive.
     */
   def inpaint(mask: Mat, radius: Double = 3.0): Managed[Mat] =
-    require(radius.isFinite && radius > 0, s"inpaint radius must be finite and positive, got $radius")
+    Preconditions.requireInpaintRadius(radius)
     Mats.produce("inpaint")(Photo.inpaint(self, mask, _, radius, Photo.INPAINT_TELEA))
 
   /** Seamlessly clones this image (the foreground object) into `background` at `center`, blending gradients
@@ -582,8 +539,7 @@ extension (self: Mat)
   private def withStructuringElement(op: String, radius: Int, shape: MorphShape, iterations: Int)(
       f: (Mat, Int) => Managed[Mat]
   ): Managed[Mat] =
-    require(radius >= 1, s"$op radius must be ≥ 1, got $radius")
-    require(iterations >= 1, s"$op iterations must be ≥ 1, got $iterations")
+    Preconditions.requireMorphology(op, radius, iterations)
     // `radius * 2 + 1` wraps negative past this bound and would be rejected as "a Size cannot be negative",
     // a message that names neither the radius nor the operation.
     val kernelSize = Preconditions.squareKernel(op, radius)

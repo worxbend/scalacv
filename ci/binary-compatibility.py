@@ -12,6 +12,7 @@ import os
 from pathlib import Path
 import subprocess
 import tempfile
+import time
 
 from release_modules import CENTRAL, MODULES, ROOT, pathref
 BASELINES = {
@@ -92,11 +93,25 @@ def selectors(targets):
     return [part for index, target in enumerate(targets) for part in (("+", target) if index else (target,))]
 
 
-def outputs(checkout):
+BUILD_ATTEMPTS = 3
+RETRY_DELAY_SECONDS = 2
+
+
+def outputs(checkout, *, sleep=time.sleep):
     # Resolve classpaths explicitly so missing dependencies fail the comparison;
     # never use --ignore-missing-classes or a blanket exclusion filter.
     targets = [f"{m}.{t}" for m in MODULES for t in ("jar", "runClasspath")]
-    run(checkout / "mill", "--no-server", "-j", "1", *selectors(targets), cwd=checkout)
+    # Mill's subprocess Zinc worker enforces a fixed 10s daemon launch timeout; on a cold
+    # checkout under heavy host load, retrying once caches are warm avoids transient failures.
+    for attempt in range(1, BUILD_ATTEMPTS + 1):
+        try:
+            run(checkout / "mill", "--no-server", "-j", "1", *selectors(targets), cwd=checkout)
+            break
+        except subprocess.CalledProcessError:
+            if attempt == BUILD_ATTEMPTS:
+                raise
+            print(f"Retrying Mill build in {checkout} (attempt {attempt + 1}/{BUILD_ATTEMPTS})...", flush=True)
+            sleep(RETRY_DELAY_SECONDS)
     return cached_outputs(checkout)
 
 

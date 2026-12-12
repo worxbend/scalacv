@@ -173,8 +173,15 @@ object Cascades:
       )(CascadeClassifier(path))
       .map(Managed(_))
 
-  /** The `String` `loadFrom` for a `java.nio.file.Path`. The returned classifier is **caller-owned**. */
-  def loadFrom(path: Path): Either[CvError, Managed[CascadeClassifier]] = loadFrom(path.toString)
+  /** The `String` `loadFrom` for a `java.nio.file.Path`; OpenCV loads cascades by native path string, so the
+    * `Path` must be on the default filesystem. The returned classifier is **caller-owned**.
+    */
+  def loadFrom(path: Path): Either[CvError, Managed[CascadeClassifier]] =
+    Preconditions
+      .defaultFileSystemPath(path)
+      .left
+      .map(CvError.LoadFailed(path.toString, _))
+      .flatMap(loadFrom)
 
   private def unavailable(platform: String): String =
     if platform.startsWith("windows") then

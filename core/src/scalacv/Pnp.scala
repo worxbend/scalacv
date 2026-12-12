@@ -119,7 +119,7 @@ private[scalacv] object Pnp:
     p.x.toFloat.isFinite && p.y.toFloat.isFinite && p.z.toFloat.isFinite
 
   private def fitsFloat32(p: Point): Boolean =
-    p.x.toFloat.isFinite && p.y.toFloat.isFinite
+    Preconditions.inFloatRange(p)
 
   private def isWellPosed(objectPoints: Seq[Point3], imagePoints: Seq[Point], solver: PnpSolver): Boolean =
     if !objectPoints.forall(fitsFloat32) || !imagePoints.forall(fitsFloat32) then false

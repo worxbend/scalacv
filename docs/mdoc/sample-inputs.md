@@ -237,7 +237,7 @@ val framesWritten: Either[CvError, Long] =
   Camera
     .usingFile(clip.toString) { cam =>
       cam.recordTo(edgesOut.toString, codec = Codec.Mjpg, attemptsPerFrame = 1) { frame =>
-        frame.gray.canny(threshold1 = 80, threshold2 = 160).convert(ColorConversion.GrayToBgr)
+        frame.gray.canny(threshold1 = 80, threshold2 = 160)
       }
     }
     .flatMap(identity)
@@ -248,9 +248,9 @@ framesWritten
 ```
 
 The `.flatMap(identity)` flattens the two layers of `Either` — one from opening the source, one from
-recording. The `GrayToBgr` step at the end is not decoration: `canny` returns a single-channel image
-and the recorder was opened in colour, so the frame has to be widened back to three channels before
-it will be accepted.
+recording. Because `canny` returns a single-channel image and `recordTo` picks colour vs. greyscale
+(as well as frame size) from the first transformed frame, the recorder opens in greyscale
+automatically — no `GrayToBgr` conversion is needed.
 
 This same clip is a working input for [Motion detection](/motion-detection) — a disc that moves five
 pixels a frame is exactly what a frame-difference detector is looking for.
@@ -301,11 +301,14 @@ import org.opencv.objdetect.QRCodeEncoder
 
 /** A QR code carrying `payload`, upscaled and quiet-zoned so the detector can read it. */
 def qrScene(payload: String): Image =
-  val bitmap = org.opencv.core.Mat()
-  QRCodeEncoder.create().encode(payload, bitmap)
+  given Releasable[QRCodeEncoder] = Releasable.nativeHandle
+  val bgr =
+    Managed.use(QRCodeEncoder.create()): encoder =>
+      Managed.use(org.opencv.core.Mat()): bitmap =>
+        encoder.encode(payload, bitmap)
+        bitmap.cvtColor(ColorConversion.GrayToBgr)
   Image
-    .wrap(Managed(bitmap))
-    .convert(ColorConversion.GrayToBgr)
+    .wrap(bgr)
     .scale(10.0, Interpolation.Nearest)
     .pad(40, color = Scalar.White)
 ```

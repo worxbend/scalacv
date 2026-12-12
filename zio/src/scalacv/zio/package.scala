@@ -203,13 +203,15 @@ def captureScoped(
 ): ZIO[Scope, CvError, VideoCapture] =
   managedScoped(ZIO.blocking(fromCv(Video.open(source, options))))
 
-/** The `String` `captureScoped` for a `java.nio.file.Path`, with [[CaptureOptions.Default]]. The ZIO face of
+/** The `String` `captureScoped` for a `java.nio.file.Path`, with [[CaptureOptions.Default]]; OpenCV opens
+  * video by native path string, so the `Path` must be on the default filesystem. The ZIO face of
   * `Video.open(Path)`.
   */
 def captureScoped(path: Path): ZIO[Scope, CvError, VideoCapture] =
   captureScoped(path, CaptureOptions.Default)
 
-/** The `String` `captureScoped` for a `java.nio.file.Path` with explicit `options`. The ZIO face of
+/** The `String` `captureScoped` for a `java.nio.file.Path` with explicit `options`; OpenCV opens video by
+  * native path string, so the `Path` must be on the default filesystem. The ZIO face of
   * `Video.open(Path, CaptureOptions)`.
   */
 def captureScoped(path: Path, options: CaptureOptions): ZIO[Scope, CvError, VideoCapture] =

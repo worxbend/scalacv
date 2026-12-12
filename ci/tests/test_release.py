@@ -224,6 +224,28 @@ class BinaryCompatibilityTest(unittest.TestCase):
             with self.assertRaises(FileNotFoundError):
                 compatibility.cached_outputs(Path(tmp))
 
+    def test_outputs_retries_transient_mill_failure_then_returns_cached_outputs(self):
+        checkout = Path("/tmp/checkout")
+        expected = {"core": ("/out/core.jar", "")}
+        error = subprocess.CalledProcessError(1, ["mill"])
+        with patch.object(compatibility, "run", side_effect=[error, None]) as run, \
+                patch.object(compatibility, "cached_outputs", return_value=expected) as cached, \
+                patch("builtins.print"):
+            self.assertEqual(expected, compatibility.outputs(checkout, sleep=lambda _: None))
+        self.assertEqual(2, run.call_count)
+        cached.assert_called_once_with(checkout)
+
+    def test_outputs_propagates_persistent_mill_failure(self):
+        checkout = Path("/tmp/checkout")
+        error = subprocess.CalledProcessError(1, ["mill"])
+        with patch.object(compatibility, "run", side_effect=error) as run, \
+                patch.object(compatibility, "cached_outputs") as cached, \
+                patch("builtins.print"):
+            with self.assertRaises(subprocess.CalledProcessError):
+                compatibility.outputs(checkout, sleep=lambda _: None)
+        self.assertEqual(compatibility.BUILD_ATTEMPTS, run.call_count)
+        cached.assert_not_called()
+
 
 if __name__ == "__main__":
     unittest.main()

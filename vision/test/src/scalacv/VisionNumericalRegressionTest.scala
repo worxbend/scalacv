@@ -259,3 +259,44 @@ class VisionNumericalRegressionTest extends munit.FunSuite:
       Managed.use(m.submat(0, 60, 145, 155))(Mats.fill(_, CvScalar(255)))
       Using.resource(Image.wrap(Managed(m.clone()))): image =>
         assert(Navigator.steer(image).steering != Steering.Straight)
+
+  test("visual odometry returns no motion when tiny focal lengths overflow the epipolar threshold"):
+    val validK = Intrinsics(500, 500, 320, 240)
+    val world = Seq((-1.0, -0.5, 4.0), (0.4, -0.8, 6.0), (1.2, 0.3, 5.0), (-0.7, 0.9, 7.0), (0.2, 0.4, 3.0))
+    val from = world.map((x, y, z) => Point(500 * x / z + 320, 500 * y / z + 240))
+    val to = world.map((x, y, z) => Point(500 * (x + 0.6) / z + 320, 500 * y / z + 240))
+    for k <- Seq(
+        Intrinsics(1e-310, 500, 320, 240),
+        Intrinsics(500, 1e-310, 320, 240),
+        Intrinsics(1e-310, 1e-310, 320, 240)
+      )
+    do
+      assertEquals(VisualOdometry.estimateCandidates(from, to, k), Seq.empty)
+      assertEquals(VisualOdometry.estimate(from, to, k), None)
+    assert(VisualOdometry.estimateCandidates(from, to, validK).nonEmpty)
+
+  test("visual odometry, Kalman, and OpticalFlow reject coordinates beyond Float32 range"):
+    val k = Intrinsics(500, 500, 320, 240)
+    val from = Seq(Point(10, 10), Point(20, 10), Point(20, 20), Point(10, 20), Point(1e40, 0))
+    val to = Seq(Point(15, 10), Point(25, 10), Point(25, 20), Point(15, 20), Point(1e40, 5))
+    assertEquals(VisualOdometry.estimateCandidates(from, to, k), Seq.empty)
+    assertEquals(VisualOdometry.estimate(from, to, k), None)
+    val collapsed = (0 until 5).map(i => Point(1e10 + i, 0.0))
+    val shifted = (0 until 5).map(i => Point(1e10 + i, 1.0))
+    assertEquals(VisualOdometry.estimateCandidates(collapsed, shifted, k), Seq.empty)
+    intercept[IllegalArgumentException](Kalman.point(Point(1e40, 0)))
+    Using.resource(Kalman.point(Point(0, 0))): kf =>
+      intercept[IllegalArgumentException](kf.correct(Point(0, -1e40)))
+    Using.resource(Image.blank(32, 32)): img =>
+      intercept[IllegalArgumentException](OpticalFlow.track(img, img, Seq(Point(1e40, 0))))
+
+  test("Ar.project rejects non-finite and out-of-Float32-range Point3 coordinates"):
+    val k = Intrinsics(500, 500, 320, 240)
+    val pose = Pose3D(Seq(0, 0, 0), Seq(0, 0, 2))
+    val transform = RigidTransform.identity
+    val badValues = Seq(Double.NaN, Double.PositiveInfinity, Double.NegativeInfinity, 1e39, -1e39)
+    val badPoints = badValues.flatMap(v => Seq(Point3(v, 0, 1), Point3(0, v, 1), Point3(0, 0, v)))
+    for bad <- badPoints do
+      intercept[IllegalArgumentException](Ar.project(Seq(bad), pose, k))
+      intercept[IllegalArgumentException](Ar.project(Seq(Point3(0, 0, 1), bad), transform, k))
+    assertEquals(Ar.project(Seq(Point3(0, 0, 2)), pose, k).size, 1)

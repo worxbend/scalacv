@@ -50,10 +50,7 @@ extension (self: Mat)
     *   image.
     */
   def stylize(strength: Float = 60, detail: Float = 0.45f): Managed[Mat] =
-    require(
-      strength.isFinite && detail.isFinite,
-      s"stylize strength and detail must be finite, got strength=$strength detail=$detail"
-    )
+    Preconditions.requireFiniteEffectParams("stylize", strength, detail)
     Preconditions.require8Bit3Channel("stylize", self)
     Mats.produce("stylization")(Photo.stylization(self, _, strength, detail))
 
@@ -88,11 +85,7 @@ extension (self: Mat)
       detail: Float = 0.07f,
       shade: Float = 0.02f
   ): PencilSketchPair =
-    require(
-      strength.isFinite && detail.isFinite && shade.isFinite,
-      s"pencilSketchBoth strength, detail and shade must be finite, " +
-        s"got strength=$strength detail=$detail shade=$shade"
-    )
+    Preconditions.requirePencilSketchParams(strength, detail, shade)
     Preconditions.require8Bit3Channel("pencilSketchBoth", self)
     // Not `Mats.produce` — there are two destinations here, so the ownership contract (release everything
     // on failure) is spelled out with two nested guards. Colour is allocated inside grey's guard, so a
@@ -112,10 +105,7 @@ extension (self: Mat)
     *   image.
     */
   def detailEnhance(strength: Float = 10, detail: Float = 0.15f): Managed[Mat] =
-    require(
-      strength.isFinite && detail.isFinite,
-      s"detailEnhance strength and detail must be finite, got strength=$strength detail=$detail"
-    )
+    Preconditions.requireFiniteEffectParams("detailEnhance", strength, detail)
     Preconditions.require8Bit3Channel("detailEnhance", self)
     Mats.produce("detailEnhance")(Photo.detailEnhance(self, _, strength, detail))
 
@@ -127,10 +117,7 @@ extension (self: Mat)
     *   image.
     */
   def edgePreserving(strength: Float = 60, detail: Float = 0.4f): Managed[Mat] =
-    require(
-      strength.isFinite && detail.isFinite,
-      s"edgePreserving strength and detail must be finite, got strength=$strength detail=$detail"
-    )
+    Preconditions.requireFiniteEffectParams("edgePreserving", strength, detail)
     Preconditions.require8Bit3Channel("edgePreserving", self)
     Mats.produce("edgePreservingFilter")(
       Photo.edgePreservingFilter(self, _, Photo.RECURS_FILTER, strength, detail)
@@ -153,7 +140,7 @@ extension (self: Mat)
     *   if `g` is not a finite positive number, or the receiver is not an 8-bit 3-channel (`CV_8UC3`) image.
     */
   def gamma(g: Double): Managed[Mat] =
-    require(g.isFinite && g > 0, s"gamma must be positive, got $g")
+    Preconditions.requireGamma(g)
     Preconditions.require8Bit3Channel("gamma", self)
     lut(Array.tabulate(LutEntries)(i => math.round(math.pow(i / 255.0, 1.0 / g) * 255).toInt.min(255).max(0)))
 
@@ -164,7 +151,7 @@ extension (self: Mat)
     *   if `levels` is outside `[2, 256]`.
     */
   def posterize(levels: Int): Managed[Mat] =
-    require(levels >= 2 && levels <= 256, s"levels must be in [2, 256], got $levels")
+    Preconditions.requirePosterizeLevels(levels)
     val step = 255.0 / (levels - 1)
     lut(Array.tabulate(LutEntries)(i => (math.round(i / step) * step).round.toInt.min(255)))
 
@@ -182,7 +169,7 @@ extension (self: Mat)
     *   if `factor` is negative or not finite, or the receiver is not an 8-bit 3-channel (`CV_8UC3`) image.
     */
   def saturate(factor: Double): Managed[Mat] =
-    require(factor.isFinite && factor >= 0, s"saturation factor must be finite and non-negative, got $factor")
+    Preconditions.requireSaturationFactor(factor)
     Preconditions.require8Bit3Channel("saturate", self)
     self
       .cvtColor(ColorConversion.BgrToGray)
@@ -196,7 +183,7 @@ extension (self: Mat)
     *   if `shift` is outside `[-1, 1]`, or the receiver is not an 8-bit 3-channel (`CV_8UC3`) image.
     */
   def temperature(shift: Double): Managed[Mat] =
-    require(shift >= -1 && shift <= 1, s"temperature shift must be in [-1, 1], got $shift")
+    Preconditions.requireTemperatureShift(shift)
     Preconditions.require8Bit3Channel("temperature", self)
     colorTransform(
       "temperature",

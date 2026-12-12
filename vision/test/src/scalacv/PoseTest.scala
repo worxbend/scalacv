@@ -249,3 +249,16 @@ class PoseTest extends munit.FunSuite:
           s"low-score joint got a dot: ${lowScoreAfter.mkString(",")}"
         )
         assertEquals(drawn.mat.get(10, 10).toSeq, Seq(0.0, 0.0, 255.0), "a confident joint is jointColor")
+
+  test("drawSkeleton rejects Float.NaN minScore without consuming or releasing the receiver image"):
+    val pose = Pose(
+      Seq(
+        Keypoint("a", Point(10, 10), 0.9f),
+        Keypoint("b", Point(40, 40), 0.9f)
+      ),
+      PoseTopology(Seq("a", "b"), Seq((0, 1)))
+    )
+    Using.resource(Image.blank(80, 80)): img =>
+      rejects("minScore cannot be NaN")(img.drawSkeleton(pose, minScore = Float.NaN))
+      assert(!img.mat.empty(), "rejected drawSkeleton must leave the receiver image alive")
+      assertEquals((img.width, img.height, img.channels), (80, 80, 3))

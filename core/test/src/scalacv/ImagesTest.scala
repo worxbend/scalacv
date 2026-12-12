@@ -206,6 +206,24 @@ class ImagesTest extends SuiteTempDirectories:
             assertEquals(details, "the destination is not writable")
           case other => fail(s"expected EncodeFailed, got $other", other)
 
+  test("write to a read-only ZipFileSystem returns Left(EncodeFailed)"):
+    val zip = suiteTempDirectory("scalacv-images-ro-zip").resolve("readonly.zip")
+    Using.resource(FileSystems.newFileSystem(zip, java.util.Map.of("create", "true")))(_ => ())
+    Using.resource(FileSystems.newFileSystem(zip, java.util.Map.of("accessMode", "readOnly"))): roFs =>
+      val target = roFs.getPath("/out.png")
+      Managed.use(fixture()): src =>
+        Images.write(target, src).leftOrFail match
+          case CvError.EncodeFailed(path, details) =>
+            assertEquals(path, target.toString)
+            assertEquals(details, "the destination filesystem is read-only")
+          case other => fail(s"expected EncodeFailed, got $other", other)
+      Using.resource(Image.blank(8, 8, Scalar.Black)): img =>
+        img.write(target).leftOrFail match
+          case CvError.EncodeFailed(path, details) =>
+            assertEquals(path, target.toString)
+            assertEquals(details, "the destination filesystem is read-only")
+          case other => fail(s"expected EncodeFailed, got $other", other)
+
   test("write with an unknown extension is EncodeFailed — the throwing failure mode"):
     val bad = suiteTempDirectory("scalacv-images").resolve("out.notaformat").toString
     Managed.use(fixture()): src =>

@@ -199,6 +199,19 @@ object FaceDetect:
   /** The `nmsThreshold` [[create]] uses when none is given. */
   private val DefaultNmsThreshold = 0.3f
 
+  private def requireCreateParams(inputSize: Size, scoreThreshold: Float, nmsThreshold: Float): Unit =
+    // OpenCV takes the input size in whole pixels, so the check is on the truncated extents: Size(0.5, 0.5)
+    // is positive as Doubles and 0x0 to the detector.
+    Preconditions.requirePositiveRasterSize("FaceDetectorYN", inputSize, "input size")
+    require(
+      scoreThreshold >= 0f && scoreThreshold <= 1f,
+      s"scoreThreshold is a confidence in [0, 1], was $scoreThreshold"
+    )
+    require(
+      nmsThreshold >= 0f && nmsThreshold <= 1f,
+      s"nmsThreshold is an IoU in [0, 1], was $nmsThreshold"
+    )
+
   /** Builds a detector from an ONNX model on disk.
     *
     * `inputSize` is required by the constructor but does not constrain what you may later detect on:
@@ -228,17 +241,7 @@ object FaceDetect:
       scoreThreshold: Float = DefaultScoreThreshold,
       nmsThreshold: Float = DefaultNmsThreshold
   ): Either[CvError, Managed[FaceDetectorYN]] =
-    // OpenCV takes the input size in whole pixels, so the check is on the truncated extents: Size(0.5, 0.5)
-    // is positive as Doubles and 0x0 to the detector.
-    Preconditions.requirePositiveRasterSize("FaceDetectorYN", inputSize, "input size")
-    require(
-      scoreThreshold >= 0f && scoreThreshold <= 1f,
-      s"scoreThreshold is a confidence in [0, 1], was $scoreThreshold"
-    )
-    require(
-      nmsThreshold >= 0f && nmsThreshold <= 1f,
-      s"nmsThreshold is an IoU in [0, 1], was $nmsThreshold"
-    )
+    requireCreateParams(inputSize, scoreThreshold, nmsThreshold)
     internal.ModelLoader
       .loadNative[FaceDetectorYN](
         modelPath,
@@ -256,6 +259,7 @@ object FaceDetect:
       .map(Managed(_))
 
   /** [[create]] from a `java.nio.file.Path` — the same detector, failures and ownership as the `String` form.
+    * OpenCV loads the model by native path string, so the `Path` must be on the default filesystem.
     *
     * @throws IllegalArgumentException
     *   if `inputSize` has a side that truncates to zero pixels or a threshold is outside `[0, 1]`.
@@ -266,9 +270,15 @@ object FaceDetect:
       scoreThreshold: Float,
       nmsThreshold: Float
   ): Either[CvError, Managed[FaceDetectorYN]] =
-    create(modelPath.toString, inputSize, scoreThreshold, nmsThreshold)
+    requireCreateParams(inputSize, scoreThreshold, nmsThreshold)
+    Preconditions
+      .defaultFileSystemPath(modelPath)
+      .left
+      .map(CvError.LoadFailed(modelPath.toString, _))
+      .flatMap(create(_, inputSize, scoreThreshold, nmsThreshold))
 
-  /** [[create]] from a `java.nio.file.Path` with the default thresholds (score 0.9, NMS 0.3).
+  /** [[create]] from a `java.nio.file.Path` with the default thresholds (score 0.9, NMS 0.3). OpenCV loads
+    * the model by native path string, so the `Path` must be on the default filesystem.
     *
     * @throws IllegalArgumentException
     *   if `inputSize` has a side that truncates to zero pixels.

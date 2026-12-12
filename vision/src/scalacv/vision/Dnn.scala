@@ -73,8 +73,14 @@ object Dnn:
       .map(Managed(_))
 
   /** [[fromOnnx]] from a `java.nio.file.Path` — the same `Net`, failures and ownership as the `String` form.
+    * OpenCV reads ONNX models by native path string, so the `Path` must be on the default filesystem.
     */
-  def fromOnnx(path: Path): Either[CvError, Managed[Net]] = fromOnnx(path.toString)
+  def fromOnnx(path: Path): Either[CvError, Managed[Net]] =
+    Preconditions
+      .defaultFileSystemPath(path)
+      .left
+      .map(CvError.LoadFailed(path.toString, _))
+      .flatMap(fromOnnx)
 
   /** Turns an image into the 4-dimensional NCHW blob a network expects.
     *

@@ -290,7 +290,9 @@ OpenCV rejected the pixels for a reason scalacv cannot foresee — a wrong type/
 
 ```scala mdoc:silent
 val r: Either[CvError, Int] =
-  Cv.attempt("measure")(Image.blank(16, 16).gray.canny(50, 150).mat.rows)
+  Cv.attempt("measure")(
+    scala.util.Using.resource(Image.blank(16, 16).gray.canny(50, 150))(_.mat.rows)
+  )
 ```
 
 ```scala mdoc:compile-only

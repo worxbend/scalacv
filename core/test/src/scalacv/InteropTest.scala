@@ -1,10 +1,12 @@
 package scalacv
 
-import java.awt.image.BufferedImage
+import java.awt.image.{BufferedImage, DataBufferByte}
 
 import scala.util.Using
 
-import org.opencv.core.{Core, CvType, Mat}
+import org.opencv.core.{Core, CvType, Mat, Scalar as CvScalar}
+
+import scalacv.Rejects.rejects
 
 /** BufferedImage interop. The Models downloader, which used to share this suite, has its own [[ModelsTest]].
   */
@@ -104,6 +106,9 @@ class InteropTest extends munit.FunSuite:
       val e = intercept[IllegalArgumentException](Interop.toBufferedImage(m))
       assert(e.getMessage.contains("channel count: 2"), e.getMessage)
     }
+    Managed.use(Mat(Array(2, 4, 4), CvType.CV_8UC3, CvScalar.all(0))) { m =>
+      rejects("2-D image, got 3 dims")(Interop.toBufferedImage(m))
+    }
     val img = Image.blank(1, 1, Scalar(1, 2, 3))
     try
       val bi = img.toBufferedImage
@@ -174,3 +179,42 @@ class InteropTest extends munit.FunSuite:
         assertEquals(Core.norm(expected.mat, back.mat, Core.NORM_INF), 0.0)
       }
     }
+
+  test("toBufferedImage rejects oversized 2-D Mats before AWT int-size overflow"):
+    def assertOverflowRejected(cvType: Int, targetCols: Int, targetRows: Int): Unit =
+      val oversized = new Mat(4, 4, cvType):
+        override def cols(): Int = targetCols
+        override def rows(): Int = targetRows
+      Managed.use(oversized): mat =>
+        val e = intercept[IllegalArgumentException](Interop.toBufferedImage(mat))
+        assert(e.getMessage.contains("Int.MaxValue"), e.getMessage)
+
+    // 40000 * 40000 * 3 = 4_800_000_000L, which wraps positive in 32-bit int without the Long check.
+    assertOverflowRejected(CvType.CV_8UC3, 40000, 40000)
+    assertOverflowRejected(CvType.CV_8UC4, 30000, 30000)
+    assertOverflowRejected(CvType.CV_8UC1, 50000, 50000)
+
+  test("fromBufferedImage falls back to Graphics2D when a TYPE_3BYTE_BGR image does not use DataBufferByte"):
+    val backing = BufferedImage(6, 5, BufferedImage.TYPE_INT_RGB)
+    backing.setRGB(4, 3, 0x00112233) // R=0x11, G=0x22, B=0x33
+    val customBgr = new BufferedImage(
+      backing.getColorModel,
+      backing.getRaster,
+      backing.isAlphaPremultiplied,
+      null
+    ):
+      override def getType: Int = BufferedImage.TYPE_3BYTE_BGR
+    assertEquals(customBgr.getType, BufferedImage.TYPE_3BYTE_BGR)
+    assert(!customBgr.getRaster.getDataBuffer.isInstanceOf[DataBufferByte])
+    Using.resource(Image.fromBufferedImage(customBgr)): img =>
+      assertEquals((img.width, img.height, img.channels), (6, 5, 3))
+      assertEquals(img.mat.`type`(), CvType.CV_8UC3)
+
+  test("toBufferedImage borrows the source Image without consuming or modifying it"):
+    for (channels, scalar) <- Seq((1, Scalar(128)), (3, Scalar(10, 20, 30)), (4, Scalar(10, 20, 30, 255))) do
+      Using.resource(Image.blank(8, 6, scalar, channels)): img =>
+        val addrBefore = img.mat.dataAddr()
+        val bi = img.toBufferedImage
+        assertEquals((bi.getWidth, bi.getHeight), (8, 6))
+        assertEquals((img.width, img.height, img.channels), (8, 6, channels))
+        assertEquals(img.mat.dataAddr(), addrBefore)

@@ -1,7 +1,7 @@
 package scalacv
 
 import java.nio.charset.StandardCharsets
-import java.nio.file.Path
+import java.nio.file.{FileSystems, Path}
 
 import scala.util.Using
 
@@ -92,6 +92,19 @@ class FaceRecognizerTest extends munit.FunSuite:
   test("load from a Path reports a missing model exactly as the String form does"):
     val missing = "/no/such/sface.onnx"
     assertEquals(FaceRecognizer.load(Path.of(missing)).leftOrFail, FaceRecognizer.load(missing).leftOrFail)
+
+  test("load(Path) rejects a non-default filesystem Path without touching host files"):
+    TempDirs.withTempFile("scalacv-sface-zip-", ".onnx", "not a model".getBytes(StandardCharsets.UTF_8)):
+      hostFile =>
+        TempDirs.withTempDirectory("scalacv-sface-zip-dir-"): dir =>
+          val zip = dir.resolve("archive.zip")
+          Using.resource(FileSystems.newFileSystem(zip, java.util.Map.of("create", "true"))): zipFs =>
+            val shadowed = zipFs.getPath(hostFile.toString)
+            FaceRecognizer.load(shadowed).leftOrFail match
+              case CvError.LoadFailed(resource, details) =>
+                assertEquals(resource, shadowed.toString)
+                assert(details.contains("jar"), s"expected provider scheme in details: $details")
+              case other => fail(s"expected LoadFailed, got $other", other)
 
   test("load rejects a file that is not an SFace network"):
     TempDirs.withTempFile("scalacv-not-sface", ".onnx", "not a model".getBytes): junk =>

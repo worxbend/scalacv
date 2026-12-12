@@ -360,7 +360,7 @@ the `Camera` and go back through `open`; do not keep pulling.
 `CaptureBackend.FFmpeg`, `V4L2`, `MediaFoundation` and so on. From the enum's own documentation:
 
 > A backend that is not compiled into the OpenCV build on the classpath simply cannot open anything,
-> so naming one turns a working `open` into a failing one. The bytedeco 4.13.0 builds do not all
+> so naming one turns a working `open` into a failing one. The bytedeco builds do not all
 > carry the same set — this is a portability decision, not a tuning knob.
 
 `CaptureBackend.Any` (the default) asks OpenCV to try its registered backends in priority order and

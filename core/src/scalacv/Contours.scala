@@ -52,15 +52,14 @@ final case class Contour(points: Seq[Point]):
       val (minX, maxX, minY, maxY) =
         points.foldLeft((Long.MaxValue, Long.MinValue, Long.MaxValue, Long.MinValue)):
           case ((lx, hx, ly, hy), p) =>
-            val x = p.x.toInt.toLong
-            val y = p.y.toInt.toLong
+            val x = math.floor(p.x).toLong
+            val y = math.floor(p.y).toLong
             (math.min(lx, x), math.max(hx, x), math.min(ly, y), math.max(hy, y))
       require(
         maxX - minX + 1L <= Int.MaxValue && maxY - minY + 1L <= Int.MaxValue,
         s"boundingRect span exceeds Int.MaxValue: x=[$minX..$maxX], y=[$minY..$maxY]"
       )
-      val computeRect: Mat => Rect = m => Rect.from(Cv.orThrow("boundingRect")(Imgproc.boundingRect(m)))
-      if isWholeRaster then withPointMat(computeRect) else withPoint2fMat(computeRect)
+      withFlooredPointMat(m => Rect.from(Cv.orThrow("boundingRect")(Imgproc.boundingRect(m))))
 
   /** Enclosed area in pixels, via the shoelace formula (`Imgproc.contourArea`).
     *
@@ -69,10 +68,10 @@ final case class Contour(points: Seq[Point]):
     * Mat reports 99 x 49 = 4851. Always non-negative — the signed variant is deliberately not exposed, since
     * its sign reports point ordering rather than anything about the shape.
     * @throws IllegalArgumentException
-    *   if a point is NaN or infinite.
+    *   if a point is non-finite or outside `Float` range.
     */
   lazy val area: Double =
-    requireFinitePoints("area")
+    Preconditions.requireFloatPoints("area", points)
     if isEmpty then 0.0
     else withPoint2fMat(m => Cv.orThrow("contourArea")(Imgproc.contourArea(m)))
 
@@ -82,10 +81,10 @@ final case class Contour(points: Seq[Point]):
     * curves, and asking for the open length of one silently drops the final edge.
     *
     * @throws IllegalArgumentException
-    *   if a point is NaN or infinite.
+    *   if a point is non-finite or outside `Float` range.
     */
   lazy val perimeter: Double =
-    requireFinitePoints("perimeter")
+    Preconditions.requireFloatPoints("perimeter", points)
     if isEmpty then 0.0
     else withPoint2fMat(m => Cv.orThrow("arcLength")(Imgproc.arcLength(m, true)))
 
@@ -94,10 +93,10 @@ final case class Contour(points: Seq[Point]):
     * `Moments` is plain data (public `double` fields, no native handle), so nothing to free here.
     *
     * @throws IllegalArgumentException
-    *   if a point is NaN or infinite.
+    *   if a point is non-finite or outside `Float` range.
     */
   lazy val centroid: Option[Point] =
-    requireFinitePoints("centroid")
+    Preconditions.requireFloatPoints("centroid", points)
     if isEmpty then None
     else
       withPoint2fMat: m =>
@@ -146,6 +145,43 @@ final case class Contour(points: Seq[Point]):
           idx.toArray.toIndexedSeq
     else monotoneChainHull
 
+  /** Exact 2D cross product `(pa - o) × (pb - o)` sign (`-1.0`, `0.0`, or `1.0`) via `BigDecimal` when the
+    * scaled `Double` calculation overflows, underflows, or suffers near-cancellation.
+    */
+  private def exactCrossSign(o: Point, pa: Point, pb: Point): Double =
+    val ox = java.math.BigDecimal(o.x)
+    val oy = java.math.BigDecimal(o.y)
+    val dx1 = java.math.BigDecimal(pa.x).subtract(ox)
+    val dy1 = java.math.BigDecimal(pa.y).subtract(oy)
+    val dx2 = java.math.BigDecimal(pb.x).subtract(ox)
+    val dy2 = java.math.BigDecimal(pb.y).subtract(oy)
+    dx1.multiply(dy2).subtract(dy1.multiply(dx2)).signum().toDouble
+
+  /** Scaled 2D cross product `(pa - o) × (pb - o)` for monotone-chain orientation tests, avoiding
+    * `Infinity - Infinity = NaN` on large finite coordinates and falling back to [[exactCrossSign]] on
+    * overflow, underflow, or near-cancellation.
+    */
+  private def orientedCross(o: Point, pa: Point, pb: Point): Double =
+    val dx1 = pa.x - o.x
+    val dy1 = pa.y - o.y
+    val dx2 = pb.x - o.x
+    val dy2 = pb.y - o.y
+    val scale = math.max(math.max(math.abs(dx1), math.abs(dy1)), math.max(math.abs(dx2), math.abs(dy2)))
+    if scale == 0.0 then 0.0
+    else if !scale.isFinite then exactCrossSign(o, pa, pb)
+    else
+      val (sx1, sy1, sx2, sy2) = (dx1 / scale, dy1 / scale, dx2 / scale, dy2 / scale)
+      val (p1, p2) = (sx1 * sy2, sy1 * sx2)
+      val diff = p1 - p2
+      val underflowed =
+        (dx1 != 0.0 && sx1 == 0.0) || (dy1 != 0.0 && sy1 == 0.0) ||
+          (dx2 != 0.0 && sx2 == 0.0) || (dy2 != 0.0 && sy2 == 0.0) ||
+          (sx1 != 0.0 && sy2 != 0.0 && math.abs(p1) < java.lang.Double.MIN_NORMAL) ||
+          (sy1 != 0.0 && sx2 != 0.0 && math.abs(p2) < java.lang.Double.MIN_NORMAL)
+      val cancellationBound = 1e-12 * math.max(math.abs(p1), math.abs(p2))
+      if underflowed || math.abs(diff) <= cancellationBound then exactCrossSign(o, pa, pb)
+      else diff
+
   /** Andrew's monotone chain over the point indices: the lower then the upper chain, each dropping any point
     * that does not make a strict left turn. That order is counter-clockwise with the y axis up, which is the
     * orientation `Imgproc.convexHull` documents for its default `clockwise = false`.
@@ -153,12 +189,13 @@ final case class Contour(points: Seq[Point]):
   private def monotoneChainHull: IndexedSeq[Int] =
     given Ordering[Double] = Ordering.Double.TotalOrdering
     val byPosition = indexed.indices.sortBy(i => (indexed(i).x, indexed(i).y)).distinctBy(indexed)
-    def cross(origin: Int, a: Int, b: Int): Double =
-      val (o, pa, pb) = (indexed(origin), indexed(a), indexed(b))
-      (pa.x - o.x) * (pb.y - o.y) - (pa.y - o.y) * (pb.x - o.x)
     @tailrec def dropNonLeftTurns(chain: Vector[Int], next: Int): Vector[Int] =
-      if chain.size >= 2 && cross(chain(chain.size - 2), chain.last, next) <= 0 then
-        dropNonLeftTurns(chain.init, next)
+      if chain.size >= 2 && orientedCross(
+          indexed(chain(chain.size - 2)),
+          indexed(chain.last),
+          indexed(next)
+        ) <= 0
+      then dropNonLeftTurns(chain.init, next)
       else chain
     def halfHull(ordered: IndexedSeq[Int]): Vector[Int] =
       ordered.foldLeft(Vector.empty[Int])((chain, next) => dropNonLeftTurns(chain, next) :+ next)
@@ -171,12 +208,12 @@ final case class Contour(points: Seq[Point]):
     * right default for a `findContours` result.
     *
     * @throws IllegalArgumentException
-    *   if `epsilon` is negative or non-finite, or if a point is NaN or infinite.
+    *   if `epsilon` is negative or non-finite, or if a point is non-finite or outside `Float` range.
     */
   def approx(epsilon: Double, closed: Boolean = true): Contour =
     require(epsilon.isFinite, s"approx epsilon must be finite, got $epsilon")
     require(epsilon >= 0, s"approx epsilon cannot be negative, got $epsilon")
-    requireFinitePoints("approx")
+    Preconditions.requireFloatPoints("approx", points)
     if isEmpty then this
     else
       withPoint2fMat: src =>
@@ -198,6 +235,16 @@ final case class Contour(points: Seq[Point]):
     */
   private def withPointMat[A](f: MatOfPoint => A): A =
     Managed(Mats.fillNative("Contour.points")(MatOfPoint())(_.fromArray(cvPoints*))).use(f)
+
+  /** Materialises the points as a native integer `MatOfPoint` with coordinates floored to match OpenCV's
+    * `cvFloor` raster convention without passing fractional `Double` values through Float32 `MatOfPoint2f`
+    * (where coordinates near `Int.MaxValue` such as `2147483646.5` would round up to `2147483648.0f`).
+    */
+  private def withFlooredPointMat[A](f: MatOfPoint => A): A =
+    if isWholeRaster then withPointMat(f)
+    else
+      val floored = points.iterator.map(p => CvPoint(math.floor(p.x), math.floor(p.y))).toArray
+      Managed(Mats.fillNative("Contour.points")(MatOfPoint())(_.fromArray(floored*))).use(f)
 
   /** Materialises the points as a native float `MatOfPoint2f` for the duration of `f`, then frees it. The
     * measuring path: a hand-built contour's fractional coordinates survive, where the integer copy would

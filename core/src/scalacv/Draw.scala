@@ -92,7 +92,7 @@ object Draw:
   private[scalacv] def drawRectsInto(mat: Mat, rects: Seq[Rect], color: Scalar, thickness: Thickness): Unit =
     if rects.nonEmpty then
       Preconditions.requireNonEmpty("drawRect", mat)
-      rects.foreach(Preconditions.requireRasterRect("drawRect", _))
+      Preconditions.requireDrawRects(rects)
       val cvColor = color.toCv
       val cvThickness = thickness.cvValue
       val cvLineType = LineType.Connected8.cvValue
@@ -195,8 +195,7 @@ extension (mat: Mat)
       lineType: LineType = LineType.Connected8
   ): Unit =
     Preconditions.requireNonEmpty("drawCircle", mat)
-    require(radius >= 0, s"a circle cannot have a negative radius, got $radius")
-    Preconditions.requireRasterPoint("drawCircle", "center", center)
+    Preconditions.requireDrawCircle(center, radius)
     Cv.orThrow("circle")(
       Imgproc.circle(mat, center.toCv, radius, color.toCv, thickness.cvValue, lineType.cvValue)
     )
@@ -222,8 +221,7 @@ extension (mat: Mat)
       lineType: LineType = LineType.Connected8
   ): Unit =
     Preconditions.requireNonEmpty("drawText", mat)
-    Preconditions.requireRasterPoint("drawText", "at", at)
-    Preconditions.requireFiniteScale("drawText", scale)
+    Preconditions.requireDrawText(at, scale)
     Cv.orThrow("putText")(
       Imgproc.putText(
         mat,
@@ -297,8 +295,8 @@ extension (mat: Mat)
       lineType: LineType = LineType.Connected8
   ): Unit =
     Preconditions.requireNonEmpty("drawContours", mat)
+    Preconditions.requireDrawContours(contours)
     val outlines = contours.map(_.points).filter(_.nonEmpty)
-    outlines.foreach(Preconditions.requireRasterPoints("drawContours", _))
     if outlines.nonEmpty then
       DrawOps.withPolygons(outlines): polys =>
         // -1 draws all of them; there is no per-contour call to make in a loop.

@@ -166,10 +166,12 @@ is the classic-but-misleading rainbow.
 ```scala mdoc:silent
 // A horizontal ramp stands in for a depth map: 0 on the left, 255 on the right.
 def ramp(): Image =
-  val m = Mat(60, 200, CvType.CV_8UC1)
-  for x <- 0 until 200 do
-    Imgproc.line(m, CvPoint(x, 0), CvPoint(x, 60), CvScalar(x * 255.0 / 200), 1)
-  Image.wrap(Managed(m))
+  Image.wrap(
+    Managed.use(Mat(60, 200, CvType.CV_8UC1)): m =>
+      for x <- 0 until 200 do
+        Imgproc.line(m, CvPoint(x, 0), CvPoint(x, 60), CvScalar(x * 255.0 / 200), 1)
+      Managed(m.clone())
+  )
 
 ramp().colorMap(Colormap.Viridis).close() // honest, perceptually uniform
 ramp().colorMap(Colormap.Jet).close()     // the classic rainbow

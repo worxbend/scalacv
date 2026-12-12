@@ -1545,12 +1545,15 @@ file it only costs two extra blocking reads at the end.
 
 ### Re-encode a video
 
-`Camera.recordTo` reads every frame, applies your transform, and writes the result — the transform must
-preserve the frame size (colour-convert, filter, annotate: yes; resize: size a [`Recorder`](/video) yourself).
+`Camera.recordTo` reads every frame, applies your transform, and writes the result. It sizes the recorder and
+picks colour vs. greyscale from the **first transformed frame** — so uniform resizes and 1-channel greyscale
+transforms (such as `_.gray.canny(80, 160)`) work directly without `GrayToBgr`, while a frame size that
+changes mid-stream fails as a `Left`. `codec` defaults to `Codec.Mjpg`, which opens in `.avi` (pass
+`codec = Codec.Mp4v` when writing `.mp4`).
 
 ```scala mdoc:compile-only
 Camera.usingFile("clip.mp4") { cam =>
-  cam.recordTo("edges.mp4")(_.gray.canny(80, 160).convert(ColorConversion.GrayToBgr))
+  cam.recordTo("edges.avi")(_.gray.canny(80, 160))
 }
 ```
 

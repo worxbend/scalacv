@@ -1,9 +1,10 @@
 package scalacv
 
-import java.nio.file.{Files, Path}
+import java.nio.file.{FileSystems, Files, Path}
 
 import scala.collection.mutable
 import scala.concurrent.duration.DurationInt
+import scala.util.Using
 
 import org.opencv.core.{CvType, Mat, Scalar as CvScalar, Size as CvSize}
 import org.opencv.videoio.{VideoCapture, VideoWriter}
@@ -240,6 +241,43 @@ class VideoTest extends SuiteTempDirectories:
   test("an empty source is rejected before it reaches OpenCV"):
     rejects("a capture source cannot be empty")(Video.open(""))
     rejects("a camera index cannot be negative")(Video.open(-1))
+
+  test("the Path Video.open overloads match String overloads on valid and missing files"):
+    val hostFile = writeFixtureVideo()
+    Video.open(hostFile).orFail.use(c => assertEquals(Video.frames(c)(_.size), FrameCount))
+    Video
+      .open(hostFile, CaptureOptions.withTimeout(2.seconds))
+      .orFail
+      .use(c => assertEquals(Video.frames(c)(_.size), FrameCount))
+    Video
+      .open(hostFile, CaptureOptions(warmupFrames = Some(2)))
+      .orFail
+      .use(c => assertEquals(Video.frames(c)(_.size), FrameCount - 2))
+
+    val missing = suiteTempDirectory("scalacv-video-missing-path").resolve("no-such-video.avi")
+    val missingPathErr = Video.open(missing).leftOrFail
+    val missingOptsErr = Video.open(missing, CaptureOptions.Default).leftOrFail
+    assert(missingPathErr.getMessage.contains(missing.toString), missingPathErr.getMessage)
+    assert(missingOptsErr.getMessage.contains(missing.toString), missingOptsErr.getMessage)
+    assertEquals(missingPathErr.getMessage, Video.open(missing.toString).leftOrFail.getMessage)
+    assertEquals(
+      missingOptsErr.getMessage,
+      Video.open(missing.toString, CaptureOptions.Default).leftOrFail.getMessage
+    )
+
+  test("the Path Video.open overloads reject a non-default filesystem Path without touching the host file"):
+    val hostFile = writeFixtureVideo()
+    val zip = suiteTempDirectory("scalacv-video-zip").resolve("archive.zip")
+    Using.resource(FileSystems.newFileSystem(zip, java.util.Map.of("create", "true"))): zipFs =>
+      val shadowed = zipFs.getPath(hostFile.toString)
+      for err <- Seq(Video.open(shadowed).leftOrFail, Video.open(shadowed, CaptureOptions.Default).leftOrFail)
+      do
+        err match
+          case CvError.LoadFailed(resource, details) =>
+            assertEquals(resource, shadowed.toString)
+            assert(details.contains("jar"), s"expected provider scheme in details: $details")
+          case other => fail(s"expected LoadFailed, got $other", other)
+    Video.open(hostFile).orFail.use(c => assertEquals(Video.frames(c)(_.size), FrameCount))
 
   test("timeout options do not break opening a local file"):
     // The backend that reads this file rejects the timeout parameters outright (measured: the

@@ -220,7 +220,7 @@ every tag, show or record the result:
 ```scala mdoc:compile-only
 val camera = Intrinsics.approx(Size(1280, 720))
 Camera.using(0) { cam =>
-  cam.recordTo("ar.mp4")(_.drawMarkerCube(camera, markerLength = 0.05, color = Scalar.Green))
+  cam.recordTo("ar.avi")(_.drawMarkerCube(camera, markerLength = 0.05, color = Scalar.Green))
 }
 ```
 

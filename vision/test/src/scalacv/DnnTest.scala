@@ -1,6 +1,6 @@
 package scalacv
 
-import java.nio.file.Path
+import java.nio.file.{FileSystems, Path}
 
 import scala.util.Using
 
@@ -87,6 +87,19 @@ class DnnTest extends munit.FunSuite:
     TempDirs.withTempFile("scalacv-dnn-", "relu.onnx", TinyOnnx.relu(Seq(1, 3, Height, Width))): f =>
       val net = Dnn.fromOnnx(f).orFail
       net.use(n => assertEquals(n.getUnconnectedOutLayersNames.toArray.toSeq, Seq("out")))
+
+  test("fromOnnx(Path) rejects a non-default filesystem Path without touching host files"):
+    TempDirs.withTempFile("scalacv-dnn-zip-", ".onnx", TinyOnnx.relu(Seq(1, 3, Height, Width))): hostModel =>
+      TempDirs.withTempDirectory("scalacv-dnn-zip-dir-"): dir =>
+        val zip = dir.resolve("archive.zip")
+        Using.resource(FileSystems.newFileSystem(zip, java.util.Map.of("create", "true"))): zipFs =>
+          val shadowed = zipFs.getPath(hostModel.toString)
+          Dnn.fromOnnx(shadowed).leftOrFail match
+            case CvError.LoadFailed(resource, details) =>
+              assertEquals(resource, shadowed.toString)
+              assert(details.contains("jar"), s"expected provider scheme in details: $details")
+            case other => fail(s"expected LoadFailed, got $other", other)
+        Dnn.fromOnnx(hostModel).orFail.use(n => assert(!n.empty()))
 
   // ----------------------------------------------------------- blobFromImage
 

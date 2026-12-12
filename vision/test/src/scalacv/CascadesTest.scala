@@ -4,6 +4,7 @@ import java.io.{File, IOException, InterruptedIOException}
 import java.lang.reflect.InvocationTargetException
 import java.nio.channels.ClosedByInterruptException
 import java.nio.charset.StandardCharsets
+import java.nio.file.FileSystems
 
 import scala.util.Using
 
@@ -82,6 +83,19 @@ class CascadesTest extends munit.FunSuite:
         malformed.isInstanceOf[CvError.NativeCall],
         s"a malformed cascade XML must not load, got $malformed"
       )
+
+  test("loadFrom(Path) rejects a non-default filesystem Path without touching host files"):
+    val notACascade = "this is not a cascade\n".getBytes(StandardCharsets.UTF_8)
+    TempDirs.withTempFile("scalacv-cascade-zip-", ".xml", notACascade): hostFile =>
+      TempDirs.withTempDirectory("scalacv-cascade-zip-dir-"): dir =>
+        val zip = dir.resolve("archive.zip")
+        Using.resource(FileSystems.newFileSystem(zip, java.util.Map.of("create", "true"))): zipFs =>
+          val shadowed = zipFs.getPath(hostFile.toString)
+          Cascades.loadFrom(shadowed).leftOrFail match
+            case CvError.LoadFailed(resource, details) =>
+              assertEquals(resource, shadowed.toString)
+              assert(details.contains("jar"), s"expected provider scheme in details: $details")
+            case other => fail(s"expected LoadFailed, got $other", other)
 
   test("detect on a blank image returns no rectangles and does not throw"):
     assume(cascadesShipped, "this platform ships no Haar cascades")

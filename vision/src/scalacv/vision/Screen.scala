@@ -37,7 +37,8 @@ object Screen:
     * confident match.
     *
     * @throws IllegalArgumentException
-    *   if `template` is larger than `image` or `minScore` is outside `[-1, 1]`.
+    *   if `image` or `template` is empty, `template` is larger than `image`, or `minScore` is outside
+    *   `[-1, 1]`.
     * @throws CvError.NativeCall
     *   if OpenCV's `matchTemplate` rejects the pair (for example, mismatched types), or a later native step
     *   of the search fails.
@@ -49,7 +50,8 @@ object Screen:
     * `minScore`. After each hit all overlapping top-left positions are excluded.
     *
     * @throws IllegalArgumentException
-    *   if `template` is larger than `image`, `maxMatches` is below 1, or `minScore` is outside `[-1, 1]`.
+    *   if `image` or `template` is empty, `template` is larger than `image`, `maxMatches` is below 1, or
+    *   `minScore` is outside `[-1, 1]`.
     * @throws CvError.NativeCall
     *   if OpenCV's `matchTemplate` rejects the pair (for example, mismatched types), or a later native step
     *   of the search fails.
@@ -62,6 +64,8 @@ object Screen:
   ): Seq[TemplateMatch] =
     val img = image.mat
     val tmpl = template.mat
+    Preconditions.requireNonEmpty("Screen.findAll", img)
+    Preconditions.requireNonEmpty("Screen.findAll (template)", tmpl)
     require(
       tmpl.rows <= img.rows && tmpl.cols <= img.cols,
       s"the template (${tmpl.cols}x${tmpl.rows}) is larger than the image (${img.cols}x${img.rows})"
@@ -107,8 +111,9 @@ object Screen:
     * @param minArea
     *   changed blobs whose bounding box covers fewer than this many pixels are ignored.
     * @throws IllegalArgumentException
-    *   if `threshold` is outside `[0, 255]`, `minArea` is negative, the two captures differ in size, channel
-    *   count or depth, they are not 8-bit, or they have 2 channels (neither grey nor convertible to grey).
+    *   if `threshold` is outside `[0, 255]`, `minArea` is negative, either capture is empty, the two captures
+    *   differ in size, channel count or depth, they are not 8-bit, or they have 2 channels (neither grey nor
+    *   convertible to grey).
     * @throws CvError.NativeCall
     *   if a native differencing, thresholding or contour step fails.
     */
@@ -117,6 +122,8 @@ object Screen:
     ChangeMask.requireMinArea(minArea)
     val a = before.mat
     val b = after.mat
+    Preconditions.requireNonEmpty("Screen.diff (before)", a)
+    Preconditions.requireNonEmpty("Screen.diff (after)", b)
     require(
       a.rows == b.rows && a.cols == b.cols,
       s"the two captures must be the same size, got ${a.cols}x${a.rows} and ${b.cols}x${b.rows}"

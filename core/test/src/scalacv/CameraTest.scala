@@ -1,6 +1,6 @@
 package scalacv
 
-import java.nio.file.{Files, Path}
+import java.nio.file.{FileSystems, Files, Path}
 
 import scala.concurrent.duration.*
 import scala.util.Using
@@ -61,12 +61,13 @@ class CameraTest extends SuiteTempDirectories:
     assertEquals(count, FrameCount)
 
   test("the java.nio.file.Path overloads of Recorder and Camera open the same file as the String forms"):
-    val file = suiteTempDirectory("scalacv-camera-path").resolve("path.avi")
+    val dir = suiteTempDirectory("scalacv-camera-path")
+    val file = dir.resolve("path.avi")
     Recorder
       .using(file, FrameSize, 10.0, Codec.Mjpg, true): rec =>
         Using.resource(frame(0))(rec.write(_).orFail)
       .orFail
-    Recorder.open(file.resolveSibling("default.avi"), FrameSize).orFail.close()
+    Recorder.open(dir.resolve("default.avi"), FrameSize).orFail.close()
     Camera.openFile(file).orFail.close()
     val count = Camera
       .usingFile(file, CaptureOptions.Default): cam =>
@@ -75,6 +76,122 @@ class CameraTest extends SuiteTempDirectories:
         n
       .orFail
     assertEquals(count, 1)
+
+    val openFullOut = dir.resolve("open-full.avi")
+    val recFull = Recorder.open(openFullOut, FrameSize, 10.0, Codec.Mjpg, true).orFail
+    try Using.resource(frame(0))(recFull.write(_).orFail)
+    finally recFull.close()
+    val camWithOpts = Camera.openFile(openFullOut, CaptureOptions(warmupFrames = Some(0))).orFail
+    try
+      var n = 0
+      camWithOpts.foreach(attemptsPerFrame = 1)(_ => n += 1)
+      assertEquals(n, 1)
+    finally camWithOpts.close()
+
+    val usingDefaultOut = dir.resolve("using-default.avi")
+    Recorder
+      .using(usingDefaultOut, FrameSize)(rec => Using.resource(frame(0))(rec.write(_).orFail))
+      .orFail
+    val defaultCount = Camera
+      .usingFile(usingDefaultOut): cam =>
+        var n = 0
+        cam.foreach(attemptsPerFrame = 1)(_ => n += 1)
+        n
+      .orFail
+    assertEquals(defaultCount, 1)
+
+    val fixture = recordFixture()
+    val recToDefault = dir.resolve("record-to-default.avi")
+    val recToFull = dir.resolve("record-to-full.avi")
+    val writtenDefault = Camera
+      .usingFile(fixture)(_.recordTo(recToDefault)(_.gray.convert(ColorConversion.GrayToBgr)))
+      .flatMap(identity)
+    assertEquals(writtenDefault, Right(FrameCount.toLong))
+    assert(Files.size(recToDefault) > 0, "recordTo(Path) output is empty")
+
+    val writtenFull = Camera
+      .usingFile(fixture)(_.recordTo(recToFull, 25.0, Codec.Mjpg, 1)(_.gray))
+      .flatMap(identity)
+    assertEquals(writtenFull, Right(FrameCount.toLong))
+    Camera.usingFile(recToFull)(cam => assertEqualsDouble(cam.fps, 25.0, 0.5)).orFail
+
+  test(
+    "the Path overloads of Recorder and Camera reject non-default filesystems without touching host files"
+  ):
+    val hostVideo = recordFixture()
+    val dir = suiteTempDirectory("scalacv-camera-zip")
+    val zip = dir.resolve("archive.zip")
+    val hostOut = dir.resolve("should-not-exist.avi")
+    def assertLoadFailed(err: CvError, expectedPath: Path)(using munit.Location): Unit =
+      err match
+        case CvError.LoadFailed(resource, details) =>
+          assertEquals(resource, expectedPath.toString)
+          assert(details.contains("jar"), s"expected provider scheme in details: $details")
+        case other => fail(s"expected LoadFailed, got $other", other)
+    def assertEncodeFailed(err: CvError, expectedPath: Path)(using munit.Location): Unit =
+      err match
+        case CvError.EncodeFailed(path, details) =>
+          assertEquals(path, expectedPath.toString)
+          assert(details.contains("jar"), s"expected provider scheme in details: $details")
+        case other => fail(s"expected EncodeFailed, got $other", other)
+
+    Using.resource(FileSystems.newFileSystem(zip, java.util.Map.of("create", "true"))): zipFs =>
+      val shadowedIn = zipFs.getPath(hostVideo.toString)
+      val shadowedOut = zipFs.getPath(hostOut.toString)
+
+      assertLoadFailed(Recorder.open(shadowedOut, FrameSize).leftOrFail, shadowedOut)
+      assertLoadFailed(Recorder.open(shadowedOut, FrameSize, 10.0, Codec.Mjpg, true).leftOrFail, shadowedOut)
+
+      var ranUsing = false
+      assertLoadFailed(Recorder.using(shadowedOut, FrameSize)(_ => ranUsing = true).leftOrFail, shadowedOut)
+      assertLoadFailed(
+        Recorder.using(shadowedOut, FrameSize, 10.0, Codec.Mjpg, true)(_ => ranUsing = true).leftOrFail,
+        shadowedOut
+      )
+      assert(!ranUsing, "Recorder.using must not invoke body on non-default Path")
+      assert(!Files.exists(hostOut), "non-default Path must not create host file")
+
+      assertLoadFailed(Camera.openFile(shadowedIn).leftOrFail, shadowedIn)
+      assertLoadFailed(Camera.openFile(shadowedIn, CaptureOptions.Default).leftOrFail, shadowedIn)
+
+      var ranCamera = false
+      assertLoadFailed(Camera.usingFile(shadowedIn)(_ => ranCamera = true).leftOrFail, shadowedIn)
+      assertLoadFailed(
+        Camera.usingFile(shadowedIn, CaptureOptions.Default)(_ => ranCamera = true).leftOrFail,
+        shadowedIn
+      )
+      assert(!ranCamera, "Camera.usingFile must not invoke body on non-default Path")
+
+      // Existing parameter require checks still fire before filesystem validation.
+      rejects("at least one whole pixel per side")(Recorder.open(shadowedOut, Size(0, 10)))
+      rejects("fps must be positive and finite")(
+        Recorder.open(shadowedOut, FrameSize, 0.0, Codec.Mjpg, true)
+      )
+      rejects("at least one whole pixel per side")(Recorder.using(shadowedOut, Size(0, 10))(_ => ()))
+      rejects("fps must be positive and finite")(
+        Recorder.using(shadowedOut, FrameSize, -1.0, Codec.Mjpg, true)(_ => ())
+      )
+
+      val closedCam = Camera.openFile(hostVideo).orFail
+      try
+        var transformed = false
+        assertEncodeFailed(
+          closedCam.recordTo(shadowedOut) { img => transformed = true; img }.leftOrFail,
+          shadowedOut
+        )
+        assertEncodeFailed(
+          closedCam.recordTo(shadowedOut, 10.0, Codec.Mjpg, 1) { img => transformed = true; img }.leftOrFail,
+          shadowedOut
+        )
+        assert(!transformed, "recordTo must not invoke transform on non-default Path")
+        assert(!Files.exists(hostOut), "recordTo with non-default Path must not create host file")
+        rejects("attemptsPerFrame must be at least 1")(
+          closedCam.recordTo(shadowedOut, 0.0, Codec.Mjpg, 0)(identity)
+        )
+      finally closedCam.close()
+
+      intercept[IllegalStateException](closedCam.recordTo(shadowedOut)(identity))
+      intercept[IllegalStateException](closedCam.recordTo(shadowedOut, 0.0, Codec.Mjpg, 1)(identity))
 
   test("foreach accepts a bare frame callback and the for-comprehension form"):
     val file = recordFixture()
@@ -158,7 +275,7 @@ class CameraTest extends SuiteTempDirectories:
     error match
       case CvError.LoadFailed(_, details) =>
         assert(details.contains(Codec.Mjpg.toString), s"the details should name the codec: $details")
-      case _ => ()
+      case other => fail(s"expected LoadFailed, got $other", other)
 
   test("the default codec opens a writer on this build"):
     val dir = suiteTempDirectory("scalacv-camera-default")
@@ -268,6 +385,40 @@ class CameraTest extends SuiteTempDirectories:
     assert(e.getMessage.contains("8-bit"), e.getMessage)
     assert(processed.isDefined, "the transform must have run")
     intercept[IllegalStateException](processed.orFail("the transformed frame").width): Unit
+    assert(!Files.exists(out), "a rejected CV_32FC3 first frame must not create an output file")
+
+  test("recordTo with a CV_32FC3 or CV_8UC2 first frame does not create the output file"):
+    val file = recordFixture()
+    val dir = suiteTempDirectory("scalacv-camera-invalid-first")
+    val floatOut = dir.resolve("float.avi")
+    val floatErr = intercept[IllegalArgumentException]:
+      Camera.usingFile(file.toString): cam =>
+        cam.recordTo(floatOut.toString, fps = 10.0, codec = Codec.Mjpg, attemptsPerFrame = 1): frame =>
+          Image.wrap(Managed(Mat(frame.height, frame.width, CvType.CV_32FC3, cv.Scalar.all(0))))
+    assert(floatErr.getMessage.contains("8-bit"), floatErr.getMessage)
+    assert(!Files.exists(floatOut), "a CV_32FC3 first frame must not create an output file on disk")
+
+    val twoChOut = dir.resolve("two-ch.avi")
+    val twoChOutcome =
+      Camera
+        .usingFile(file.toString): cam =>
+          cam.recordTo(twoChOut.toString, fps = 10.0, codec = Codec.Mjpg, attemptsPerFrame = 1): frame =>
+            Image.wrap(Managed(Mat(frame.height, frame.width, CvType.CV_8UC2, cv.Scalar(10, 20))))
+        .flatMap(identity)
+    twoChOutcome.leftOrFail match
+      case CvError.EncodeFailed(path, details) =>
+        assertEquals(path, twoChOut.toString)
+        assert(details.contains("2-channel"), details)
+      case other => fail(s"expected EncodeFailed, got $other", other)
+    assert(!Files.exists(twoChOut), "a CV_8UC2 first frame must not create an output file on disk")
+
+  test("recordTo on a closed camera throws IllegalStateException even when explicit fps > 0 is given"):
+    val file = recordFixture()
+    val out = suiteTempDirectory("scalacv-camera-closed-fps").resolve("out.avi")
+    val cam = Camera.openFile(file.toString).orFail
+    cam.close()
+    intercept[IllegalStateException](cam.recordTo(out.toString, fps = 25.0)(identity))
+    assert(!Files.exists(out), "a closed camera must not create an output file")
 
   test("recordTo on an exhausted source writes nothing and creates no file"):
     val file = recordFixture()
@@ -325,8 +476,7 @@ class CameraTest extends SuiteTempDirectories:
     val result = Camera.usingFile(file.toString): cam =>
       escaped = Some(cam)
       throw thrown
-    assert(result.isLeft, "a CvError from the body must come back as a Left, not escape the Either")
-    assert(result.left.toOption.exists(_ eq thrown), s"expected the thrown error itself, got $result")
+    assert(result.leftOrFail eq thrown, s"expected the thrown error itself, got $result")
     intercept[IllegalStateException](escaped.orFail("the camera handed to the body").capture)
 
   test("usingFile closes the camera on the way out of a failing body"):
@@ -351,6 +501,78 @@ class CameraTest extends SuiteTempDirectories:
       s"a missing source must be a NativeCall from the open, got $notOpened"
     )
     assert(!ran, "the body must not run for a source that did not open")
+
+  test(
+    "Recorder.using closes on normal return and exception, folds CvError into Left, and skips body on unwritable path"
+  ):
+    val dir = suiteTempDirectory("scalacv-rec-using-own")
+    val normalOut = dir.resolve("normal.avi")
+    var normalRec: Option[Recorder] = None
+    Recorder
+      .using(normalOut.toString, FrameSize, 10.0, Codec.Mjpg): rec =>
+        normalRec = Some(rec)
+        Using.resource(frame(0))(rec.write(_).orFail)
+      .orFail
+    intercept[IllegalStateException](normalRec.orFail("recorder").writer)
+    val readCount = Camera
+      .usingFile(normalOut): cam =>
+        var n = 0
+        cam.foreach(attemptsPerFrame = 1)(_ => n += 1)
+        n
+      .orFail
+    assertEquals(readCount, 1)
+
+    val failingOut = dir.resolve("failing.avi")
+    var failingRec: Option[Recorder] = None
+    val failure = RuntimeException("recorder stop")
+    val thrown = intercept[RuntimeException]:
+      Recorder.using(failingOut.toString, FrameSize, 10.0, Codec.Mjpg): rec =>
+        failingRec = Some(rec)
+        throw failure
+    assert(thrown eq failure)
+    intercept[IllegalStateException](failingRec.orFail("recorder").writer)
+
+    val cvErrorOut = dir.resolve("cverror.avi")
+    var cvErrorRec: Option[Recorder] = None
+    val cvFailure = CvError.NativeCall("recorder boom", cv.CvException("recorder boom"))
+    val cvResult = Recorder.using(cvErrorOut.toString, FrameSize, 10.0, Codec.Mjpg): rec =>
+      cvErrorRec = Some(rec)
+      throw cvFailure
+    assert(cvResult.leftOrFail eq cvFailure, s"expected the thrown error itself, got $cvResult")
+    intercept[IllegalStateException](cvErrorRec.orFail("recorder").writer)
+
+    var ran = false
+    val unwritable = "/no/such/dir/scalacv-rec-unwritable.avi"
+    val openErr = Recorder
+      .using(unwritable, FrameSize, codec = Codec.Mjpg): _ =>
+        ran = true
+        0
+      .leftOrFail
+    assert(!ran, "Recorder.using must not run body when open fails")
+    assert(openErr.getMessage.contains(unwritable), openErr.getMessage)
+
+  test(
+    "Camera.open and Camera.using reject negative indices and return Left without running body for missing index 9999"
+  ):
+    rejects("a camera index cannot be negative")(Camera.open(-1, CaptureOptions.Default))
+    var negativeRan = false
+    rejects("a camera index cannot be negative"):
+      Camera.using(-1, CaptureOptions.Default): _ =>
+        negativeRan = true
+        0
+    assert(!negativeRan, "Camera.using must not run body on negative index")
+
+    val openErr = Camera.open(9999, CaptureOptions.Default).leftOrFail
+    assert(openErr.getMessage.contains("camera 9999"), openErr.getMessage)
+
+    var missingRan = false
+    val usingErr = Camera
+      .using(9999, CaptureOptions.Default): _ =>
+        missingRan = true
+        0
+      .leftOrFail
+    assert(!missingRan, "Camera.using must not run body when device index cannot open")
+    assert(usingErr.getMessage.contains("camera 9999"), usingErr.getMessage)
 
   test("take rejects a negative count and take(0) is Nil"):
     val file = recordFixture()
@@ -444,6 +666,19 @@ class CameraTest extends SuiteTempDirectories:
         n
       .orFail
     assertEquals(readBack, 1, "close must finalise the file with the one frame that was written")
+
+  test("a closed recorder rejects wrong-size, non-8-bit and 1-channel frames with IllegalStateException"):
+    val out = suiteTempDirectory("scalacv-rec-closed-invalid").resolve("out.avi")
+    val rec = Recorder.open(out.toString, FrameSize, codec = Codec.Mjpg).orFail
+    rec.close()
+    Managed.use(Mat(Height, Width * 2, CvType.CV_8UC3, cv.Scalar(0, 0, 0))): wrongSize =>
+      intercept[IllegalStateException](rec.write(wrongSize))
+    Managed.use(Mat(Height, Width, CvType.CV_32FC3, cv.Scalar(0.25, 0.5, 0.75))): non8Bit =>
+      intercept[IllegalStateException](rec.write(non8Bit))
+    Managed.use(Mat(Height, Width, CvType.CV_8UC1, cv.Scalar(128))): oneChannel =>
+      intercept[IllegalStateException](rec.write(oneChannel))
+    Using.resource(Image.blank(Width * 2, Height)): wrongSizeImage =>
+      intercept[IllegalStateException](rec.write(wrongSizeImage))
 
   test("recordTo writes at the source's fps by default and at the explicit fps when one is given"):
     val file = recordFixture()

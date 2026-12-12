@@ -1,7 +1,10 @@
 package scalacv
 
-import java.nio.file.Files
+import java.nio.file.{FileSystems, Files}
 
+import scala.util.Using
+
+import scalacv.TestEither.leftOrFail
 import scalacv.graphs.*
 
 /** Data-visualisation charts and animation, on top of the Picture layer. */
@@ -62,6 +65,74 @@ class VizTest extends munit.FunSuite:
       val gif = dir.resolve("clip.gif")
       assertEquals(Animation.gif(gif, 3, 64, 48, 10, Color.Black, false)(i => growing(i)), Right(3L))
       assert(Files.size(gif) > 0, "the Path-encoded GIF should not be empty")
+
+  test(
+    "animation record and gif reject non-default filesystem Paths without touching or deleting host files"
+  ):
+    TempDirs.withTempDirectory("scalacv-anim-zip-"): dir =>
+      val hostAvi = dir.resolve("existing.avi")
+      val hostGif = dir.resolve("existing.gif")
+      val hostMissing = dir.resolve("should-not-exist.avi")
+      val aviSentinel = Array[Byte](1, 2, 3, 4)
+      val gifSentinel = Array[Byte](5, 6, 7, 8)
+      Files.write(hostAvi, aviSentinel)
+      Files.write(hostGif, gifSentinel)
+      val zip = dir.resolve("archive.zip")
+
+      def assertEncodeFailed(err: CvError, expectedPath: String)(using munit.Location): Unit =
+        err match
+          case CvError.EncodeFailed(path, details) =>
+            assertEquals(path, expectedPath)
+            assert(details.contains("jar"), s"expected provider scheme in details: $details")
+          case other => fail(s"expected EncodeFailed, got $other", other)
+
+      Using.resource(FileSystems.newFileSystem(zip, java.util.Map.of("create", "true"))): zipFs =>
+        val shadowedAvi = zipFs.getPath(hostAvi.toString)
+        val shadowedGif = zipFs.getPath(hostGif.toString)
+        val shadowedMissing = zipFs.getPath(hostMissing.toString)
+        var rendered = false
+        val renderFrame: Int => Picture = _ =>
+          rendered = true
+          Picture.empty
+
+        for frames <- Seq(0, 2) do
+          assertEncodeFailed(
+            Animation.record(shadowedAvi, frames, 64, 48)(renderFrame).leftOrFail,
+            shadowedAvi.toString
+          )
+          assertEncodeFailed(
+            Animation
+              .record(shadowedAvi, frames, 64, 48, 10.0, Color.Black, Codec.Mjpg)(renderFrame)
+              .leftOrFail,
+            shadowedAvi.toString
+          )
+          assertEncodeFailed(
+            Animation.record(shadowedMissing, frames, 64, 48)(renderFrame).leftOrFail,
+            shadowedMissing.toString
+          )
+          assertEncodeFailed(
+            Animation.gif(shadowedGif, frames, 64, 48)(renderFrame).leftOrFail,
+            shadowedGif.toString
+          )
+          assertEncodeFailed(
+            Animation.gif(shadowedGif, frames, 64, 48, 10.0, Color.Black, false)(renderFrame).leftOrFail,
+            shadowedGif.toString
+          )
+        assert(!rendered, "frame callback must not run on non-default Path")
+
+        // Parameter preconditions still fire before filesystem validation.
+        intercept[IllegalArgumentException](Animation.record(shadowedAvi, -1, 64, 48)(renderFrame))
+        intercept[IllegalArgumentException](
+          Animation.record(shadowedAvi, -1, 64, 48, 10.0, Color.Black, Codec.Mjpg)(renderFrame)
+        )
+        intercept[IllegalArgumentException](Animation.gif(shadowedGif, -1, 64, 48)(renderFrame))
+        intercept[IllegalArgumentException](
+          Animation.gif(shadowedGif, 1, 64, 48, 0.0, Color.Black, false)(renderFrame)
+        )
+
+      assertEquals(Files.readAllBytes(hostAvi).toSeq, aviSentinel.toSeq)
+      assertEquals(Files.readAllBytes(hostGif).toSeq, gifSentinel.toSeq)
+      assert(!Files.exists(hostMissing), "non-default Path must not create host file")
 
   test("animation frames yields owned images"):
     val images =

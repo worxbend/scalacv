@@ -1,7 +1,14 @@
 package scalacv
 
 import java.io.IOException
-import java.nio.file.{AccessDeniedException, Files, InvalidPathException, NoSuchFileException, Path}
+import java.nio.file.{
+  AccessDeniedException,
+  Files,
+  InvalidPathException,
+  NoSuchFileException,
+  Path,
+  ReadOnlyFileSystemException
+}
 
 import org.opencv.core.{Mat, MatOfByte}
 import org.opencv.imgcodecs.Imgcodecs
@@ -289,6 +296,8 @@ object Images:
       // Both of these extend IOException, so they have to be matched ahead of it.
       case _: NoSuchFileException => Left("the parent directory does not exist")
       case _: AccessDeniedException => Left("the destination is not writable")
+      // ReadOnlyFileSystemException is a RuntimeException, not an IOException.
+      case _: ReadOnlyFileSystemException => Left("the destination filesystem is read-only")
       case interrupted: Interrupts.InterruptedIo =>
         Interrupts.rethrow(interrupted)
       case e: IOException => Left(Causes.describe(e))

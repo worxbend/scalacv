@@ -255,3 +255,20 @@ class ScreenTest extends munit.FunSuite:
         Screen.findAll(screen, template, minScore = -1.0): Unit
         Screen.findAll(screen, template, minScore = 1.0): Unit
       .get
+
+  test("locate, findAll and diff reject empty images up front"):
+    Using
+      .Manager: use =>
+        val nonEmpty = use(Image.blank(40, 40))
+        val emptyA = use(Image.wrap(Managed(Mat())))
+        val emptyB = use(Image.wrap(Managed(Mat())))
+        rejects("Screen.findAll needs a non-empty image")(Screen.locate(emptyA, nonEmpty))
+        rejects("Screen.findAll (template) needs a non-empty image")(Screen.locate(nonEmpty, emptyA))
+        rejects("Screen.findAll needs a non-empty image")(Screen.locate(emptyA, emptyB))
+        rejects("Screen.findAll needs a non-empty image")(Screen.findAll(emptyA, nonEmpty))
+        rejects("Screen.findAll (template) needs a non-empty image")(Screen.findAll(nonEmpty, emptyA))
+        rejects("Screen.findAll needs a non-empty image")(Screen.findAll(emptyA, emptyB))
+        rejects("Screen.diff (before) needs a non-empty image")(Screen.diff(emptyA, nonEmpty))
+        rejects("Screen.diff (after) needs a non-empty image")(Screen.diff(nonEmpty, emptyA))
+        rejects("Screen.diff (before) needs a non-empty image")(Screen.diff(emptyA, emptyB))
+      .get

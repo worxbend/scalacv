@@ -4,6 +4,7 @@ import java.nio.file.Path
 
 import scala.util.Using
 
+import org.opencv.core.CvType
 import org.opencv.videoio.VideoCapture
 
 /* High-level video capture — reading a camera or a video file as owned [[Image]]s. The writer side lives in
@@ -165,11 +166,14 @@ final class Camera private[scalacv] (private val handle: Managed[VideoCapture], 
   )(
       transform: Image => Image
   ): Either[CvError, Long] =
-    val source = info
+    val _ = handle.get
     // The backend's fps is advisory, like its 0x0 size: a non-finite claim is not trusted, so it cannot reach
     // Recorder.open's finite-fps precondition and escape as an IllegalArgumentException.
     val outFps =
-      if fps > 0 then fps else if source.fps.isFinite && source.fps > 0 then source.fps else FallbackFps
+      if fps > 0 then fps
+      else
+        val sourceFps = this.fps
+        if sourceFps.isFinite && sourceFps > 0 then sourceFps else FallbackFps
     val sink = Camera.RecordingSink(path, outFps, codec)
     // One attempt around the whole block, recorder close included: a CvError passes through as the Left, and
     // a raw native failure from `transform` or from closing the recorder becomes a NativeCall rather than
@@ -188,7 +192,7 @@ final class Camera private[scalacv] (private val handle: Managed[VideoCapture], 
     *   as the `String` `recordTo`.
     */
   def recordTo(path: Path)(transform: Image => Image): Either[CvError, Long] =
-    recordTo(path.toString)(transform)
+    recordTo(path, 0, Codec.Mjpg, DefaultAttemptsPerFrame)(transform)
 
   /** The `String` `recordTo` for a `java.nio.file.Path`; OpenCV writes video by native path string, so the
     * `Path` must be on the default filesystem.
@@ -199,7 +203,13 @@ final class Camera private[scalacv] (private val handle: Managed[VideoCapture], 
   def recordTo(path: Path, fps: Double, codec: Codec, attemptsPerFrame: Int)(
       transform: Image => Image
   ): Either[CvError, Long] =
-    recordTo(path.toString, fps, codec, attemptsPerFrame)(transform)
+    val _ = handle.get
+    require(attemptsPerFrame >= 1, s"attemptsPerFrame must be at least 1, got $attemptsPerFrame")
+    Preconditions
+      .defaultFileSystemPath(path)
+      .left
+      .map(CvError.EncodeFailed(path.toString, _))
+      .flatMap(nativePath => recordTo(nativePath, fps, codec, attemptsPerFrame)(transform))
 
   /** Releases the capture. Idempotent; called for you by [[Camera.using]] / [[Camera.usingFile]] and `Using`.
     */
@@ -239,7 +249,18 @@ object Camera:
     // promises a Left for a recorder that cannot open. A decoded frame cannot misreport its own size. fps has
     // no equivalent source of truth, so recordTo keeps the advisory-with-fallback treatment.
     private def open(first: Image): Recorder =
-      val opened = Recorder.open(path, first.size, fps, codec, color = first.channels != 1).getOrThrow
+      // Validate depth and channel count before Recorder.open so invalid first frames never leave an empty
+      // 0-frame file on disk.
+      val matType = first.mat.`type`()
+      require(
+        CvType.depth(matType) == CvType.CV_8U,
+        s"a recorder needs 8-bit frames, got ${CvType.typeToString(matType)} — convert first, for " +
+          "example with convertScaleAbs, or by normalising to 0..255 and converting to CV_8U"
+      )
+      val channels = first.channels
+      if channels != 1 && channels < 3 then
+        throw CvError.EncodeFailed(path, s"a colour recorder cannot take a $channels-channel frame")
+      val opened = Recorder.open(path, first.size, fps, codec, color = channels != 1).getOrThrow
       recorder = Some(opened)
       opened
 
@@ -259,13 +280,17 @@ object Camera:
   /** The `String` `openFile` for a `java.nio.file.Path`, with the default options; OpenCV opens video by
     * native path string, so the `Path` must be on the default filesystem.
     */
-  def openFile(path: Path): Either[CvError, Camera] = openFile(path.toString)
+  def openFile(path: Path): Either[CvError, Camera] = openFile(path, CaptureOptions.Default)
 
   /** The `String` `openFile` for a `java.nio.file.Path`; OpenCV opens video by native path string, so the
     * `Path` must be on the default filesystem.
     */
   def openFile(path: Path, options: CaptureOptions): Either[CvError, Camera] =
-    openFile(path.toString, options)
+    Preconditions
+      .defaultFileSystemPath(path)
+      .left
+      .map(CvError.LoadFailed(path.toString, _))
+      .flatMap(openFile(_, options))
 
   /** Opens camera `index`, runs `use`, and closes the camera afterwards — even on an exception.
     *
@@ -287,10 +312,15 @@ object Camera:
   /** The `String` `usingFile` for a `java.nio.file.Path`, with the default options; OpenCV opens video by
     * native path string, so the `Path` must be on the default filesystem.
     */
-  def usingFile[A](path: Path)(use: Camera => A): Either[CvError, A] = usingFile(path.toString)(use)
+  def usingFile[A](path: Path)(use: Camera => A): Either[CvError, A] =
+    usingFile(path, CaptureOptions.Default)(use)
 
   /** The `String` `usingFile` for a `java.nio.file.Path`; OpenCV opens video by native path string, so the
     * `Path` must be on the default filesystem.
     */
   def usingFile[A](path: Path, options: CaptureOptions)(use: Camera => A): Either[CvError, A] =
-    usingFile(path.toString, options)(use)
+    Preconditions
+      .defaultFileSystemPath(path)
+      .left
+      .map(CvError.LoadFailed(path.toString, _))
+      .flatMap(nativePath => usingFile(nativePath, options)(use))

@@ -1,7 +1,8 @@
 package scalacv
 
 import java.lang.ref.{Reference, ReferenceQueue, WeakReference}
-import java.nio.file.{Files, Path}
+import java.nio.charset.StandardCharsets
+import java.nio.file.{FileSystems, Files, Path}
 import java.security.MessageDigest
 import java.util.concurrent.TimeUnit
 
@@ -12,7 +13,7 @@ import org.opencv.imgproc.Imgproc
 import org.opencv.objdetect.FaceDetectorYN
 
 import scalacv.Rejects.rejects
-import scalacv.TestEither.orFail
+import scalacv.TestEither.{leftOrFail, orFail}
 import scalacv.vision.*
 
 /** Where the features of `FaceDetectTest.synthFace` were actually drawn, so the assertions can compare
@@ -150,6 +151,33 @@ class FaceDetectTest extends SuiteTempDirectories:
     rejects("nmsThreshold is an IoU in [0, 1], was -0.1")(
       FaceDetect.create(ignored, Size(320, 320), 0.9f, -0.1f)
     )
+
+  test("create(Path, ...) rejects a non-default filesystem Path after parameter preconditions"):
+    val dir = suiteTempDirectory("scalacv-yunet-zip-")
+    val hostFile = dir.resolve("fake.onnx")
+    Files.write(hostFile, "this is not a protobuf".getBytes(StandardCharsets.UTF_8))
+    val zip = dir.resolve("archive.zip")
+    Using.resource(FileSystems.newFileSystem(zip, java.util.Map.of("create", "true"))): zipFs =>
+      val shadowed = zipFs.getPath(hostFile.toString)
+      for err <- Seq(
+          FaceDetect.create(shadowed, Size(320, 320)).leftOrFail,
+          FaceDetect.create(shadowed, Size(320, 320), 0.9f, 0.3f).leftOrFail
+        )
+      do
+        err match
+          case CvError.LoadFailed(resource, details) =>
+            assertEquals(resource, shadowed.toString)
+            assert(details.contains("jar"), s"expected provider scheme in details: $details")
+          case other => fail(s"expected LoadFailed, got $other", other)
+
+      // Parameter preconditions still fire before filesystem validation.
+      rejects("got 0x320 after truncation")(FaceDetect.create(shadowed, Size(0, 320)))
+      rejects("scoreThreshold is a confidence in [0, 1], was 1.5")(
+        FaceDetect.create(shadowed, Size(320, 320), 1.5f, 0.3f)
+      )
+      rejects("nmsThreshold is an IoU in [0, 1], was -0.1")(
+        FaceDetect.create(shadowed, Size(320, 320), 0.9f, -0.1f)
+      )
 
   test("create from a Path builds a working detector from the downloaded model"):
     FaceDetect.create(Path.of(modelPath), Size(320, 320)).orFail.use(detector => assert(detector != null))

@@ -224,6 +224,67 @@ class ContoursTest extends munit.FunSuite:
     val nan = intercept[IllegalArgumentException](Contour(Seq(Point(Double.NaN, 0))).boundingRect)
     assert(nan.getMessage.contains("points(0)"), nan.getMessage)
 
+  test(
+    "boundingRect floors fractional coordinates near Int.MaxValue without Float32 rounding past Int.MaxValue"
+  ):
+    val nearMaxFrac = Contour(Seq(Point(2147483646.5, 0)))
+    assertEquals(nearMaxFrac.boundingRect, Rect(2147483646, 0, 1, 1))
+
+    val spanToMax = Contour(Seq(Point(2147483646.9, 0), Point(2147483647.0, 0)))
+    assertEquals(spanToMax.boundingRect, Rect(2147483646, 0, 2, 1))
+
+    val aboveFloat24Frac = Contour(Seq(Point(20_000_001.5, 0)))
+    assertEquals(aboveFloat24Frac.boundingRect, Rect(20_000_001, 0, 1, 1))
+
+    val negFrac = Contour(Seq(Point(-0.5, -0.5), Point(0.9, 0.9)))
+    assertEquals(negFrac.boundingRect, Rect(-1, -1, 2, 2))
+
+  test("area, perimeter, centroid, and approx reject coordinates beyond Float range"):
+    val huge = Contour(Seq(Point(0, 0), Point(1e40, 0), Point(0, -1e40)))
+    Seq(
+      "area" -> (() => huge.area),
+      "perimeter" -> (() => huge.perimeter),
+      "centroid" -> (() => huge.centroid),
+      "approx" -> (() => huge.approx(1.0))
+    ).foreach: (op, eval) =>
+      val e = intercept[IllegalArgumentException](eval())
+      assert(e.getMessage.contains(op), s"expected $op in ${e.getMessage}")
+      assert(e.getMessage.contains("points(1)"), s"expected points(1) in ${e.getMessage}")
+
+  test("convex hull on 1e200-scale coordinates drops interior and reflex vertices without NaN overflow"):
+    val concaveScaled = Contour(
+      Seq(
+        Point(0, 0),
+        Point(4e200, 0),
+        Point(4e200, 1e200),
+        Point(2e200, 2e200),
+        Point(1e200, 4e200),
+        Point(0, 4e200)
+      )
+    )
+    val hull = concaveScaled.convexHull.points.toSet
+    assert(!hull.contains(Point(2e200, 2e200)), s"reflex/interior vertex should be dropped, got $hull")
+    assertEquals(
+      hull,
+      Set(Point(0, 0), Point(4e200, 0), Point(4e200, 1e200), Point(1e200, 4e200), Point(0, 4e200))
+    )
+
+    val lScaled = Contour(lShape.map(_.scale(1e200)))
+    assertEquals(
+      lScaled.convexHull.points.toSet,
+      lShape.filterNot(_ == Point(10, 10)).map(_.scale(1e200)).toSet
+    )
+
+    val extremeDiff = Contour(
+      Seq(Point(-1e308, 0), Point(1e308, 0), Point(0, 1e100), Point(1e308, 1e308), Point(-1e308, 1e308))
+    )
+    val extremeHull = extremeDiff.convexHull.points.toSet
+    assert(!extremeHull.contains(Point(0, 1e100)), s"interior point should be dropped, got $extremeHull")
+    assertEquals(
+      extremeHull,
+      Set(Point(-1e308, 0), Point(1e308, 0), Point(1e308, 1e308), Point(-1e308, 1e308))
+    )
+
   test("approx simplifies a full pixel chain back to four corners"):
     Using.resource(Managed(blackCanvas())): canvas =>
       fill(canvas.get, boxA)

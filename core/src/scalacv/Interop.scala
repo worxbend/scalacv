@@ -14,18 +14,7 @@ private[scalacv] object Interop:
 
   /** Copies `mat` (8-bit, 1/3/4 channels) into a `BufferedImage`. A 4-channel image is flattened to BGR. */
   def toBufferedImage(mat: Mat): BufferedImage =
-    require(
-      mat.depth == CvType.CV_8U,
-      s"toBufferedImage needs an 8-bit image, got depth ${mat.depth}. A 16-bit or float image — a depth or " +
-        "disparity map, a raw filter response — has to be brought to 8-bit first: `normalize` rescales " +
-        "it to 0–255 grey, `colorMap` renders it in false colour."
-    )
-    require(!mat.empty(), "toBufferedImage needs a non-empty image")
-    require(mat.dims == 2, s"toBufferedImage needs a 2-D image, got ${mat.dims} dims")
-    require(
-      Preconditions.isImageChannelCount(mat.channels),
-      s"toBufferedImage supports 1, 3 or 4 channels, got unsupported channel count: ${mat.channels}"
-    )
+    validateForBufferedImage(mat)
     // AWT takes grey or 3-byte BGR directly; a 4-channel BGRA image is flattened to BGR first.
     val kind = if mat.channels == 1 then BufferedImage.TYPE_BYTE_GRAY else BufferedImage.TYPE_3BYTE_BGR
     val image = BufferedImage(mat.cols, mat.rows, kind)
@@ -57,7 +46,8 @@ private[scalacv] object Interop:
       // Long math: w*h*3 overflows a signed Int past a ~26k-pixel square, and a wrapped negative could
       // spuriously equal a (never-negative) array length, taking the fast path on the wrong raster.
       val fastData = Option
-        .when(image.getType == BufferedImage.TYPE_3BYTE_BGR)(bytesOf(image))
+        .when(image.getType == BufferedImage.TYPE_3BYTE_BGR)(image.getRaster.getDataBuffer)
+        .collect { case db: DataBufferByte => db.getData }
         .filter(_.length.toLong == w.toLong * h * 3)
       fastData match
         case Some(bytes) => mat.put(0, 0, bytes): Unit
@@ -69,8 +59,34 @@ private[scalacv] object Interop:
           Cleanup.releasingAfter(g.dispose())(g.drawImage(image, 0, 0, null)): Unit
           mat.put(0, 0, bytesOf(bgr)): Unit
 
-  /** The backing byte array of a byte-backed raster, shared rather than copied. Only for images whose type
-    * guarantees a `DataBufferByte`.
+  private def validateForBufferedImage(mat: Mat): Unit =
+    require(
+      mat.depth == CvType.CV_8U,
+      s"toBufferedImage needs an 8-bit image, got depth ${mat.depth}. A 16-bit or float image — a depth or " +
+        "disparity map, a raw filter response — has to be brought to 8-bit first: `normalize` rescales " +
+        "it to 0–255 grey, `colorMap` renders it in false colour."
+    )
+    require(!mat.empty(), "toBufferedImage needs a non-empty image")
+    require(mat.dims == 2, s"toBufferedImage needs a 2-D image, got ${mat.dims} dims")
+    require(
+      Preconditions.isImageChannelCount(mat.channels),
+      s"toBufferedImage supports 1, 3 or 4 channels, got unsupported channel count: ${mat.channels}"
+    )
+    // AWT DataBufferByte stores size in a 32-bit int; guard before constructing BufferedImage.
+    val outChannels = if mat.channels == 1 then 1L else 3L
+    val totalBytes = mat.cols.toLong * mat.rows * outChannels
+    require(
+      totalBytes <= Int.MaxValue,
+      s"toBufferedImage image byte size $totalBytes (${mat.cols}x${mat.rows}x$outChannels) exceeds Int.MaxValue"
+    )
+
+  /** The backing byte array of a byte-backed raster, shared rather than copied. Only for images created
+    * internally with `TYPE_BYTE_GRAY` or `TYPE_3BYTE_BGR`.
     */
   private def bytesOf(image: BufferedImage): Array[Byte] =
-    image.getRaster.getDataBuffer.asInstanceOf[DataBufferByte].getData
+    image.getRaster.getDataBuffer match
+      case db: DataBufferByte => db.getData
+      case other =>
+        throw IllegalStateException(
+          s"expected DataBufferByte for BufferedImage type ${image.getType}, got ${other.getClass.getName}"
+        )

@@ -101,6 +101,8 @@ object Ar:
     * As with [[estimatePose]], every Mat is owned for the duration of the call and freed before it returns,
     * including when a native call or an allocation throws; the returned [[Point]]s are copies.
     *
+    * @throws IllegalArgumentException
+    *   if any point in `points` has a non-finite coordinate or exceeds `Float` range.
     * @throws CvError.NativeCall
     *   if `projectPoints` fails natively.
     */
@@ -111,11 +113,16 @@ object Ar:
     * same units; a monocular motion direction needs scale recovery before metric projection. Native
     * conversion and ownership are scoped exactly as in the [[Pose3D]] overload.
     *
+    * @throws IllegalArgumentException
+    *   if any point in `points` has a non-finite coordinate or exceeds `Float` range.
     * @throws CvError.NativeCall
     *   if `projectPoints` fails natively.
     */
   def project(points: Seq[Point3], transform: RigidTransform, intrinsics: Intrinsics): Seq[Point] =
     projectVectors(points, transform.rotationVector, transform.translation, intrinsics)
+
+  private def inFloatRange(p: Point3): Boolean =
+    p.x.toFloat.isFinite && p.y.toFloat.isFinite && p.z.toFloat.isFinite
 
   private def projectVectors(
       points: Seq[Point3],
@@ -125,6 +132,11 @@ object Ar:
   ): Seq[Point] =
     if points.isEmpty then Seq.empty
     else
+      val firstBad = points.indexWhere(p => !inFloatRange(p))
+      require(
+        firstBad < 0,
+        s"Ar.project: points($firstBad) must be finite and within Float range, got ${points(firstBad)}"
+      )
       // The whole scope runs inside orThrow, as in Pnp.solve: staging the points, the intrinsics and the
       // pose vectors is native work that can fail too, and so can the scope's releases.
       Cv.orThrow("projectPoints"):

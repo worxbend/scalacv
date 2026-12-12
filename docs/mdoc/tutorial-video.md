@@ -59,22 +59,22 @@ Note the `frame.copy` — `foreach` owns `frame` and closes it, so we branch off
 
 ## Step 4 — write a new video
 
-`recordTo` reads every frame, applies your `transform`, and writes the results as a new video — the one-call form of the whole loop. The transform must **keep the frame size**, so a colour-space change is fine but a resize is not. Here we make an "edge video": greyscale → Canny → back to 3-channel so the recorder (colour) accepts it:
+`recordTo` reads every frame, applies your `transform`, and writes the results as a new video — the one-call form of the whole loop. The recorder is sized and picks colour vs. greyscale from the **first transformed frame**, so uniform resizes work (as long as every frame comes out the same size) and a 1-channel transform like `frame.gray.canny(80, 160)` records a greyscale video directly without `GrayToBgr`. It defaults to `Codec.Mjpg`, which opens in `.avi` (not `.mp4`):
 
 ```scala mdoc:compile-only
 Camera.usingFile("clip.mp4") { cam =>
-  cam.recordTo("edges.mp4") { frame =>
-    frame.gray.canny(80, 160).convert(ColorConversion.GrayToBgr)
+  cam.recordTo("edges.avi") { frame =>
+    frame.gray.canny(80, 160)
   }
 }
 ```
 
-`recordTo` returns the number of frames written (or a `Left` if the codec is unavailable or the path isn't writable). If `mp4` fails on your platform, fall back to the always-available Motion-JPEG:
+`recordTo` returns the number of frames written (or a `Left` if the codec is unavailable or the path isn't writable). For smaller `.mp4` files where your OpenCV build ships an MPEG-4 encoder, pass `codec = Codec.Mp4v` explicitly — and fall back to `"edges.avi"` with the default `Codec.Mjpg` when it returns `Left`:
 
 ```scala mdoc:compile-only
 Camera.usingFile("clip.mp4") { cam =>
-  cam.recordTo("edges.avi", codec = Codec.Mjpg) { frame =>
-    frame.gray.canny(80, 160).convert(ColorConversion.GrayToBgr)
+  cam.recordTo("edges.mp4", fps = 0, codec = Codec.Mp4v, attemptsPerFrame = 1) { frame =>
+    frame.gray.canny(80, 160)
   }
 }
 ```

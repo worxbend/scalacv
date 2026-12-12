@@ -1,6 +1,6 @@
 package scalacv
 
-import java.nio.file.Files
+import java.nio.file.{FileSystems, Files, Path}
 
 import scala.util.Using
 
@@ -34,8 +34,9 @@ class ImageTest extends munit.FunSuite:
 
   test("decode → gray → blur → canny → bytes produces a PNG and consumes the image"):
     val img = sample()
-    val out = img.gray.blur(2).canny(80, 160).bytes(".png")
-    assert(out.orFail.nonEmpty)
+    val bytes = img.gray.blur(2).canny(80, 160).bytes(".png").orFail
+    assertEquals(bytes.take(4).toSeq, TestPlatform.PngSignature)
+    intercept[IllegalStateException](img.width)
 
   test("a transform spends the image it was called on"):
     Using
@@ -169,10 +170,12 @@ class ImageTest extends munit.FunSuite:
       .Manager: use =>
         val img = use(sample())
         val branch = use(img.copy) // independent deep copy
-        val a = img.gray.bytes(".png")
-        val b = branch.canny(80, 160).bytes(".png")
-        a.orFail
-        b.orFail
+        val a = img.gray.bytes(".png").orFail
+        val b = branch.canny(80, 160).bytes(".png").orFail
+        assertEquals(a.take(4).toSeq, TestPlatform.PngSignature)
+        assertEquals(b.take(4).toSeq, TestPlatform.PngSignature)
+        intercept[IllegalStateException](img.width)
+        intercept[IllegalStateException](branch.width)
       .get
 
   test("mat borrows the underlying handle without consuming the image"):
@@ -186,10 +189,61 @@ class ImageTest extends munit.FunSuite:
       val result = Image.reading(tmp.toString)(_.size)
       assertEquals(result, Right(Size(Width.toDouble, Height.toDouble)))
 
-  test("Image.read on a missing path is a Left, not a throw"):
-    val missing = "/does/not/exist/scalacv-image.png"
-    val e = Image.read(missing).leftOrFail
-    assert(e.getMessage.contains(missing), e.getMessage)
+  test("Image.read and Image.reading Path overloads match String overloads on default and ZipFS Paths"):
+    TempDirs.withTempDirectory("scalacv-image-path-"): dir =>
+      val defaultFile = dir.resolve("scene.png")
+      Managed.use(scene())(Images.write(defaultFile, _)).orFail
+
+      Using.resource(Image.read(defaultFile).orFail): img =>
+        assertEquals((img.width, img.height, img.channels), (Width, Height, 3))
+      Using.resource(Image.read(defaultFile, ImreadFlags.Grayscale).orFail): grey =>
+        assertEquals((grey.width, grey.height, grey.channels), (Width, Height, 1))
+      assertEquals(
+        Image.reading(defaultFile, ImreadFlags.Grayscale)(img => (img.width, img.height, img.channels)),
+        Right((Width, Height, 1))
+      )
+
+      val zip = dir.resolve("archive.zip")
+      Using.resource(FileSystems.newFileSystem(zip, java.util.Map.of("create", "true"))): zipFs =>
+        val zipFile = zipFs.getPath("/inside", "scene.png")
+        Files.createDirectories(zipFile.getParent)
+        assert(!Files.exists(Path.of(zipFile.toString)), "zip entry must not exist on default filesystem")
+        Using.resource(sample())(_.write(zipFile).orFail)
+
+        Using.resource(Image.read(zipFile).orFail): img =>
+          assertEquals((img.width, img.height, img.channels), (Width, Height, 3))
+        Using.resource(Image.read(zipFile, ImreadFlags.Grayscale).orFail): grey =>
+          assertEquals((grey.width, grey.height, grey.channels), (Width, Height, 1))
+        assertEquals(
+          Image.reading(zipFile, ImreadFlags.Grayscale)(img => (img.width, img.height, img.channels)),
+          Right((Width, Height, 1))
+        )
+
+        val missingZip = zipFs.getPath("/inside", "missing.png")
+        for err <- Seq(
+            Image.read(missingZip).leftOrFail,
+            Image.read(missingZip, ImreadFlags.Grayscale).leftOrFail,
+            Image.reading(missingZip, ImreadFlags.Grayscale)(_ => fail("body must not run")).leftOrFail
+          )
+        do
+          err match
+            case CvError.DecodeFailed(path, _) => assertEquals(path, missingZip.toString)
+            case other => fail(s"expected DecodeFailed, got $other", other)
+
+  test("Image.read and Image.reading Path overloads match String DecodeFailed on a missing path"):
+    val missing = Path.of("/does/not/exist/scalacv-image.png")
+    val missingStr = missing.toString
+    val e = Image.read(missingStr).leftOrFail
+    assert(e.getMessage.contains(missingStr), e.getMessage)
+    assertEquals(Image.read(missing).leftOrFail, e)
+    assertEquals(
+      Image.read(missing, ImreadFlags.Grayscale).leftOrFail,
+      Image.read(missingStr, ImreadFlags.Grayscale).leftOrFail
+    )
+    var ran = false
+    val readingErr = Image.reading(missing, ImreadFlags.Grayscale) { _ => ran = true; 0 }.leftOrFail
+    assert(!ran, "reading body must not run when the Path does not exist")
+    assertEquals(readingErr, Image.reading(missingStr, ImreadFlags.Grayscale)(_ => 0).leftOrFail)
 
   test("managed hands the Mat over and spends the image"):
     val img = sample()
@@ -301,9 +355,11 @@ class ImageTest extends munit.FunSuite:
     finally mask.close()
 
   test("a full expanded pipeline chains and writes without leaking"):
-    val out =
-      sample().gray.medianBlur(1).adaptiveThreshold().morphology(MorphOp.Open).invert.bytes(".png")
-    assert(out.orFail.nonEmpty)
+    val img = sample()
+    val bytes =
+      img.gray.medianBlur(1).adaptiveThreshold().morphology(MorphOp.Open).invert.bytes(".png").orFail
+    assertEquals(bytes.take(4).toSeq, TestPlatform.PngSignature)
+    intercept[IllegalStateException](img.width)
 
   // -- pixel-level effects: where a marked pixel lands, what the documented formulas produce -------
   //

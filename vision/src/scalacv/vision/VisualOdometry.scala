@@ -95,7 +95,8 @@ object VisualOdometry:
     */
   def estimateCandidates(from: Seq[Point], to: Seq[Point], intrinsics: Intrinsics): Seq[CameraMotion] =
     require(from.size == to.size, s"from and to must be the same length, got ${from.size} and ${to.size}")
-    if !observable(from, to) then Seq.empty
+    val threshold = 1.0 / math.min(intrinsics.fx, intrinsics.fy)
+    if !threshold.isFinite || threshold <= 0 || !observable(from, to) then Seq.empty
     else
       Cv.attempt("visual odometry") {
         Managed.scope: own =>
@@ -112,7 +113,7 @@ object VisualOdometry:
               identity,
               Calib3d.RANSAC,
               RansacConfidence,
-              1.0 / math.min(intrinsics.fx, intrinsics.fy),
+              threshold,
               RansacIterations,
               robustMask
             )
@@ -138,13 +139,23 @@ object VisualOdometry:
     Calib3d.undistortPoints(src, dst, camera, distortion)
     dst
 
-  /** Whether the pairs can pin down a motion at all: enough finite, distinct points on each side, and at
-    * least one pair that actually moved (otherwise translation is unobservable).
+  private def hasSupport(points: Seq[Point]): Boolean =
+    points.size >= MinCorrespondences &&
+      points.forall(Preconditions.inFloatRange) &&
+      points.iterator
+        .map(p => Point(p.x.toFloat, p.y.toFloat))
+        .distinct
+        .take(MinCorrespondences)
+        .size == MinCorrespondences
+
+  private def hasMotion(from: Seq[Point], to: Seq[Point]): Boolean =
+    from.lazyZip(to).exists((a, b) => math.hypot(a.x - b.x, a.y - b.y) >= StaticTolerance)
+
+  /** Whether the pairs can pin down a motion at all: enough finite, Float32-distinct points on each side, and
+    * at least one pair that actually moved (otherwise translation is unobservable).
     */
   private def observable(from: Seq[Point], to: Seq[Point]): Boolean =
-    !(from.size < MinCorrespondences || !from.forall(_.isFinite) || !to.forall(_.isFinite) ||
-      from.distinct.size < MinCorrespondences || to.distinct.size < MinCorrespondences ||
-      from.lazyZip(to).forall((a, b) => math.hypot(a.x - b.x, a.y - b.y) < StaticTolerance))
+    hasSupport(from) && hasSupport(to) && hasMotion(from, to)
 
   /** The undistorted point pairs of one estimate, both as the native Mats the solver takes and as the arrays
     * the parallax gate reads.
@@ -155,6 +166,17 @@ object VisualOdometry:
       val from: Array[CvPoint],
       val to: Array[CvPoint]
   )
+
+  private def hasValidPoseShape(support: Int, rotation: Mat, translation: Mat): Boolean =
+    support >= MinCorrespondences && rotation.rows >= 3 && rotation.cols >= 3 && translation.rows >= 3
+
+  private def passesParallaxGate(mask: Mat, r: Seq[Seq[Double]], points: Correspondences): Boolean =
+    val parallax = inlierParallax(mask, r, points)
+    if parallax.isEmpty then false
+    else
+      java.util.Arrays.sort(parallax)
+      val median = parallax(parallax.length / 2)
+      median.isFinite && median > MinMedianParallax
 
   private def recoveredMotion(
       essential: Mat,
@@ -170,18 +192,12 @@ object VisualOdometry:
       val translation = candidateOwn(Mat())
       val support =
         Calib3d.recoverPose(e, points.fromMat, points.toMat, identity, rotation, translation, mask)
-      if support < MinCorrespondences || rotation.rows < 3 || rotation.cols < 3 || translation.rows < 3 then
-        None
+      if !hasValidPoseShape(support, rotation, translation) then None
       else
         val r = Mats.readMatrix(rotation, 3, 3)
         val t = Mats.readColumn(translation, 3)
-        val parallax = inlierParallax(mask, r, points)
-        val usable = r.flatten.forall(_.isFinite) && t.forall(_.isFinite) && parallax.nonEmpty && {
-          java.util.Arrays.sort(parallax)
-          val median = parallax(parallax.length / 2)
-          median.isFinite && median > MinMedianParallax
-        }
-        if !usable then None
+        val finitePose = r.flatten.forall(_.isFinite) && t.forall(_.isFinite)
+        if !finitePose || !passesParallaxGate(mask, r, points) then None
         else
           try Some(CameraMotion(r, t, support))
           catch case _: IllegalArgumentException => None

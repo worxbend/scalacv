@@ -103,12 +103,15 @@ Four functions, symmetric in pairs — file vs memory, in vs out:
 
 ### Reading from a file
 
-`Images.read` resolves a filesystem path itself — it does not understand classpath resources or URLs —
-and hands back an owned Mat you are responsible for:
+`Images.read` accepts either a `String` or a `java.nio.file.Path` (with optional `ImreadFlags`
+defaulting to `ImreadFlags.Color`) — it does not understand classpath resources or URLs — and hands back
+an owned Mat you are responsible for:
 
 ```scala mdoc:compile-only
+import java.nio.file.Path
+
 Images.read("photo.jpg")                             // Either[CvError, Managed[Mat]]
-Images.read("scan.png", ImreadFlags.Grayscale)       // decode straight to one channel
+Images.read(Path.of("scan.png"), ImreadFlags.Grayscale) // decode straight to one channel
 ```
 
 Because the result is owned, prefer consuming it in place over holding it. `Managed.use` runs your
@@ -146,8 +149,9 @@ Images.decode(Array.emptyByteArray).left.map(_.getMessage)
 
 ### Writing to a file
 
-`Images.write` picks the encoder from the path's extension. It does **not** modify or release the Mat you
-pass. `imwrite` has two failure modes and `write` covers both:
+`Images.write` accepts either a `String` or a `java.nio.file.Path`, and picks the encoder from the
+path's extension. It does **not** modify or release the Mat you pass. `imwrite` has two failure modes
+and `write` covers both:
 
 - an unwritable destination — a missing parent directory, no permission — which `imwrite` reports by
   returning `false`, surfaced as [`CvError.EncodeFailed`](/error-model);
@@ -318,6 +322,23 @@ even if the body already consumed it, and even on an exception. Failure inside t
 ```scala mdoc:compile-only
 Image.reading("photo.jpg")(_.gray.canny(80, 160).write("edges.png")).flatten
 ```
+
+`Image.read`, `Image.reading`, and `image.write` also provide `java.nio.file.Path` overloads alongside
+their `String` signatures:
+
+```scala mdoc:compile-only
+import java.nio.file.Path
+
+Image.reading(Path.of("photo.jpg"))(_.gray.canny(80, 160).write(Path.of("edges.png"))).flatten
+```
+
+:::note[`Path` overloads across filesystems]
+Because `Images` and `Image` perform their file I/O through `Files.readAllBytes` / `Files.write` on the
+`Path` itself, all `Images` (`read`, `write`) and `Image` (`read`, `reading`, `write`) `Path` overloads work
+across **any** `java.nio.file.FileSystem` — including zip filesystems and in-memory filesystems. By
+contrast, [`Video`, `Camera`, and `Recorder`](/video#javaniofilepath-overloads) pass native path strings to
+OpenCV and therefore require default-filesystem paths (`FileSystems.getDefault`).
+:::
 
 `Image.decode(bytes)` mirrors it for in-memory input, and `Image.bytes(".png")` mirrors `encode` on the
 way out. See the [Image API](/image-api) for the full story.
