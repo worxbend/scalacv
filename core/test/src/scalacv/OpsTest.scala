@@ -78,7 +78,7 @@ class OpsTest extends munit.FunSuite:
     withImages: (colour, _) =>
       val e = intercept[IllegalArgumentException](colour.gaussianBlur(Size(4, 4), 1.0))
       assert(e.getMessage.contains("odd"), e.getMessage)
-      // The shared `Preconditions.requireKernel` wording is what callers grep for; pin it.
+      // The shared `Preconditions.requireOddKernel` wording is what callers grep for; pin it.
       assert(e.getMessage.contains("needs an odd, positive kernel"), e.getMessage)
 
   test("gaussianBlur rejects a kernel that truncates to zero with sigma 0"):

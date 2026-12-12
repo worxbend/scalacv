@@ -584,6 +584,7 @@ final class scalacv.Managed<A>
   def get(): A
   def isReleased(): boolean
   def move(): scalacv.Managed<A>
+  def peek(): scala.Option<A>
   def region(): scala.Option<scalacv.NativeScope>
   def region_$eq(scala.Option<scalacv.NativeScope>): void
   def release(): void
@@ -1505,6 +1506,7 @@ object scalacv.Interrupts
   extends java.lang.Object
   implements java.io.Serializable
   def rethrow(java.lang.Exception): scala.runtime.Nothing$
+  def rethrowAsInterrupted(java.io.IOException): scala.runtime.Nothing$
 object scalacv.Intrinsics
   extends java.lang.Object
   implements java.io.Serializable, scala.deriving.Mirror$Product
@@ -1548,6 +1550,7 @@ object scalacv.Mats
   def fillNative<M extends org.opencv.core.Mat>(java.lang.String, scala.Function0<M>, scala.Function1<M, scala.runtime.BoxedUnit>): M
   def grayscale(org.opencv.core.Mat): scalacv.Managed<org.opencv.core.Mat>
   def produce(java.lang.String, scala.Function1<org.opencv.core.Mat, scala.runtime.BoxedUnit>): scalacv.Managed<org.opencv.core.Mat>
+  def produceWith<A>(java.lang.String, scala.Function1<org.opencv.core.Mat, A>): scala.Tuple2<scalacv.Managed<org.opencv.core.Mat>, A>
   def readColumn(org.opencv.core.Mat, int): scala.collection.immutable.Seq<java.lang.Object>
   def readMatrix(org.opencv.core.Mat, int, int): scala.collection.immutable.Seq<scala.collection.immutable.Seq<java.lang.Object>>
   def withGrayscale<A>(org.opencv.core.Mat, scala.Function1<org.opencv.core.Mat, A>): A
@@ -1775,8 +1778,6 @@ object scalacv.PolarLineWithVotes
 object scalacv.Preconditions
   extends java.lang.Object
   implements java.io.Serializable
-  def MaxKernelRadius(): int
-  def MaxSobelKernel(): int
   def inRasterRange(scalacv.Point): boolean
   def isImageChannelCount(int): boolean
   def kernelSide$default$3(): java.lang.String
@@ -1786,10 +1787,11 @@ object scalacv.Preconditions
   def requireFiniteScale(java.lang.String, double): void
   def requireGray8(java.lang.String, org.opencv.core.Mat): void
   def requireInside(java.lang.String, scalacv.Rect, org.opencv.core.Mat): void
-  def requireKernel(java.lang.String, scalacv.Size, boolean): void
   def requireKernelRadius$default$3(): java.lang.String
   def requireKernelRadius(java.lang.String, int, java.lang.String): void
   def requireNonEmpty(java.lang.String, org.opencv.core.Mat): void
+  def requireOddKernel(java.lang.String, scalacv.Size): void
+  def requireOddKernelOrSigmaDerived(java.lang.String, scalacv.Size): void
   def requireRasterPoint(java.lang.String, java.lang.String, scalacv.Point): void
   def requireRasterPoints(java.lang.String, scala.collection.immutable.Seq<scalacv.Point>): void
   def requireRasterRect(java.lang.String, scalacv.Rect): void

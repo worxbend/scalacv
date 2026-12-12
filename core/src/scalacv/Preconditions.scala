@@ -19,12 +19,12 @@ import org.opencv.core.{CvType, Mat}
 private[scalacv] object Preconditions:
 
   /** The largest radius whose odd kernel side `radius * 2 + 1` still fits an `Int`. */
-  val MaxKernelRadius: Int = (Int.MaxValue - 1) / 2
+  private val MaxKernelRadius: Int = (Int.MaxValue - 1) / 2
 
   /** The largest Sobel aperture OpenCV builds; `getSobelKernels` asserts `ksize <= 31` in native code, and
     * `Laplacian` builds its larger apertures from the same kernels.
     */
-  val MaxSobelKernel: Int = 31
+  private val MaxSobelKernel: Int = 31
 
   /** `op` needs a `radius` whose kernel side `radius * 2 + 1` does not wrap negative. `name` is the parameter
     * as the caller spelled it, so the message names what they actually passed.
@@ -57,16 +57,25 @@ private[scalacv] object Preconditions:
       s"adaptiveThreshold blockSize must be odd and ≥ 3, got $blockSize"
     )
 
-  /** Shared kernel validation. OpenCV's own check lives in native code and aborts with a `CvException`
-    * quoting a C++ expression; failing here names the parameter the caller actually passed.
+  /** `op` needs an odd, positive kernel in both extents. OpenCV's own check lives in native code and aborts
+    * with a `CvException` quoting a C++ expression; failing here names the parameter the caller actually
+    * passed. Extents are truncated to `Int` first, as the JNI cast does.
     */
-  def requireKernel(op: String, kernel: Size, allowZero: Boolean): Unit =
+  def requireOddKernel(op: String, kernel: Size): Unit =
+    requireOddKernelWithHint(op, kernel, hint = "")
+
+  /** [[requireOddKernel]], except that exactly `Size(0, 0)` is also accepted: OpenCV then derives the kernel
+    * from sigma. The message says so.
+    */
+  def requireOddKernelOrSigmaDerived(op: String, kernel: Size): Unit =
+    if kernel.width.toInt != 0 || kernel.height.toInt != 0 then
+      requireOddKernelWithHint(op, kernel, hint = " (or Size(0, 0) to derive it from sigma)")
+
+  private def requireOddKernelWithHint(op: String, kernel: Size, hint: String): Unit =
     val w = kernel.width.toInt
     val h = kernel.height.toInt
-    val zero = allowZero && w == 0 && h == 0
-    val hint = if allowZero then " (or Size(0, 0) to derive it from sigma)" else ""
     require(
-      zero || (w > 0 && h > 0 && w % 2 == 1 && h % 2 == 1),
+      w > 0 && h > 0 && w % 2 == 1 && h % 2 == 1,
       s"$op needs an odd, positive kernel$hint, got $kernel"
     )
 

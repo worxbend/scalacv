@@ -3,13 +3,14 @@ package scalacv
 import java.io.IOException
 import java.net.URI
 import java.net.http.{HttpClient, HttpRequest, HttpResponse}
-import java.nio.channels.{ClosedByInterruptException, FileLockInterruptionException}
+import java.nio.channels.ClosedByInterruptException
 import java.nio.file.{Files, InvalidPathException, Path, StandardCopyOption}
 import java.security.MessageDigest
 import java.time.Duration
 import java.util.Locale
 import java.util.concurrent.{ExecutionException, TimeUnit, TimeoutException}
 
+import scala.annotation.tailrec
 import scala.util.Using
 
 /** A downloadable model file: its fixed name, the mirror URLs to try in order, the SHA-256 the fetched bytes
@@ -192,8 +193,7 @@ object Models:
             result.map(_ => ModelCache.entry(cacheRoot, key, spec.fileName))
         catch
           case interrupted: InterruptedException => Interrupts.rethrow(interrupted)
-          case interrupted: (FileLockInterruptionException | ClosedByInterruptException) =>
-            cancelled(interrupted)
+          case interrupted: Interrupts.InterruptedLock => Interrupts.rethrowAsInterrupted(interrupted)
           case e: Exception =>
             Left(
               CvError.LoadFailed(cacheRoot.toString, s"could not access model cache: ${Causes.describe(e)}")
@@ -217,11 +217,6 @@ object Models:
   /** Whether `digest` is exactly 64 hex digits, the only SHA-256 form either fetch accepts. */
   private[scalacv] def isValidSha256(digest: String): Boolean = digest.matches("[0-9a-fA-F]{64}")
 
-  private def cancelled(cause: IOException): Nothing =
-    val interrupted = new InterruptedException("model cache operation interrupted")
-    interrupted.initCause(cause): Unit
-    Interrupts.rethrow(interrupted)
-
   /** Whether `target` is already the model we want, so nothing needs downloading.
     *
     * An unreadable cache entry is a *miss*, not a failure. Hashing it opens the file, which can fail for
@@ -235,7 +230,7 @@ object Models:
     ModelCache.checkInterrupted()
     try Files.isRegularFile(target) && verify(spec, target).isRight
     catch
-      case interrupted: ClosedByInterruptException => cancelled(interrupted)
+      case interrupted: ClosedByInterruptException => Interrupts.rethrowAsInterrupted(interrupted)
       case _: IOException => false
 
   /** Checks a file against everything the spec pins, cheapest first.
@@ -286,23 +281,23 @@ object Models:
 
   /** Tries each mirror in turn, keeping the first that downloads and (if pinned) verifies. */
   private def fetchFirst(spec: ModelSpec, target: Path, requestTimeout: Duration): Either[CvError, Path] =
-    // A left fold rather than `find` over a side-effecting predicate: the failures have to accumulate in
-    // order so the final message can list every mirror that was tried, and `iterator.map(...).find(...)`
-    // only collects them because the iterator happens to be pulled lazily and left to right.
-    spec.urls.foldLeft(Left(Nil): Either[List[String], Path]) { (soFar, url) =>
-      soFar match
-        case Right(path) => Right(path) // already downloaded; do not touch the remaining mirrors
-        case Left(failures) =>
-          fetchOne(spec, url, target, requestTimeout).left.map(e => failures :+ Causes.describe(e))
-    } match
-      case Right(path) => Right(path)
-      case Left(failures) =>
-        Left(
-          CvError.LoadFailed(
-            spec.fileName,
-            s"could not be downloaded from any source.\n  ${failures.mkString("\n  ")}"
+    // Mirrors in order, stopping at the first success; the failures accumulate so the final message can list
+    // every mirror that was tried.
+    @tailrec
+    def loop(remaining: List[String], failures: Vector[String]): Either[CvError, Path] =
+      remaining match
+        case Nil =>
+          Left(
+            CvError.LoadFailed(
+              spec.fileName,
+              s"could not be downloaded from any source.\n  ${failures.mkString("\n  ")}"
+            )
           )
-        )
+        case url :: rest =>
+          fetchOne(spec, url, target, requestTimeout) match
+            case Right(path) => Right(path)
+            case Left(e) => loop(rest, failures :+ Causes.describe(e))
+    loop(spec.urls.toList, Vector.empty)
 
   /** Downloads one URL to a sibling temp file, verifies it, and only then moves it onto `target`.
     *
@@ -337,7 +332,7 @@ object Models:
           .map(_ => ModelCache.publish(tmp, target))
     catch
       case interrupted: InterruptedException => Interrupts.rethrow(interrupted)
-      case interrupted: ClosedByInterruptException => cancelled(interrupted)
+      case interrupted: ClosedByInterruptException => Interrupts.rethrowAsInterrupted(interrupted)
       case e: Exception => Left(CvError.LoadFailed(url, Causes.describe(e)))
 
   /** Streams one URL onto `tmp`. `http(s)` goes through a timeout-bounded [[HttpClient]] so a stalled mirror

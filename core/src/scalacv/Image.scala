@@ -588,7 +588,8 @@ final class Image private (private val handle: Managed[Mat]) extends AutoCloseab
   def copy: Image = Image(handle.alongside(Mats.cloneOwned("Image.copy", handle.get)))
 
   override def toString: String =
-    if handle.isReleased then "Image(<closed>)" else s"Image(${width}x$height, ${channels}ch)"
+    // One snapshot, so a concurrent release cannot make toString throw between the check and the reads.
+    handle.peek.fold("Image(<closed>)")(m => s"Image(${m.cols}x${m.rows}, ${m.channels}ch)")
 
   // -- internals -----------------------------------------------------------------------------------
 

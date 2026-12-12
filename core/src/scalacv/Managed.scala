@@ -141,11 +141,15 @@ final class Managed[A] private (initial: A, releaser: Releasable[A]) extends Aut
   def use[B](f: A => B): B =
     Using.resource(this)(handle => f(handle.get))
 
+  /** One snapshot of the held object, `None` once released or moved. Never throws, so diagnostics built on it
+    * stay consistent even when another thread releases the handle mid-call.
+    */
+  private[scalacv] def peek: Option[A] = Option(ref.get).map(_.asInstanceOf[A])
+
   override def toString: String =
     // One snapshot: a concurrent release between an isReleased check and a second read could print
     // Managed(null). Diagnostics only, but cheap to make consistent.
-    val snapshot = ref.get
-    if snapshot == null then "Managed(<released>)" else s"Managed($snapshot)"
+    peek.fold("Managed(<released>)")(snapshot => s"Managed($snapshot)")
 
 object Managed:
 

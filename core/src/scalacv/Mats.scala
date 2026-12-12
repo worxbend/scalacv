@@ -83,10 +83,17 @@ object Mats:
     * of being replaced.
     */
   private[scalacv] def produce(operation: String)(fill: Mat => Unit): Managed[Mat] =
+    produceWith(operation)(fill)._1
+
+  /** [[produce]] for a native call that also returns a value — `Imgproc.threshold`'s computed `double` —
+    * handed back beside the owned destination. Same allocation, release-on-failure and error naming as
+    * [[produce]].
+    */
+  private[scalacv] def produceWith[A](operation: String)(fill: Mat => A): (Managed[Mat], A) =
     val dst = Mat()
     Cleanup.releasingOnFailure(dst.release()):
-      Cv.orThrow(operation)(fill(dst))
-      Managed(dst)
+      val computed = Cv.orThrow(operation)(fill(dst))
+      (Managed(dst), computed)
 
   /** Allocates with `allocate`, then writes with `fill`, both under [[Cv.orThrow]] naming `operation`: the
     * Mat is released if `fill` throws, and handed back filled otherwise. Between a bare allocation and the
@@ -133,7 +140,7 @@ object Mats:
     *
     * A 2-channel Mat is neither already grey nor convertible — `BGR2GRAY` on it aborts in native code — so it
     * is rejected up front with `IllegalArgumentException`, the same named-precondition treatment
-    * [[Preconditions.requireKernel]] gives a bad kernel.
+    * [[Preconditions.requireOddKernel]] gives a bad kernel.
     */
   private[scalacv] def grayscale(mat: Mat): Managed[Mat] =
     requireGrayscalable(mat)

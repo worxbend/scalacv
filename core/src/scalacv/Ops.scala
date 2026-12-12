@@ -67,8 +67,8 @@ extension (self: Mat)
       sigmaY: Double = 0,
       border: BorderType = BorderType.Reflect101
   ): Managed[Mat] =
-    Preconditions.requireKernel("gaussianBlur", kernel, allowZero = true)
-    // `.toInt`, as `requireKernel` truncates: `Size(0.5, 0.5)` is positive as a Double and a 0x0 kernel
+    Preconditions.requireOddKernelOrSigmaDerived("gaussianBlur", kernel)
+    // `.toInt`, as `requireOddKernel` truncates: `Size(0.5, 0.5)` is positive as a Double and a 0x0 kernel
     // natively.
     require(
       sigmaX > 0 || kernel.width.toInt > 0,
@@ -96,7 +96,7 @@ extension (self: Mat)
       anchor: Point = KernelCenter,
       border: BorderType = BorderType.Reflect101
   ): Managed[Mat] =
-    Preconditions.requireKernel("boxBlur", kernel, allowZero = false)
+    Preconditions.requireOddKernel("boxBlur", kernel)
     // Per axis, as OpenCV's normalizeAnchor checks it, and on the int the JNI cast truncates each double to.
     def isAnchorCell(coordinate: Double, extent: Double): Boolean =
       val cell = coordinate.toInt
@@ -207,12 +207,8 @@ extension (self: Mat)
       maxValue: Double = 255,
       kind: Threshold = Threshold.Binary
   ): Thresholded =
-    // `Mats.produce` fills a destination and returns only that, so the `double` OpenCV computes has to be
-    // carried out of the callback by hand. It is written exactly once, before `produce` returns, so the var
-    // never outlives this expression.
-    var computed = 0.0
-    val out = Mats.produce("threshold"): dst =>
-      computed = Imgproc.threshold(self, dst, value, maxValue, kind.cvValue)
+    val (out, computed) =
+      Mats.produceWith("threshold")(dst => Imgproc.threshold(self, dst, value, maxValue, kind.cvValue))
     Thresholded(out, ThresholdResult(computed))
 
   /** Resizes to an absolute size, given here as a [[Size]] whose two `Double` extents are **truncated toward
@@ -223,7 +219,7 @@ extension (self: Mat)
     * is positive as a `Double` but empty as a `cv::Size`, and OpenCV then aborts with
     * `CV_Assert(inv_scale_x > 0)` — a `CvError.NativeCall` quoting a C++ expression, in place of the
     * `IllegalArgumentException` naming the caller's own argument that this file promises for a zero target
-    * size. Checking after truncation is what `Preconditions.requireKernel` already does for kernels.
+    * size. Checking after truncation is what `Preconditions.requireOddKernel` already does for kernels.
     *
     * @throws IllegalArgumentException
     *   if `size` truncates to less than 1x1 pixel.

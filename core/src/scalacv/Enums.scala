@@ -314,19 +314,23 @@ final case class ImreadFlags(
   )
 
   def cvValue: Int =
-    val base = (color, scale) match
-      case (ImreadColor.Grayscale, ImreadScale.Full) => Imgcodecs.IMREAD_GRAYSCALE
-      case (ImreadColor.Grayscale, ImreadScale.Half) => Imgcodecs.IMREAD_REDUCED_GRAYSCALE_2
-      case (ImreadColor.Grayscale, ImreadScale.Quarter) => Imgcodecs.IMREAD_REDUCED_GRAYSCALE_4
-      case (ImreadColor.Grayscale, ImreadScale.Eighth) => Imgcodecs.IMREAD_REDUCED_GRAYSCALE_8
-      case (ImreadColor.Color, ImreadScale.Full) => Imgcodecs.IMREAD_COLOR
-      case (ImreadColor.Color, ImreadScale.Half) => Imgcodecs.IMREAD_REDUCED_COLOR_2
-      case (ImreadColor.Color, ImreadScale.Quarter) => Imgcodecs.IMREAD_REDUCED_COLOR_4
-      case (ImreadColor.Color, ImreadScale.Eighth) => Imgcodecs.IMREAD_REDUCED_COLOR_8
-      case (ImreadColor.ColorRgb, ImreadScale.Full) => Imgcodecs.IMREAD_COLOR_RGB
-      case (ImreadColor.Unchanged, ImreadScale.Full) => Imgcodecs.IMREAD_UNCHANGED
-      case (ImreadColor.AnyDepth, ImreadScale.Full) => Imgcodecs.IMREAD_ANYDEPTH
-      case _ => throw IllegalStateException(s"unreachable: require() guards ($color,$scale)")
+    val base = color match
+      case ImreadColor.Grayscale =>
+        scale match
+          case ImreadScale.Full => Imgcodecs.IMREAD_GRAYSCALE
+          case ImreadScale.Half => Imgcodecs.IMREAD_REDUCED_GRAYSCALE_2
+          case ImreadScale.Quarter => Imgcodecs.IMREAD_REDUCED_GRAYSCALE_4
+          case ImreadScale.Eighth => Imgcodecs.IMREAD_REDUCED_GRAYSCALE_8
+      case ImreadColor.Color =>
+        scale match
+          case ImreadScale.Full => Imgcodecs.IMREAD_COLOR
+          case ImreadScale.Half => Imgcodecs.IMREAD_REDUCED_COLOR_2
+          case ImreadScale.Quarter => Imgcodecs.IMREAD_REDUCED_COLOR_4
+          case ImreadScale.Eighth => Imgcodecs.IMREAD_REDUCED_COLOR_8
+      // The first require pins the remaining colours to ImreadScale.Full.
+      case ImreadColor.ColorRgb => Imgcodecs.IMREAD_COLOR_RGB
+      case ImreadColor.Unchanged => Imgcodecs.IMREAD_UNCHANGED
+      case ImreadColor.AnyDepth => Imgcodecs.IMREAD_ANYDEPTH
     if ignoreOrientation then base | Imgcodecs.IMREAD_IGNORE_ORIENTATION else base
 
 object ImreadFlags:
