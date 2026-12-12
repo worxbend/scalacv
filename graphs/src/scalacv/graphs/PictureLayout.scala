@@ -43,7 +43,7 @@ final class PictureLayout(val textMeasurer: TextMeasurer):
     *   if measuring a picture fails as [[bounds]] does.
     */
   def beside(first: Picture, that: Picture, gap: Double = PictureLayout.DefaultGap): Picture =
-    place(first, that, gap, horizontal = true)
+    place(first, that, horizontalOffset(gap))
 
   /** Places `that` below `first`, with centres aligned horizontally.
     *
@@ -51,13 +51,13 @@ final class PictureLayout(val textMeasurer: TextMeasurer):
     *   if measuring a picture fails as [[bounds]] does.
     */
   def above(first: Picture, that: Picture, gap: Double = PictureLayout.DefaultGap): Picture =
-    place(first, that, gap, horizontal = false)
+    place(first, that, verticalOffset(gap))
 
   /** Places `that` after `first` along the packing axis; an empty side contributes nothing. */
-  private def place(first: Picture, that: Picture, gap: Double, horizontal: Boolean): Picture =
+  private def place(first: Picture, that: Picture, offset: (Bounds, Bounds) => (Double, Double)): Picture =
     (bounds(first), bounds(that)) match
       case (Some(a), Some(b)) =>
-        val (dx, dy) = offset(a, b, gap, horizontal)
+        val (dx, dy) = offset(a, b)
         Picture.all(Seq(first, that.translate(dx, dy)))
       case (Some(_), None) => first
       case (None, _) => that
@@ -71,7 +71,7 @@ final class PictureLayout(val textMeasurer: TextMeasurer):
     *   if measuring a picture fails as [[bounds]] does.
     */
   def row(pictures: Seq[Picture], gap: Double = PictureLayout.DefaultGap): Picture =
-    pack(pictures, gap, horizontal = true)
+    pack(pictures, horizontalOffset(gap))
 
   /** Tight vertical packing, like a left fold of [[above]], measuring each input at most twice without
     * rescanning the placed prefix. Empty inputs take no space; the first non-empty input keeps its position.
@@ -81,16 +81,16 @@ final class PictureLayout(val textMeasurer: TextMeasurer):
     *   if measuring a picture fails as [[bounds]] does.
     */
   def column(pictures: Seq[Picture], gap: Double = PictureLayout.DefaultGap): Picture =
-    pack(pictures, gap, horizontal = false)
+    pack(pictures, verticalOffset(gap))
 
-  private def pack(pictures: Seq[Picture], gap: Double, horizontal: Boolean): Picture =
+  private def pack(pictures: Seq[Picture], offset: (Bounds, Bounds) => (Double, Double)): Picture =
     import PictureLayout.Packing
     val packed = pictures.foldLeft(Packing(Vector.empty, None)) { (state, picture) =>
       bounds(picture).fold(state) { b =>
         state.accumulated match
           case None => Packing(state.placed :+ picture, Some(b))
           case Some(a) =>
-            val (dx, dy) = offset(a, b, gap, horizontal)
+            val (dx, dy) = offset(a, b)
             val translated = picture.translate(dx, dy)
             // Measure in the actual transform context: translating an existing box changes floating-point
             // association (e.g. (center + dx) + radius versus (center + radius) + dx).
@@ -99,11 +99,11 @@ final class PictureLayout(val textMeasurer: TextMeasurer):
     }
     Picture.all(packed.placed)
 
-  /** The shift that puts `b` after `a` along the packing axis, `gap` apart, with centres aligned across it.
-    */
-  private def offset(a: Bounds, b: Bounds, gap: Double, horizontal: Boolean): (Double, Double) =
-    if horizontal then (a.maxX + gap - b.minX, a.centerY - b.centerY)
-    else (a.centerX - b.centerX, a.maxY + gap - b.minY)
+  private def horizontalOffset(gap: Double)(a: Bounds, b: Bounds): (Double, Double) =
+    (a.maxX + gap - b.minX, a.centerY - b.centerY)
+
+  private def verticalOffset(gap: Double)(a: Bounds, b: Bounds): (Double, Double) =
+    (a.centerX - b.centerX, a.maxY + gap - b.minY)
 
   /** Uniform cells based on the largest measured picture. Empty pictures retain their cell.
     *
@@ -147,6 +147,10 @@ final class PictureLayout(val textMeasurer: TextMeasurer):
       s"label anchor `at` must be finite and within the Int range, got $at"
     )
     val m = textMeasurer.measure(text, font, fontScale)
+    require(
+      m.size.width.isFinite && m.size.height.isFinite,
+      s"measured text size must be finite, got ${m.size}"
+    )
     val w = m.size.width.round + 2L * padding
     val h = m.size.height.round + m.baseline + 2L * padding
     require(isWithinIntRange(w) && isWithinIntRange(h), s"label box size exceeds the Int range, got ${w}x$h")

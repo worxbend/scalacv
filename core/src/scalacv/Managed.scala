@@ -40,16 +40,18 @@ final class Managed[A] private (initial: A, releaser: Releasable[A]) extends Aut
   private[scalacv] def move(): Managed[A] =
     val owner = region
     val next = new Managed(take(), releaser)
-    owner.foreach(_.own(next))
-    next
+    Cleanup.releasingOnFailure(next.release()):
+      owner.foreach(_.own(next))
+      next
 
   private[scalacv] def detached(): Managed[A] =
     unregister()
     move()
 
   private[scalacv] def alongside[B](next: Managed[B]): Managed[B] =
-    region.foreach(_.own(next))
-    next
+    Cleanup.releasingOnFailure(if next.region.isEmpty then next.release()):
+      region.foreach(_.own(next))
+      next
 
   /** Consumes the input, rolling back an output if input cleanup prevents returning it. */
   private[scalacv] def replacing[B](f: A => Managed[B]): Managed[B] =

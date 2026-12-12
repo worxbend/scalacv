@@ -73,6 +73,8 @@ object Features:
     *
     * @throws CvError.NativeCall
     *   if OpenCV cannot create the matcher or matching fails.
+    * @throws java.lang.IllegalStateException
+    *   if either descriptor set is non-empty and has been closed.
     */
   def matches(
       a: Descriptors,
@@ -90,6 +92,8 @@ object Features:
     *
     * @throws CvError.NativeCall
     *   if OpenCV cannot create the matcher or matching fails.
+    * @throws java.lang.IllegalStateException
+    *   if either descriptor set is non-empty and has been closed.
     */
   def countMatches(a: Descriptors, b: Descriptors, maxDistance: Float = DefaultMaxMatchDistance): Int =
     withMatchCounter(maxDistance)(count => count(a, b))

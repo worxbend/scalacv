@@ -15,11 +15,10 @@ REPO="${GH_REPO:-w0rxbend/scalacv}"
 
 [[ "$MODE" == "--create" ]] && gh label create docs --repo "$REPO" --color 1d76db --description "Documentation" 2>/dev/null || true
 
-exists() { gh issue list --repo "$REPO" --state open --search "in:title \"$1\"" --json title -q '.[].title' 2>/dev/null | grep -qxF "$1"; }
-
 issue() {
-  local title="$1" body="$2"
-  if exists "$title"; then echo "skip (open issue exists): $title"; return; fi
+  local title="$1" body="$2" titles
+  titles="$(gh issue list --repo "$REPO" --state open --search "in:title \"$title\"" --json title -q '.[].title')"
+  if grep -qxF "$title" <<< "$titles"; then echo "skip (open issue exists): $title"; return; fi
   if [[ "$MODE" == "--dry-run" ]]; then echo "would create: $title"; return; fi
   gh issue create --repo "$REPO" --title "$title" --label docs --body "$body" >/dev/null
   echo "created: $title"

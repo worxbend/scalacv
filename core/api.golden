@@ -1395,6 +1395,8 @@ object scalacv.Hough
   extends java.lang.Object
   implements java.io.Serializable
   def decoding<A>(java.lang.String, scala.Function1<org.opencv.core.Mat, scala.collection.immutable.Seq<A>>): scala.collection.immutable.Seq<A>
+  def requireProbabilistic(java.lang.String, int, double, double, double, double): void
+  def requireStandard(java.lang.String, int, double, double, double, double, double, double): void
   def rows<A>(org.opencv.core.Mat, scala.Function1<double[], A>): scala.collection.immutable.Seq<A>
 object scalacv.Hough.package
   extends java.lang.Object
@@ -1993,6 +1995,8 @@ object scalacv.Video
   def open(int, scalacv.CaptureOptions): scala.util.Either<scalacv.CvError, scalacv.Managed<org.opencv.videoio.VideoCapture>>
   def open(java.lang.String): scala.util.Either<scalacv.CvError, scalacv.Managed<org.opencv.videoio.VideoCapture>>
   def open(java.lang.String, scalacv.CaptureOptions): scala.util.Either<scalacv.CvError, scalacv.Managed<org.opencv.videoio.VideoCapture>>
+  def open(java.nio.file.Path): scala.util.Either<scalacv.CvError, scalacv.Managed<org.opencv.videoio.VideoCapture>>
+  def open(java.nio.file.Path, scalacv.CaptureOptions): scala.util.Either<scalacv.CvError, scalacv.Managed<org.opencv.videoio.VideoCapture>>
   static final val FrameSource: scalacv.Video$FrameSource$
 object scalacv.Video.FrameSource
   extends java.lang.Object

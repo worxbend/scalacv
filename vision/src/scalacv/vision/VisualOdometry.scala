@@ -164,13 +164,18 @@ object VisualOdometry:
       val translation = candidateOwn(Mat())
       val support =
         Calib3d.recoverPose(e, points.fromMat, points.toMat, identity, rotation, translation, mask)
-      val r = Mats.readMatrix(rotation, 3, 3)
-      val t = Mats.readColumn(translation, 3)
-      val parallax =
-        inlierParallax(r, points, inlierFlags(mask, math.min(points.from.length, points.to.length)))
-      val usable = support >= MinCorrespondences && r.flatten.forall(_.isFinite) && t.forall(_.isFinite) &&
-        parallax.nonEmpty && parallax.sorted.apply(parallax.length / 2) > MinMedianParallax
-      Option.when(usable)(CameraMotion(r, t, support))
+      if support < MinCorrespondences || rotation.rows < 3 || rotation.cols < 3 || translation.rows < 3 then
+        None
+      else
+        val r = Mats.readMatrix(rotation, 3, 3)
+        val t = Mats.readColumn(translation, 3)
+        val parallax =
+          inlierParallax(r, points, inlierFlags(mask, math.min(points.from.length, points.to.length)))
+        val usable = r.flatten.forall(_.isFinite) && t.forall(_.isFinite) && parallax.nonEmpty && {
+          val median = parallax.sorted.apply(parallax.length / 2)
+          median.isFinite && median > MinMedianParallax
+        }
+        Option.when(usable)(CameraMotion(r, t, support))
 
   /** Whether each of the first `count` rows of the `N x 1` recovery mask marks an inlier. A continuous
     * single-channel `CV_8U` mask, the shape `recoverPose` writes, is read in one native call; any other shape
@@ -183,7 +188,7 @@ object VisualOdometry:
       val bytes = new Array[Byte](mask.rows)
       mask.get(0, 0, bytes)
       i => bytes(i) != 0
-    else i => mask.get(i, 0)(0) != 0
+    else i => i < mask.rows && mask.cols >= 1 && Option(mask.get(i, 0)).exists(a => a.nonEmpty && a(0) != 0)
 
   /** The rotation-compensated normalized displacement of each inlier pair, in point order. The rotated ray is
     * summed in the same order as a `Seq.sum` over `r(k) zip (x, y, 1)`, so results are bit-identical to it.
@@ -201,4 +206,6 @@ object VisualOdometry:
       .collect:
         case ((p, q), i) if isInlier(i) =>
           val z = rotated(2, p.x, p.y)
-          math.hypot(rotated(0, p.x, p.y) / z - q.x, rotated(1, p.x, p.y) / z - q.y)
+          if z > 0 then math.hypot(rotated(0, p.x, p.y) / z - q.x, rotated(1, p.x, p.y) / z - q.y)
+          else Double.NaN
+      .filter(_.isFinite)

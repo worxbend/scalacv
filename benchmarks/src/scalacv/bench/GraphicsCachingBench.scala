@@ -149,9 +149,9 @@ object GraphicsCachingBench:
 
   def main(args: Array[String]): Unit =
     OpenCv.load()
-    val plain = new PictureLayout(TextMeasurer.openCv)
-    val cache = new TextMetricCache(TextMeasurer.openCv, maxEntries = 64, maxChars = 1024)
-    val cached = new PictureLayout(cache)
+    val plain = PictureLayout(TextMeasurer.openCv)
+    val cache = TextMetricCache(TextMeasurer.openCv, maxEntries = 64, maxChars = 1024)
+    val cached = PictureLayout(cache)
     val scenes = Seq(
       Scene(
         "shapes",

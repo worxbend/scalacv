@@ -57,45 +57,49 @@ private[graphs] object Graphics:
     protected def draw(primitive: RenderPrimitive, style: PictureStyle): Unit =
       import RenderPrimitive.*
       primitive match
-        case Circle(c, radius) =>
-          require(radius <= Int.MaxValue, s"circle radius exceeds raster range, got $radius")
-          require(Preconditions.inRasterRange(c), s"circle centre exceeds raster range, got $c")
-          val r = radius.round.toInt
-          lazy val roi = roiOf(PictureLayout.circleCorners(c, r.toDouble), style.strokeWidth)
-          style.fill.foreach(col =>
-            alpha(mat, col, roi)(m => Imgproc.circle(m, c.toCv, r, cvColor(col), -1, lineType(style)))
-          )
-          style.strokeColor.foreach: col =>
-            style.dash match
-              case None =>
-                alpha(mat, col, roi)(m =>
-                  Imgproc.circle(m, c.toCv, r, cvColor(col), style.strokeWidth, lineType(style))
-                )
-              case Some(_) => strokePath(circlePolygon(c, r), closed = true, col, style)
+        case Circle(c, radius) => drawCircle(c, radius, style)
         case Path(pts, closed) =>
           if closed then style.fill.foreach(col => fillPoly(pts, col, style))
           style.strokeColor.foreach(col => strokePath(pts, closed, col, style))
-        case Text(txt, p) =>
-          require(Preconditions.inRasterRange(p), s"text anchor exceeds raster range, got $p")
-          style.strokeColor.foreach: col =>
-            val scale = style.fontScale
-            // Only a translucent colour needs the ROI, so an opaque label is never measured.
-            lazy val roi =
-              roiOf(
-                PictureLayout.textCorners(p, textMeasurer.measure(txt, style.font, scale)),
-                style.strokeWidth
-              )
-            alpha(mat, col, roi): dst =>
-              Imgproc.putText(
-                dst,
-                txt,
-                p.toCv,
-                style.font.cvValue,
-                scale,
-                cvColor(col),
-                style.strokeWidth,
-                lineType(style)
-              )
+        case Text(txt, p) => drawText(txt, p, style)
+
+    private def drawCircle(c: Point, radius: Double, style: PictureStyle): Unit =
+      require(radius <= Int.MaxValue, s"circle radius exceeds raster range, got $radius")
+      require(Preconditions.inRasterRange(c), s"circle centre exceeds raster range, got $c")
+      val r = radius.round.toInt
+      lazy val roi = roiOf(PictureLayout.circleCorners(c, r.toDouble), style.strokeWidth)
+      style.fill.foreach(col =>
+        alpha(mat, col, roi)(m => Imgproc.circle(m, c.toCv, r, cvColor(col), Imgproc.FILLED, lineType(style)))
+      )
+      style.strokeColor.foreach: col =>
+        style.dash match
+          case None =>
+            alpha(mat, col, roi)(m =>
+              Imgproc.circle(m, c.toCv, r, cvColor(col), style.strokeWidth, lineType(style))
+            )
+          case Some(_) => strokePath(circlePolygon(c, r), closed = true, col, style)
+
+    private def drawText(txt: String, p: Point, style: PictureStyle): Unit =
+      require(Preconditions.inRasterRange(p), s"text anchor exceeds raster range, got $p")
+      style.strokeColor.foreach: col =>
+        val scale = style.fontScale
+        // Only a translucent colour needs the ROI, so an opaque label is never measured.
+        lazy val roi =
+          roiOf(
+            PictureLayout.textCorners(p, textMeasurer.measure(txt, style.font, scale)),
+            style.strokeWidth
+          )
+        alpha(mat, col, roi): dst =>
+          Imgproc.putText(
+            dst,
+            txt,
+            p.toCv,
+            style.font.cvValue,
+            scale,
+            cvColor(col),
+            style.strokeWidth,
+            lineType(style)
+          )
 
     /** A pixel-space bounding box that conservatively contains every pixel a draw of `points` with the given
       * stroke width can touch, clipped to the image; [[inkMargin]] sets how far beyond the geometry that
@@ -138,7 +142,7 @@ private[graphs] object Graphics:
               )
             case Some(dash) =>
               val stroke = Stroke(color, style.strokeWidth, lt, dash)
-              val _ = segments.foldLeft(0.0) { case (phase, (s, e)) => dashSegment(s, e, stroke, phase) }
+              val _ = segments.foldLeft(0.0) { case (phase, (s, e)) => dashSegment(m, s, e, stroke, phase) }
 
     /** The part of a solid segment native code may draw: unchanged when both ends are in raster range, else
       * clipped to the canvas plus ink margin, or `None` when nothing of it can be visible.
@@ -160,18 +164,31 @@ private[graphs] object Graphics:
         length: Double,
         margin: Double
     ): Option[(Point, Point)] =
-      val (start, end) = clipDashInterval(from, unit, length, margin)
-      Option.when(end > start)((along(from, unit, start), along(from, unit, end)))
+      val (start, end) = clipInterval(from, unit, length, margin)
+      if end >= start then
+        require(
+          math.ulp(length) <= MinDashResolution,
+          s"segment clipping exceeds floating-point resolution, got length $length"
+        )
+      if end > start then
+        val clippedFrom = along(from, unit, start)
+        val clippedTo = along(from, unit, end)
+        require(
+          Preconditions.inRasterRange(clippedFrom) && Preconditions.inRasterRange(clippedTo),
+          s"clipped segment exceeds raster range, got $clippedFrom to $clippedTo"
+        )
+        Some((clippedFrom, clippedTo))
+      else None
 
     /** Clip work to the canvas, but advance phase over the entire (even invisible) edge. */
-    private def dashSegment(from: Point, to: Point, stroke: Stroke, phase: Double): Double =
+    private def dashSegment(target: Mat, from: Point, to: Point, stroke: Stroke, phase: Double): Double =
       val (delta, length) = displacement(from, to)
       require(length.isFinite, s"dash segment length must be finite, got $length")
       val period = stroke.period
       if length > 0 then
         val unit = unitOf(delta, length)
         val margin = inkMargin(stroke.width)
-        val (start, end) = clipDashInterval(from, unit, length, margin)
+        val (start, end) = clipInterval(from, unit, length, margin)
         // Check even a collapsed interval: at astronomical distances both clip boundaries can round
         // to the same Double, silently hiding an intersecting edge. Require quarter-pixel distance
         // resolution for potentially visible edges, in either direction; proven offscreen edges still
@@ -185,16 +202,16 @@ private[graphs] object Graphics:
           val anchor = along(from, unit, start)
           val visible = end - start
           // A widened interval must not schedule unbounded work either.
-          val maxVisible = math.hypot(mat.cols.toDouble + 2 * margin, mat.rows.toDouble + 2 * margin)
+          val maxVisible = math.hypot(target.cols.toDouble + 2 * margin, target.rows.toDouble + 2 * margin)
           require(
             visible <= maxVisible * VisibleLengthSlack,
             s"dash clipping exceeds floating-point resolution, got visible length $visible"
           )
           require(anchor.isFinite, s"dash clipping must produce finite coordinates, got $anchor")
-          emitDashes(mat, anchor, unit, visible, (phase + start % period) % period, stroke)
+          emitDashes(target, anchor, unit, visible, (phase + start % period) % period, stroke)
       (phase + length % period) % period
 
-    private def clipDashInterval(
+    private def clipInterval(
         from: Point,
         direction: Point,
         length: Double,

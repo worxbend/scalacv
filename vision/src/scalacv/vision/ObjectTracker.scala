@@ -238,5 +238,5 @@ extension (img: Image)
     img.paint: m =>
       tracks.foreach: t =>
         m.drawRect(t.box, color)
-        val label = Point(t.box.x.toDouble, (t.box.y - internal.Overlay.LabelLift).toDouble)
+        val label = Point(t.box.x.toDouble, t.box.y.toDouble - internal.Overlay.LabelLift)
         m.drawText(s"#${t.id}", label, color, scale = internal.Overlay.LabelScale)

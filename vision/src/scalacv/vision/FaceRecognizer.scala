@@ -163,20 +163,22 @@ final class FaceRecognizer private (private val handle: Managed[FaceRecognizerSF
     *   that is not SFace.
     */
   def embed(image: Image, face: Face): FaceEmbedding =
+    val sf = handle.get
     Managed.scope: own =>
       val row = own(FaceRecognizer.faceRow(face))
       val aligned = own(Mat())
       val feature = own(Mat())
-      Cv.orThrow("FaceRecognizerSF.alignCrop")(handle.get.alignCrop(image.mat, row, aligned))
-      Cv.orThrow("FaceRecognizerSF.feature")(handle.get.feature(aligned, feature))
+      Cv.orThrow("FaceRecognizerSF.alignCrop")(sf.alignCrop(image.mat, row, aligned))
+      Cv.orThrow("FaceRecognizerSF.feature")(sf.feature(aligned, feature))
       // A model that is not SFace still runs `feature` — it just hands back a row of the wrong shape, which
       // used to become a garbage-length embedding that compared fine against nothing. Mirror FaceDetect's
       // column-count check: a wrong shape is a wrong model, reported as a NativeCall.
-      if feature.rows != 1 || feature.cols != FaceRecognizer.EmbeddingSize || feature.depth() != CvType.CV_32F
+      if feature.rows != 1 || feature.cols != FaceRecognizer.EmbeddingSize || feature
+          .`type`() != CvType.CV_32FC1
       then
         throw internal.ModelOutput.mismatch(
           "decoding the FaceRecognizerSF feature",
-          s"expected a 1x${FaceRecognizer.EmbeddingSize} CV_32F feature row but the model produced " +
+          s"expected a 1x${FaceRecognizer.EmbeddingSize} CV_32FC1 feature row but the model produced " +
             s"${feature.rows}x${feature.cols} of ${CvType.typeToString(feature.`type`())}.",
           "SFace"
         )

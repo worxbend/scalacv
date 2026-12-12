@@ -90,7 +90,7 @@ object Mats:
     * [[produce]].
     */
   private[scalacv] def produceWith[A](operation: String)(fill: Mat => A): (Managed[Mat], A) =
-    val dst = Mat()
+    val dst = Cv.orThrow(operation)(Mat())
     Cleanup.releasingOnFailure(dst.release()):
       val computed = Cv.orThrow(operation)(fill(dst))
       (Managed(dst), computed)

@@ -108,10 +108,11 @@ object Dnn:
     *   resize both axes and accept the changed aspect ratio.
     * @return
     *   a caller-owned blob.
+    * @throws CvError.NativeCall
+    *   if OpenCV rejects the input or returns no blob.
     * @throws IllegalArgumentException
-    *   if `mat` is empty, or if `size` is given but truncates to a zero extent (OpenCV takes whole pixels, so
-    *   `Size(0.5, 0.5)` is `0x0` to it) — it treats a zero extent as "do not resize", which would silently
-    *   produce a blob of the wrong shape rather than fail.
+    *   if `mat` is empty, or if `size` is given but is not finite or lies outside `1..Int.MaxValue` pixels
+    *   each way (OpenCV takes whole pixels and treats a zero extent as "do not resize").
     */
   def blobFromImage(
       mat: Mat,
@@ -123,6 +124,12 @@ object Dnn:
   ): Managed[Mat] =
     require(!mat.empty(), "Dnn.blobFromImage needs a non-empty image")
     require(
+      size.forall(s =>
+        s.width.isFinite && s.height.isFinite && s.width <= Int.MaxValue && s.height <= Int.MaxValue
+      ),
+      s"Dnn.blobFromImage needs a finite size within Int range, got $size"
+    )
+    require(
       size.forall(s => s.width.toInt > 0 && s.height.toInt > 0),
       "Dnn.blobFromImage needs a size of at least one whole pixel each way, or None to keep the source's; " +
         s"got ${size.fold("None")(s => s"${s.width.toInt}x${s.height.toInt}")} after truncation"
@@ -130,13 +137,8 @@ object Dnn:
     // Size(0, 0) is OpenCV's spelling of "do not resize"; `require` above keeps a caller from reaching it
     // by accident (including through a sub-pixel Size that truncates to it), and None reaches it on purpose.
     val target = size.fold(CvSize(0, 0))(_.toCv)
-    // Unlike the Imgproc wrappers in Ops.scala, this native call allocates the destination itself and
-    // returns it, so there is no half-built Mat to release if it throws — the throw happens before any
-    // handle crosses the boundary.
-    Managed(
-      Cv.orThrow("Dnn.blobFromImage")(
-        CvDnn.blobFromImage(mat, scaleFactor, target, mean.toCv, swapRB, crop)
-      )
+    internal.NativeFactory.managed("Dnn.blobFromImage", "OpenCV returned no blob")(
+      CvDnn.blobFromImage(mat, scaleFactor, target, mean.toCv, swapRB, crop)
     )
 
   /** The per-pixel blob arithmetic of one inference pass: see [[blobFromImage]] for each field. */
@@ -196,10 +198,8 @@ object Dnn:
     // until GC. Rejected: handing out a borrowed view type that pins the `Net`, which would introduce a
     // second ownership model for the sake of one method. The copy is a single memcpy of the output blob,
     // negligible beside the forward pass that produced it.
-    val borrowed = Cv.orThrow("Net.forward")(outputName match
-      case Some(name) => net.forward(name)
-      case None => net.forward())
-    val out = Cleanup.releasingOnFailure(borrowed.release()):
-      Mats.produce("Net.forward output copy")(dst => borrowed.copyTo(dst))
-    Cleanup.releasingOnFailure(out.release())(borrowed.release())
-    out
+    internal.NativeFactory
+      .managed("Net.forward", "OpenCV returned no output blob")(outputName match
+        case Some(name) => net.forward(name)
+        case None => net.forward())
+      .replacing(borrowed => Mats.produce("Net.forward output copy")(borrowed.copyTo))

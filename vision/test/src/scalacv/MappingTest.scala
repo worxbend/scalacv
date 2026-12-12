@@ -31,3 +31,17 @@ class MappingTest extends munit.FunSuite:
       try assert(detector.detect(novel).isEmpty, "a novel place must not register a loop")
       finally novel.close()
     finally detector.close()
+
+  test("LoopDetector rejects invalid constructor bounds and 2-channel frames"):
+    Rejects.rejects("maxFeatures")(LoopDetector(maxFeatures = 0))
+    Rejects.rejects("minMatches")(LoopDetector(minMatches = 0))
+    Rejects.rejects("recentExclusion")(LoopDetector(recentExclusion = -1))
+    Rejects.rejects("maxKeyframes")(LoopDetector(maxKeyframes = 0))
+    scala.util.Using.Manager { use =>
+      val detector = use(LoopDetector())
+      val twoChannel =
+        use(Image.wrap(Managed(org.opencv.core.Mat.zeros(32, 32, org.opencv.core.CvType.CV_8UC2))))
+      Rejects.rejects("2-channel")(detector.addKeyframe(twoChannel))
+      Rejects.rejects("2-channel")(detector.detect(twoChannel))
+      Rejects.rejects("2-channel")(detector.process(twoChannel))
+    }.get

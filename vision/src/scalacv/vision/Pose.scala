@@ -125,6 +125,9 @@ enum Hand21Finger:
 
 /** A detected pose — an ordered set of [[Keypoint]]s for a known [[PoseTopology]], as plain immutable data
   * that stays valid after the frame and the network output are freed.
+  *
+  * @throws IllegalArgumentException
+  *   if `keypoints.size != topology.size`.
   */
 final case class Pose(keypoints: Seq[Keypoint], topology: PoseTopology):
   // The topology is an index scheme over these keypoints, so the two lengths are one fact, not two.
@@ -152,9 +155,10 @@ final case class Pose(keypoints: Seq[Keypoint], topology: PoseTopology):
     * to draw.
     */
   def bones(minScore: Float = DefaultPoseMinScore): Seq[(Point, Point)] =
+    val indexed = keypoints.toIndexedSeq
     topology.edges.collect:
-      case (a, b) if keypoints(a).score >= minScore && keypoints(b).score >= minScore =>
-        (keypoints(a).point, keypoints(b).point)
+      case (a, b) if indexed(a).score >= minScore && indexed(b).score >= minScore =>
+        (indexed(a).point, indexed(b).point)
 
 /** The keypoint confidence the pose helpers treat as "seen" unless told otherwise. A top-level value, not a
   * member of an explicit `Pose` companion, so the case class keeps its synthetic companion.

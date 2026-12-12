@@ -30,6 +30,7 @@ private[vision] final class InFlightGate:
   /** Counts one [[enter]]ed call out, waking any [[drain]] once none are left. */
   def exit(): Unit =
     lock.synchronized:
+      if inFlight <= 0 then throw IllegalStateException("InFlightGate.exit without matching enter")
       inFlight -= 1
       if inFlight == 0 then lock.notifyAll()
 

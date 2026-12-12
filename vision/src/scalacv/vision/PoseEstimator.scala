@@ -80,7 +80,7 @@ object PoseEstimator:
     val shape = TensorShape.validate(output, imageSize)
     // Validate before reshape: a model whose output is not K×(y,x,score) makes `reshape` throw a raw
     // CvException about total-size mismatch. Name it instead, the way FaceDetect names a wrong column count.
-    val expected = k * 3
+    val expected = k.toLong * 3
     if output.total() != expected then
       throw layoutMismatch(
         KeypointLayout.Regression,
@@ -91,12 +91,13 @@ object PoseEstimator:
       shape == Vector(k, 3) || shape == Vector(1, 1, k, 3),
       s"regression requires [K,3] or [1,1,K,3], got ${shape.mkString("[", ",", "]")}"
     )
-    Managed.use(output.reshape(1, k)): flat => // k rows x 3 cols (y, x, score)
-      val row = Array.ofDim[Float](3)
-      val kps = (0 until k).map: i =>
-        flat.get(i, 0, row)
-        Keypoint(topology.names(i), Point(row(1) * imageSize.width, row(0) * imageSize.height), row(2))
-      Pose(kps, topology)
+    Cv.orThrow("PoseEstimator.decode"):
+      Managed.use(output.reshape(1, k)): flat => // k rows x 3 cols (y, x, score)
+        val row = Array.ofDim[Float](3)
+        val kps = (0 until k).map: i =>
+          flat.get(i, 0, row)
+          Keypoint(topology.names(i), Point(row(1) * imageSize.width, row(0) * imageSize.height), row(2))
+        Pose(kps, topology)
 
   /** `[1, K, H, W]` — one heatmap per keypoint; each keypoint is the arg-max of its plane. OpenPose. */
   private def decodeHeatmap(output: Mat, imageSize: Size, topology: PoseTopology): Pose =
@@ -122,19 +123,20 @@ object PoseEstimator:
         KeypointLayout.Heatmap,
         s"the model has $k keypoints but ${topology.names.size} were named."
       )
-    Managed.use(output.reshape(1, k)): flat => // k rows x (h*w) cols
-      val plane = Array.ofDim[Float](h * w)
-      val kps = (0 until k).map: c =>
-        flat.get(c, 0, plane)
-        val (best, score) = argMax(plane)
-        val py = best / w
-        val px = best % w
-        Keypoint(
-          topology.names(c),
-          Point(px.toDouble / w * imageSize.width, py.toDouble / h * imageSize.height),
-          score
-        )
-      Pose(kps, topology)
+    Cv.orThrow("PoseEstimator.decode"):
+      Managed.use(output.reshape(1, k)): flat => // k rows x (h*w) cols
+        val plane = Array.ofDim[Float](h * w)
+        val kps = (0 until k).map: c =>
+          flat.get(c, 0, plane)
+          val (best, score) = argMax(plane)
+          val py = best / w
+          val px = best % w
+          Keypoint(
+            topology.names(c),
+            Point(px.toDouble / w * imageSize.width, py.toDouble / h * imageSize.height),
+            score
+          )
+        Pose(kps, topology)
 
   /** The index of the highest score in `plane` and that score, NaN-safe. */
   private def argMax(plane: Array[Float]): (Int, Float) =

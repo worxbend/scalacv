@@ -17,5 +17,5 @@ private[scalacv] object Causes:
     * `initCause` would throw, yet the original stack trace must still reach whoever logs the error.
     */
   def attaching[E <: Throwable](error: E, cause: Throwable): E =
-    error.addSuppressed(cause)
+    if error ne cause then error.addSuppressed(cause)
     error

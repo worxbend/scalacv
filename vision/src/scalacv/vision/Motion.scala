@@ -211,7 +211,7 @@ object MotionDetector:
     * blobs that survive `minArea`.
     */
   private def measure(mask: Mat, minArea: Int, motionRatio: Double): Motion =
-    val changed = Core.countNonZero(mask)
+    val changed = Cv.orThrow("countNonZero")(Core.countNonZero(mask))
     val total = mask.total()
     val ratio = if total == 0 then 0.0 else changed.toDouble / total
     Motion(ratio >= motionRatio, ratio, Mats.blobs(mask, minArea))
@@ -237,15 +237,18 @@ object MotionDetector:
       gate.locked(rejectIfClosed())
       ChangeMask.requireEightBit(image.mat, "the frame")
       val current = prepare(image.mat)
-      // Every path that installs `current` as the baseline does so as its last step, so any failure here
-      // means this call still owns the frame.
-      Cleanup.releasingOnFailure(current.release()):
+      // Every path that installs `current` as the baseline returns any displaced baseline to release *outside*
+      // `releasingOnFailure(current.release())`: once `current` is installed in `previous`, a failure while
+      // releasing the displaced baseline must not release `current` and poison `previous`.
+      val (motion, displaced) = Cleanup.releasingOnFailure(current.release()):
         val baseline = takeBaseline()
         try
           baseline match
-            case None => installFirstBaseline(current)
+            case None => (Motion.still, installFirstBaseline(current))
             case Some(prev) => compare(prev, current)
         finally gate.exit()
+      displaced.foreach(_.release())
+      motion
 
     /** Counts this call in and takes the baseline out of `previous`, so close cannot free it while absdiff
       * still reads it. `None` on the first frame.
@@ -257,47 +260,49 @@ object MotionDetector:
         previous = None
         prev
 
-    /** The first frame becomes the baseline; kept, not released. A baseline another call installed meanwhile
-      * is displaced and released, outside the lock.
+    /** The first frame becomes the baseline; kept, not released. Any baseline another call installed
+      * meanwhile is returned so the caller releases it outside the lock and outside `current`'s rollback
+      * scope.
       */
-    private def installFirstBaseline(current: Managed[Mat]): Motion =
-      val displaced = gate.locked:
+    private def installFirstBaseline(current: Managed[Mat]): Option[Managed[Mat]] =
+      gate.locked:
         rejectIfClosed()
         val installed = previous
         previous = Some(current)
         installed
-      displaced.foreach(_.release())
-      Motion.still
 
     /** Diffs `current` against the taken baseline, then makes `current` the new baseline. On failure the
       * baseline is put back first.
       */
-    private def compare(prev: Managed[Mat], current: Managed[Mat]): Motion =
+    private def compare(prev: Managed[Mat], current: Managed[Mat]): (Motion, Option[Managed[Mat]]) =
       // absdiff throws CvError.NativeCall when this frame's size or type differs from the baseline.
       val motion = Cleanup.releasingOnFailure(restoreBaseline(prev))(difference(prev.get, current.get))
       // absdiff has returned. Managed.release spends the handle even when it throws, so a failure from here
       // on must not reinstall it as the baseline.
       prev.release()
-      installBaseline(current)
-      motion
+      (motion, installBaseline(current))
 
-    /** Puts a taken baseline back, unless another frame was installed meanwhile. */
-    private def restoreBaseline(prev: Managed[Mat]): Unit =
-      gate.locked:
-        if previous.isEmpty then previous = Some(prev)
-        else prev.release()
-
-    /** This frame is the new baseline — or, once closed, nobody would release it, so it is freed now. A
-      * baseline another call installed meanwhile is displaced and released. Both release outside the lock.
+    /** Puts a taken baseline back, unless another frame was installed meanwhile. Releases any unneeded
+      * baseline outside the lock.
       */
-    private def installBaseline(current: Managed[Mat]): Unit =
-      val displaced = gate.locked:
+    private def restoreBaseline(prev: Managed[Mat]): Unit =
+      val toRelease = gate.locked:
+        if previous.isEmpty then
+          previous = Some(prev)
+          None
+        else Some(prev)
+      toRelease.foreach(_.release())
+
+    /** This frame is the new baseline — or, once closed, nobody would release it, so it is returned for
+      * release. A baseline another call installed meanwhile is returned for release too.
+      */
+    private def installBaseline(current: Managed[Mat]): Option[Managed[Mat]] =
+      gate.locked:
         if closed then Some(current)
         else
           val installed = previous
           previous = Some(current)
           installed
-      displaced.foreach(_.release())
 
     /** The pre-blur kernel. `blurRadius` was validated by the factory, so this cannot throw. */
     private val blurKernel: Size = Preconditions.squareKernel("frameDifference", blurRadius, "blurRadius")

@@ -58,6 +58,7 @@ def fetch_bytes(request, deadline, *, open_url, clock, sleep) -> bytes:
             with open_url(request, timeout=REQUEST_TIMEOUT_SECONDS) as response:
                 return response.read()
         except urllib.error.HTTPError as error:
+            error.close()
             if error.code not in TRANSIENT_HTTP_STATUSES:
                 raise
             failure = error

@@ -1,5 +1,6 @@
 package scalacv
 
+import java.nio.file.Path
 import java.util.NoSuchElementException
 
 import scala.concurrent.duration.FiniteDuration
@@ -234,6 +235,13 @@ object Video:
   /** Opens a file, URL or device path, with [[CaptureOptions.Default]]. */
   def open(source: String): Either[CvError, Managed[VideoCapture]] = open(source, CaptureOptions.Default)
 
+  /** Opens a file at `path`, with [[CaptureOptions.Default]]. */
+  def open(path: Path): Either[CvError, Managed[VideoCapture]] = open(path.toString, CaptureOptions.Default)
+
+  /** Opens a file at `path` with explicit `options`. */
+  def open(path: Path, options: CaptureOptions): Either[CvError, Managed[VideoCapture]] =
+    open(path.toString, options)
+
   /** Opens a file, URL or device path.
     *
     * @param source
@@ -265,8 +273,8 @@ object Video:
   def info(capture: VideoCapture): CaptureInfo =
     require(capture.isOpened, "cannot describe a capture that is not open")
     CaptureInfo(
-      width = capture.get(Videoio.CAP_PROP_FRAME_WIDTH).toInt,
-      height = capture.get(Videoio.CAP_PROP_FRAME_HEIGHT).toInt,
+      width = math.max(0, capture.get(Videoio.CAP_PROP_FRAME_WIDTH).toInt),
+      height = math.max(0, capture.get(Videoio.CAP_PROP_FRAME_HEIGHT).toInt),
       fps = capture.get(Videoio.CAP_PROP_FPS),
       frameCount = math.max(0L, capture.get(Videoio.CAP_PROP_FRAME_COUNT).toLong),
       backendName = capture.getBackendName
@@ -328,6 +336,8 @@ object Video:
     * }
     * }}}
     *
+    * @throws CvError.NativeCall
+    *   if OpenCV fails while decoding or cloning a frame. End-of-stream is not an error and does not throw.
     * @throws IllegalArgumentException
     *   if `attemptsPerFrame` is less than 1, or if `capture` is not open.
     */

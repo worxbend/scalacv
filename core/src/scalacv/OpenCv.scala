@@ -139,7 +139,11 @@ object OpenCv:
                   e
                 )
               val dep = payloadDependency(payload, missing, what, e)
-              if !dependenciesLoaded.add(dep.getName) then throw e
+              if !dependenciesLoaded.add(dep.getName) then
+                throw CvError.NativesMissing(
+                  s"$what needs $missing, which was already loaded from the payload (${dep.getName}) but does not satisfy it",
+                  e
+                )
               // Load the dependency on its own fresh path, then retry the original load — remembering this
               // round's missing soname, so a repeat of it means loading the dependency did not help.
               attempt(() => Loader.loadGlobal(dep.getAbsolutePath), dep.getName, "")
@@ -161,8 +165,8 @@ object OpenCv:
 
     attempt(() => System.load(target.getAbsolutePath), target.getName, "")
 
-  /** The payload file for the `missing` soname, exact name first, then its base name. Absent from the
-    * payload, it throws [[CvError.NativesMissing]] for `what` with `cause` attached.
+  /** The payload file for the `missing` soname. Absent from the payload, it throws [[CvError.NativesMissing]]
+    * for `what` with `cause` attached.
     */
   private def payloadDependency(
       payload: Map[String, File],
@@ -172,7 +176,6 @@ object OpenCv:
   ): File =
     payload
       .get(missing)
-      .orElse(payload.get(baseName(missing)))
       .getOrElse:
         throw CvError.NativesMissing(
           s"""$what needs $missing, which is not in the extracted OpenCV payload.
@@ -238,9 +241,6 @@ object OpenCv:
     Option(message).flatMap: m =>
       LinuxMissing.findFirstMatchIn(m).map(_.group(1)).orElse(MacMissing.findFirstMatchIn(m).map(_.group(1)))
 
-  private def baseName(soname: String): String =
-    soname.split("/").last
-
   /** javacpp hands back a mix of files and directories depending on the resource layout. `root` is the
     * directory the walk started in; libraries that escape it are dropped — see [[withinRoot]].
     */
@@ -269,7 +269,10 @@ object OpenCv:
     root match
       case null => true
       case r =>
-        try f.getCanonicalPath.startsWith(r.getCanonicalPath + File.separator)
+        try
+          val rootPath = r.getCanonicalPath
+          val prefix = if rootPath.endsWith(File.separator) then rootPath else rootPath + File.separator
+          f.getCanonicalPath.startsWith(prefix)
         catch
           case interrupted: Interrupts.InterruptedIo =>
             Interrupts.rethrow(interrupted)

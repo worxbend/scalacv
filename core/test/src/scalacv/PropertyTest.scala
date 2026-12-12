@@ -2,6 +2,7 @@ package scalacv
 
 import scala.util.{Failure, Random, Success, Try, Using}
 
+import org.opencv.core.CvType
 import org.scalacheck.Gen
 import org.scalacheck.Prop.forAll
 
@@ -110,7 +111,7 @@ class PropertyTest extends munit.ScalaCheckSuite:
     forAll(genDims, Gen.choose(0, 1_000_000)): (dims, seed) =>
       val (w, h) = dims
       val out = build(w, h, 3, seed).gray.canny(50, 150)
-      try out.channels == 1
+      try out.channels == 1 && out.mat.depth == CvType.CV_8U && out.width == w && out.height == h
       finally out.close()
 
   property("an integer Nearest upscale followed by an Area downscale is pixel-exact"):

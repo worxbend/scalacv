@@ -351,13 +351,13 @@ class SlamPropertiesTest extends munit.ScalaCheckSuite:
       // Eight appended, three kept: indices 0-4 are tombstones, 5-7 are live. recentExclusion = 1 makes
       // 0-6 searchable, so index 5 is both live and searchable — the oldest survivor.
       assertEquals(d.keyframeCount, 3)
-      val survivor = place(6) // the place stored at index 5
-      try
+      Using.resource(place(6)): survivor =>
         d.detect(survivor) match
           case None => fail("re-showing an identical surviving place must still report a loop")
           case Some(loop) =>
             assertEquals(loop.keyframe, 5, "the identical surviving place is stored at index 5")
-      finally survivor.close()
+      Using.resource(place(1)): evicted =>
+        assertEquals(d.detect(evicted), None, "an evicted place must never be reported")
     finally d.close()
 
   test("close is idempotent and clears the store"):

@@ -4,6 +4,7 @@ import org.scalacheck.Gen
 import org.scalacheck.Prop.forAll
 
 import scalacv.Rejects.rejects
+import scalacv.TestEither.orFail
 
 /** `Face.clippedBox`: the frame clip built on `Rect.intersect`. What it computes is pure `Rect` geometry, so
   * these cases want neither the natives nor the downloaded YuNet model; the half-open case is the off-by-one
@@ -44,16 +45,13 @@ class FaceClipTest extends munit.ScalaCheckSuite:
       Rect(0, 0, 640, 480)
     )
     offFrame.foreach: box =>
-      Faces
-        .at(box)
-        .clippedBox(fw, fh)
-        .foreach: r =>
-          // Image.crop's precondition, restated here so it can be checked without allocating an image.
-          assert(
-            r.x >= 0 && r.y >= 0 && r.x + r.width <= fw && r.y + r.height <= fh,
-            s"$r is not inside ${fw}x$fh"
-          )
-          assert(r.width > 0 && r.height > 0, s"$r is empty, and submat throws on a zero-extent ROI")
+      val r = Faces.at(box).clippedBox(fw, fh).orFail(s"clippedBox for $box")
+      // Image.crop's precondition, restated here so it can be checked without allocating an image.
+      assert(
+        r.x >= 0 && r.y >= 0 && r.x + r.width <= fw && r.y + r.height <= fh,
+        s"$r is not inside ${fw}x$fh"
+      )
+      assert(r.width > 0 && r.height > 0, s"$r is empty, and submat throws on a zero-extent ROI")
 
   test("Face.clippedBox does not wrap on a box whose right edge overflows Int"):
     // The decode rounds the model's floats into Ints, so a degenerate detection can land Int.MaxValue in x

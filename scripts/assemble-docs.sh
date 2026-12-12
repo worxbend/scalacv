@@ -36,10 +36,11 @@ if bad="$(grep -rnE '^:::(note|tip|info|warning|danger|caution)[[:space:]]+[^[]'
 fi
 echo "   all admonition titles use the bracket form."
 
+resolve_pathref() { ./mill show "$1" | tr -d '"' | sed -E 's/^q?ref:[^:]*:[^:]*://'; }
+
 echo "==> mdoc: type-check and splice every Scala snippet"
-./mill show docs.mdoc >/dev/null
-MDOC_OUT="$(find out/docs -type d -name site | head -1)"
-[ -n "$MDOC_OUT" ] || { echo "mdoc output dir not found" >&2; exit 1; }
+MDOC_OUT="$(resolve_pathref docs.mdoc)"
+[ -n "$MDOC_OUT" ] && [ -d "$MDOC_OUT" ] || { echo "mdoc output dir not found" >&2; exit 1; }
 
 # Scaladoc lives in static/api/ — outside Docusaurus's router — so onBrokenLinks can't resolve
 # `/api/...` links and would flag every one as broken. The `pathname://` protocol tells Docusaurus
@@ -52,6 +53,7 @@ mkdir -p "$DOCS"
 # Wipe previously generated pages (but keep nothing hand-written here — the dir is fully generated).
 # Both extensions: guides are .md, the landing page is .mdx (see below).
 find "$DOCS" -maxdepth 1 \( -name '*.md' -o -name '*.mdx' \) -delete
+shopt -s nullglob
 for f in "$MDOC_OUT"/*.md; do
   base="$(basename "$f")"
   case "$base" in
@@ -75,9 +77,8 @@ echo "==> Scaladoc -> $API (unified core+vision+graphs at /core, zio at /zio)"
 # the content's /api/core/scalacv/*.html links to vision/graphs types (FaceRecognizer, Color, …)
 # resolve. `docJar` emits <module>/docJar.dest/out.jar (not a *-javadoc.jar), so resolve the path
 # from Mill rather than globbing a name.
-resolve_jar() { ./mill show "$1.docJar" | tr -d '"' | sed 's/^ref:v0:[0-9a-f]*://'; }
-CORE_JAR="$(resolve_jar apidocs)"
-ZIO_JAR="$(resolve_jar zio)"
+CORE_JAR="$(resolve_pathref apidocs.docJar)"
+ZIO_JAR="$(resolve_pathref zio.docJar)"
 rm -rf "$API"
 mkdir -p "$API/core" "$API/zio"
 unzip -o -q "$CORE_JAR" -d "$API/core"

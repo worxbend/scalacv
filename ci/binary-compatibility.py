@@ -25,13 +25,14 @@ VERSION = "0.23.1"
 SHA256 = "f2300a8531b68e25b678247874a1eae13a07d6842a4a1236845481fc90c5c6c7"
 
 
-def run(*args, cwd=ROOT, **kwargs):
-    return subprocess.run([str(a) for a in args], cwd=cwd, check=True, **kwargs)
+def run(*args, cwd=ROOT, timeout=600, **kwargs):
+    return subprocess.run([str(a) for a in args], cwd=cwd, check=True, timeout=timeout, **kwargs)
 
 
 def checker(work):
     jar = work / "japicmp.jar"
-    run("curl", "--fail", "--location", "--retry", "3", "--output", jar,
+    run("curl", "--fail", "--location", "--retry", "3", "--connect-timeout", "15", "--max-time", "120",
+        "--output", jar,
         f"{CENTRAL}/com/github/siom79/japicmp/japicmp/{VERSION}/"
         f"japicmp-{VERSION}-jar-with-dependencies.jar")
     actual = hashlib.sha256(jar.read_bytes()).hexdigest()

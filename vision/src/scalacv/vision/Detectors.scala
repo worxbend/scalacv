@@ -141,14 +141,19 @@ object Aruco:
             // detectMarkers fills this with one freshly allocated 1x4 CV_32FC2 Mat per marker, all of
             // them ours to free.
             val corners = ArrayList[Mat]()
-            Cleanup.releasingAfter(Cleanup.releaseAll(corners.asScala)(_.release())):
+            Cleanup.releasingEachAfter(corners.asScala)(m => if m != null then m.release()):
               Cv.orThrow("ArucoDetector.detectMarkers")(detector.detectMarkers(mat, corners, ids))
               val quads = corners.asScala.toSeq
-              (0 until ids.rows).iterator
-                .map: i =>
-                  val corner = quads.lift(i).fold(Seq.empty[Point])(DetectorQuads.first)
-                  ArucoMarker(ids.get(i, 0)(0).toInt, corner)
-                .toSeq
+              if ids.cols < 1 then Seq.empty
+              else
+                (0 until ids.rows).iterator
+                  .flatMap: i =>
+                    Option(ids.get(i, 0))
+                      .filter(_.nonEmpty)
+                      .map: cell =>
+                        val corner = quads.lift(i).fold(Seq.empty[Point])(DetectorQuads.first)
+                        ArucoMarker(cell(0).toInt, corner)
+                  .toSeq
 
   /** Renders marker `id` from `dictionary` as a `sizePixels` x `sizePixels` 8-bit single-channel image.
     *
@@ -214,6 +219,7 @@ private object DetectorQuads:
         else for r <- 0 until m.rows; c <- 0 until m.cols; v <- m.get(r, c) yield v
       scalars
         .grouped(2)
+        .filter(_.sizeIs == 2)
         .map(v => Point(v(0), v(1)))
         .toSeq
         .grouped(4)

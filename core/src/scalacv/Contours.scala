@@ -57,8 +57,11 @@ final case class Contour(points: Seq[Point]):
     * area is measured between the *centres* of the boundary pixels, so a filled 100x50 rectangle drawn into a
     * Mat reports 99 x 49 = 4851. Always non-negative — the signed variant is deliberately not exposed, since
     * its sign reports point ordering rather than anything about the shape.
+    * @throws IllegalArgumentException
+    *   if a point is NaN or infinite.
     */
   lazy val area: Double =
+    requireFinitePoints("area")
     if isEmpty then 0.0
     else withPoint2fMat(m => Cv.orThrow("contourArea")(Imgproc.contourArea(m)))
 
@@ -66,16 +69,24 @@ final case class Contour(points: Seq[Point]):
     *
     * Closed is the only sensible default for something `findContours` produced: those are always closed
     * curves, and asking for the open length of one silently drops the final edge.
+    *
+    * @throws IllegalArgumentException
+    *   if a point is NaN or infinite.
     */
   lazy val perimeter: Double =
+    requireFinitePoints("perimeter")
     if isEmpty then 0.0
     else withPoint2fMat(m => Cv.orThrow("arcLength")(Imgproc.arcLength(m, true)))
 
   /** The centroid (centre of mass) from image moments, or `None` where it is undefined: an empty contour, or
     * a zero-area one (`m00 == 0` — a single point or a collinear run) where the division would be by zero.
     * `Moments` is plain data (public `double` fields, no native handle), so nothing to free here.
+    *
+    * @throws IllegalArgumentException
+    *   if a point is NaN or infinite.
     */
   lazy val centroid: Option[Point] =
+    requireFinitePoints("centroid")
     if isEmpty then None
     else
       withPoint2fMat: m =>
@@ -146,10 +157,12 @@ final case class Contour(points: Seq[Point]):
     * right default for a `findContours` result.
     *
     * @throws IllegalArgumentException
-    *   if `epsilon` is negative.
+    *   if `epsilon` is negative or non-finite, or if a point is NaN or infinite.
     */
   def approx(epsilon: Double, closed: Boolean = true): Contour =
+    require(epsilon.isFinite, s"approx epsilon must be finite, got $epsilon")
     require(epsilon >= 0, s"approx epsilon cannot be negative, got $epsilon")
+    requireFinitePoints("approx")
     if isEmpty then this
     else
       withPoint2fMat: src =>

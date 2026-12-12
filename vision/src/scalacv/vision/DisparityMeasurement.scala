@@ -78,13 +78,14 @@ final class DisparityMeasurement private (
     *   if OpenCV cannot convert the pixels.
     */
   def visualize(maxDisparityPixels: Double): Image =
+    val scale = 255.0 / maxDisparityPixels
     require(
-      maxDisparityPixels.isFinite && maxDisparityPixels > 0,
+      maxDisparityPixels.isFinite && maxDisparityPixels > 0 && scale.isFinite,
       s"display scale must be finite and positive, got $maxDisparityPixels"
     )
     Image.wrap(
       Mats.produce("DisparityMeasurement.visualize")(
-        values.get.convertTo(_, CvType.CV_8U, 255.0 / maxDisparityPixels)
+        values.get.convertTo(_, CvType.CV_8U, scale)
       )
     )
 

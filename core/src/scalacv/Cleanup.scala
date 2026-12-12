@@ -100,7 +100,12 @@ private[scalacv] object Cleanup:
   def releasingEachAfter[A, B](items: => IterableOnce[A])(release: A => Unit)(body: => B): B =
     val result =
       try body
-      catch case thrown: Throwable => throw releaseEach(items, Some(thrown))(release).getOrElse(thrown)
+      catch
+        case thrown: Throwable =>
+          val snapshot =
+            try items
+            catch case itemsFailure: Throwable => throw preferFailure(thrown, itemsFailure)
+          throw releaseEach(snapshot, Some(thrown))(release).getOrElse(thrown)
     releaseAll(items)(release)
     result
 

@@ -33,7 +33,7 @@ object GestureRecognizer:
       pose.topology.size == PoseTopology.Hand21.size,
       s"gesture recognition needs a Hand21 pose (21 landmarks), got ${pose.topology.size}"
     )
-    val kp = pose.keypoints
+    val kp = pose.keypoints.toIndexedSeq
     val wrist = kp(PoseTopology.Hand21Wrist).point
 
     // A finger is extended when its tip sits farther from the wrist than its middle joint — orientation

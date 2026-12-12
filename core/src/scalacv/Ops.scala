@@ -54,8 +54,9 @@ extension (self: Mat)
     * `border` may not be `BorderType.Wrap` — see [[BorderType.requireFilterSupport]].
     *
     * @throws IllegalArgumentException
-    *   if `kernel` is neither `Size(0, 0)` nor positive and odd in both extents, if it is zero with no
-    *   positive `sigmaX` to derive it from, or if `border` is `BorderType.Wrap`.
+    *   if `kernel` is neither `Size(0, 0)` nor positive and odd in both extents, if `sigmaX` or `sigmaY` is
+    *   not finite, if `kernel` is zero with no positive `sigmaX` to derive it from, or if `border` is
+    *   `BorderType.Wrap`.
     */
   def gaussianBlur(
       kernel: Size,
@@ -68,6 +69,10 @@ extension (self: Mat)
       border: BorderType = BorderType.Reflect101
   ): Managed[Mat] =
     Preconditions.requireOddKernelOrSigmaDerived("gaussianBlur", kernel)
+    require(
+      sigmaX.isFinite && sigmaY.isFinite,
+      s"gaussianBlur sigmas must be finite, got sigmaX=$sigmaX sigmaY=$sigmaY"
+    )
     // `.toInt`, as `requireOddKernel` truncates: `Size(0.5, 0.5)` is positive as a Double and a 0x0 kernel
     // natively.
     require(
@@ -249,15 +254,22 @@ extension (self: Mat)
     * rule would be wrong for one of them.
     *
     * @throws IllegalArgumentException
-    *   if `fx` or `fy` is not finite and positive, or if they would shrink this Mat to an empty size.
+    *   if `fx` or `fy` is not finite and positive, or if they would scale this Mat to an empty size or beyond
+    *   `Int.MaxValue` pixels in either extent.
     */
   def scaled(fx: Double, fy: Double, interpolation: Interpolation = Interpolation.Linear): Managed[Mat] =
     require(
       fx.isFinite && fy.isFinite && fx > 0 && fy > 0,
       s"scaled needs finite, positive factors, got fx=$fx fy=$fy"
     )
-    val w = math.rint(self.cols * fx).toInt
-    val h = math.rint(self.rows * fy).toInt
+    val rw = math.rint(self.cols * fx)
+    val rh = math.rint(self.rows * fy)
+    require(
+      rw <= Int.MaxValue && rh <= Int.MaxValue,
+      s"scaled by fx=$fx fy=$fy turns ${self.cols}x${self.rows} into ${rw}x$rh, which exceeds Int.MaxValue"
+    )
+    val w = rw.toInt
+    val h = rh.toInt
     require(
       w > 0 && h > 0,
       s"scaled by fx=$fx fy=$fy shrinks ${self.cols}x${self.rows} to ${w}x$h, which is empty"
@@ -509,15 +521,23 @@ extension (self: Mat)
 
   /** Inpaints the region under `mask` (`CV_8UC1`, non-zero = repair) from its surroundings — remove a
     * scratch, an object, or a watermark. `mask` is borrowed.
+    *
+    * @throws IllegalArgumentException
+    *   if `radius` is not finite and positive.
     */
   def inpaint(mask: Mat, radius: Double = 3.0): Managed[Mat] =
+    require(radius.isFinite && radius > 0, s"inpaint radius must be finite and positive, got $radius")
     Mats.produce("inpaint")(Photo.inpaint(self, mask, _, radius, Photo.INPAINT_TELEA))
 
   /** Seamlessly clones this image (the foreground object) into `background` at `center`, blending gradients
     * so the paste is invisible (Poisson editing). `mask` (`CV_8UC1`) marks the object; `background` and
     * `mask` are borrowed. The result is `background`-sized.
+    *
+    * @throws IllegalArgumentException
+    *   if `center` is not finite or exceeds `Int` range.
     */
   def seamlessCloneInto(background: Mat, mask: Mat, center: Point): Managed[Mat] =
+    Preconditions.requireRasterPoint("seamlessCloneInto", "center", center)
     Mats.produce("seamlessClone")(
       Photo.seamlessClone(self, background, mask, center.toCv, _, Photo.NORMAL_CLONE)
     )

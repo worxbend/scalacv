@@ -1,6 +1,6 @@
 package scalacv.zio
 
-import java.util.concurrent.atomic.{AtomicInteger, AtomicReference}
+import java.util.concurrent.atomic.{AtomicBoolean, AtomicInteger, AtomicReference}
 import java.util.concurrent.{ConcurrentLinkedQueue, CountDownLatch, TimeUnit}
 
 import scala.jdk.CollectionConverters.*
@@ -17,21 +17,21 @@ object OwnershipSpec extends ZIOSpecDefault:
 
   // Real native decode buffer / clone path, deterministic source, injected decoder fault and dropped reads.
   private final class Capture(failAt: Option[Int], dropAt: Set[Int] = Set.empty) extends VideoCapture:
-    private var reads = 0
-    private var mode = true
+    private val reads = new AtomicInteger(0)
+    private val mode = new AtomicBoolean(true)
     val restoredOn = new AtomicReference[String]("")
     override def isOpened: Boolean = true
-    override def getExceptionMode: Boolean = mode
+    override def getExceptionMode: Boolean = mode.get
     override def setExceptionMode(value: Boolean): Unit =
-      mode = value
+      mode.set(value)
       if value then restoredOn.set(Thread.currentThread().getName)
     override def read(target: Mat): Boolean =
-      reads += 1
-      if failAt.contains(reads) then throw IllegalStateException("decode")
-      if reads > 4 || dropAt.contains(reads) then false
+      val current = reads.incrementAndGet()
+      if failAt.contains(current) then throw IllegalStateException("decode")
+      if current > 4 || dropAt.contains(current) then false
       else
         target.create(8, 8, CvType.CV_8UC1)
-        Mats.fill(target, Scalar(reads.toDouble))
+        Mats.fill(target, Scalar(current.toDouble))
         true
 
   private def capture(failAt: Option[Int]): ZIO[Scope, Throwable, Capture] =

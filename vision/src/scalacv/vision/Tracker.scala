@@ -53,14 +53,6 @@ final class Tracker private (private val handle: Managed[CvTracker], kind: Track
     */
   private val MinMilSide = 5
 
-  /** `x + width` and `y + height` taken in `Long`, so a `Rect` with an `Int.MaxValue` extent — which the type
-    * admits — cannot wrap to a negative far edge and pass as "inside". A member of the class, not the
-    * companion: a companion-private helper called from here would compile to a mangled public accessor and
-    * show up on the JVM-visible surface.
-    */
-  private def farEdgeFits(box: Rect): Boolean =
-    box.x.toLong + box.width <= Int.MaxValue && box.y.toLong + box.height <= Int.MaxValue
-
   /** Starts tracking the object inside `box` in `image`. May be called again to re-seed on a fresh box.
     *
     * A box may extend past the image (the algorithms clip it, or MIL reports a `CvError.NativeCall`), but its
@@ -79,7 +71,7 @@ final class Tracker private (private val handle: Managed[CvTracker], kind: Track
     *   if the native tracker rejects the frame or the box.
     */
   def init(image: Image, box: Rect): Unit =
-    require(farEdgeFits(box), s"Tracker.init $box has a far edge beyond Int.MaxValue")
+    Preconditions.requireRasterRect("Tracker.init", box)
     require(
       kind != TrackerKind.Mil || (box.width >= MinMilSide && box.height >= MinMilSide),
       s"MIL needs a box at least ${MinMilSide}x$MinMilSide, got $box"

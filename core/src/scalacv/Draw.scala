@@ -130,7 +130,8 @@ extension (mat: Mat)
     *   the line is. OpenCV's own default is `0.1`.
     *
     * @throws IllegalArgumentException
-    *   if the receiver Mat is empty, or `from` or `to` is not finite or exceeds `Int` range.
+    *   if the receiver Mat is empty, `from` or `to` is not finite or exceeds `Int` range, or `tipLength` is
+    *   not finite and non-negative.
     */
   def drawArrow(
       from: Point,
@@ -143,6 +144,10 @@ extension (mat: Mat)
     Preconditions.requireNonEmpty("drawArrow", mat)
     Preconditions.requireRasterPoint("drawArrow", "from", from)
     Preconditions.requireRasterPoint("drawArrow", "to", to)
+    require(
+      tipLength.isFinite && tipLength >= 0,
+      s"drawArrow tipLength must be finite and >= 0, got $tipLength"
+    )
     Cv.orThrow("arrowedLine")(
       // The 8-argument overload is the only one that reaches tipLength; `0` is the shift,
       // which this API does not expose.

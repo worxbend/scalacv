@@ -139,6 +139,7 @@ object Obstacles:
     * (a thin diagonal obstacle, say) does not dilute it.
     */
   private def meanNearness(disparity: Mat, mask: Mat, region: Rect): Double =
-    val roi = region.toCv
-    Managed.use(disparity.submat(roi)): patch =>
-      Managed.use(mask.submat(roi))(regionMask => Core.mean(patch, regionMask).`val`(0) / 255.0)
+    Cv.orThrow("Obstacles.fromDisparity"):
+      val roi = region.toCv
+      Managed.use(disparity.submat(roi)): patch =>
+        Managed.use(mask.submat(roi))(regionMask => Core.mean(patch, regionMask).`val`(0) / 255.0)

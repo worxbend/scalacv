@@ -146,6 +146,7 @@ object Models:
           val prepared: Either[CvError, Path] =
             try Right(Files.createDirectories(into))
             catch
+              case interrupted: Interrupts.InterruptedIo => Interrupts.rethrowAsInterrupted(interrupted)
               case e: Exception =>
                 Left(
                   CvError.LoadFailed(
@@ -332,7 +333,7 @@ object Models:
           .map(_ => ModelCache.publish(tmp, target))
     catch
       case interrupted: InterruptedException => Interrupts.rethrow(interrupted)
-      case interrupted: ClosedByInterruptException => Interrupts.rethrowAsInterrupted(interrupted)
+      case interrupted: Interrupts.InterruptedIo => Interrupts.rethrowAsInterrupted(interrupted)
       case e: Exception => Left(CvError.LoadFailed(url, Causes.describe(e)))
 
   /** Streams one URL onto `tmp`. `http(s)` goes through a timeout-bounded [[HttpClient]] so a stalled mirror

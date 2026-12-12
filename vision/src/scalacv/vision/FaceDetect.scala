@@ -231,6 +231,11 @@ object FaceDetect:
     // OpenCV takes the input size in whole pixels, so the check is on the truncated extents: Size(0.5, 0.5)
     // is positive as Doubles and 0x0 to the detector.
     require(
+      inputSize.width.isFinite && inputSize.height.isFinite &&
+        inputSize.width <= Int.MaxValue && inputSize.height <= Int.MaxValue,
+      s"FaceDetectorYN needs a finite input size within Int range, got $inputSize"
+    )
+    require(
       inputSize.width.toInt > 0 && inputSize.height.toInt > 0,
       s"FaceDetectorYN needs an input size of at least one pixel each way, got " +
         s"${inputSize.width.toInt}x${inputSize.height.toInt} after truncation"
@@ -330,10 +335,10 @@ object FaceDetect:
     *   finite, non-negative extent.
     */
   private[vision] def decodeFaces(faces: Mat): Seq[Face] =
-    if faces.cols != ResultColumns || faces.depth() != CvType.CV_32F then
+    if faces.cols != ResultColumns || faces.`type`() != CvType.CV_32FC1 then
       throw internal.ModelOutput.mismatch(
         "decoding the FaceDetectorYN result",
-        s"expected $ResultColumns CV_32F columns (x, y, w, h, 5 landmark pairs, score) but the model " +
+        s"expected $ResultColumns CV_32FC1 columns (x, y, w, h, 5 landmark pairs, score) but the model " +
           s"produced ${faces.cols} of ${CvType.typeToString(faces.`type`())}.",
         "YuNet"
       )

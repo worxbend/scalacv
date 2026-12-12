@@ -46,7 +46,7 @@ private[zio] def nativeFinalizer(close: => Unit): UIO[Unit] =
   // A fresh, joined fiber also makes the executor shift effective when the calling fiber is already
   // interrupted (ZIO can elide yielding while unwinding that fiber). It cannot be abandoned: joining
   // and the finalizer itself are masked. Daemon scope avoids inheriting the interrupted parent's scope.
-  ZIO.attemptBlocking(close).orDie.uninterruptible.forkDaemon.flatMap(_.join).uninterruptible
+  ZIO.succeedBlocking(close).forkDaemon.flatMap(_.join).uninterruptible
 
 /** Releases `a` through its [[Releasable]] as a [[nativeFinalizer]]. */
 private def releaseNative[A](a: A)(using r: Releasable[A]): UIO[Unit] = nativeFinalizer(r.release(a))
@@ -120,12 +120,13 @@ def readImage(path: Path, flags: ImreadFlags): IO[CvError, Image] =
 
 /** Acquires an [[Image]] into the current `Scope`: read on acquire, closed when the scope ends — on success,
   * failure, and interruption, which the synchronous `Image.reading` cannot promise once an interrupt is in
-  * play. Its failure is the typed [[CvError]] from the read.
+  * play. Its failure is the typed [[CvError]] from the read. The scope also owns moved descendants and
+  * `.copy` branches produced from the acquired image unless detached with `.detach`.
   *
   * {{{
   * ZIO.scoped {
   *   imageScoped("photo.jpg").flatMap { img =>
-  *     ZIO.blocking(fromCv(img.gray.canny(80, 160).write("edges.png")))
+  *     ZIO.blocking(fromCv(Cv.attempt("edges")(img.gray.canny(80, 160).write("edges.png")).flatten))
   *   }
   * }
   * }}}
@@ -148,7 +149,7 @@ private def scopedImage(read: IO[CvError, Image]): ZIO[Scope, CvError, Image] =
       read.map { image =>
         // Populate before registering: an already closed ZIO scope runs its finalizer immediately.
         val scope = new Image.Scope
-        (scope, scope.own(image))
+        Cleanup.releasingOnFailure(image.close())((scope, scope.own(image)))
       }
     ) { case (scope, _) => nativeFinalizer(scope.close()) }
     .map((_, image) => image)
@@ -274,14 +275,13 @@ private def requireOpen(capture: VideoCapture): ZStream[Any, CvError, Nothing] =
   * ==Interruption cannot cut a read short==
   *
   * The read runs on the blocking pool, so a source that stops delivering pins a blocking thread rather than a
-  * compute one. It is wrapped in `attemptBlockingInterrupt`, but that only delivers a JVM
-  * `Thread.interrupt()` — which a thread parked inside OpenCV's native code never observes. So interrupting
-  * the stream, or closing the scope around it, does not take effect until the in-flight `capture.read`
-  * returns on its own; until then the buffer `Mat`, the exception-mode restore, and any enclosing `Scope` all
-  * stay pending. Bounding that is the source's job, not the stream's: open the capture with
-  * `CaptureOptions.withTimeout` on a backend that honours `CAP_PROP_READ_TIMEOUT_MSEC` (FFMPEG, GStreamer —
-  * V4L2, AVFoundation and the built-in MJPEG reader ignore it), which [[captureScoped]] takes as its
-  * `options`.
+  * compute one. It uses `attemptBlocking`, because a thread parked inside OpenCV's native code never observes
+  * a JVM `Thread.interrupt()` anyway. So interrupting the stream, or closing the scope around it, does not
+  * take effect until the in-flight `capture.read` returns on its own; until then the buffer `Mat`, the
+  * exception-mode restore, and any enclosing `Scope` all stay pending. Bounding that is the source's job, not
+  * the stream's: open the capture with `CaptureOptions.withTimeout` on a backend that honours
+  * `CAP_PROP_READ_TIMEOUT_MSEC` (FFMPEG, GStreamer — V4L2, AVFoundation and the built-in MJPEG reader ignore
+  * it), which [[captureScoped]] takes as its `options`.
   *
   * @param attemptsPerFrame
   *   how many consecutive failed `read()` calls end the stream; see `Video.frames`. `1` — the default — is
@@ -299,7 +299,7 @@ def frameStream(
     )
     .flatMap: source =>
       // `.some` maps a `None` frame to a `None` failure, which ends the stream without an error.
-      ZStream.repeatZIOOption(ZIO.attemptBlockingInterrupt(source.nextFrame()).some)
+      ZStream.repeatZIOOption(ZIO.attemptBlocking(source.nextFrame()).some)
 
 /** Low-level caller-owned clones. Every emitted handle must be released by the caller, including values
   * discarded by filtering, buffering, failed consumers or interruption before adoption. Arbitrary stream

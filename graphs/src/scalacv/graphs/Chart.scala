@@ -23,6 +23,9 @@ object Chart:
   /** Pixels between histogram bars, so adjacent bins stay distinguishable. */
   private val HistogramBarGap = 1
 
+  /** Fade factor applied to the shaded region under an area chart's line. */
+  private val AreaFillFade = 0.7
+
   // Scale before subtraction when the finite endpoints span more than Double.MaxValue.
   private def fraction(v: Double, lo: Double, hi: Double): Double =
     val span = hi - lo
@@ -177,7 +180,7 @@ object Chart:
         .polyline(top)
         .strokeColor(color)
         .strokeWidth(strokeWidth)
-        .under(Picture.polygon(filled).fillColor(color.fadeOut(0.7)).noStroke)
+        .under(Picture.polygon(filled).fillColor(color.fadeOut(AreaFillFade)).noStroke)
 
   /** A pie chart of `values` (their proportions), coloured from `palette` and cycling it if short.
     *

@@ -60,6 +60,9 @@ private[graphs] final case class StylePatch(
 
 /** A stroke dash pattern — alternating on/off run lengths in pixels. OpenCV has no dashed line, so
   * [[Picture]] draws them by hand from this.
+  *
+  * @throws IllegalArgumentException
+  *   if `on` or `off` is not positive.
   */
 final case class Dash(on: Int, off: Int):
   require(on > 0 && off > 0, s"dash lengths must be positive, got on=$on off=$off")
@@ -121,10 +124,14 @@ final case class Bounds(minX: Double, minY: Double, maxX: Double, maxY: Double):
   def height: Double = maxY - minY
 
   /** The x coordinate of the centre. */
-  def centerX: Double = (minX + maxX) / 2
+  def centerX: Double =
+    val sum = minX + maxX
+    if sum.isFinite then sum / 2 else minX / 2 + maxX / 2
 
   /** The y coordinate of the centre. */
-  def centerY: Double = (minY + maxY) / 2
+  def centerY: Double =
+    val sum = minY + maxY
+    if sum.isFinite then sum / 2 else minY / 2 + maxY / 2
 
   /** The smallest box enclosing both this and `other`. */
   def union(other: Bounds): Bounds =
@@ -346,7 +353,8 @@ object Picture:
     * like any polygon (it is drawn as a fine polyline, which keeps the styling uniform).
     *
     * @throws IllegalArgumentException
-    *   if `segments` is not positive, a radius is negative or not finite, or an angle is not finite.
+    *   if `center` is not finite, `segments` is not positive, a radius is negative or not finite, or an angle
+    *   is not finite.
     */
   def ellipse(center: Point, rx: Double, ry: Double, rotation: Double = 0, segments: Int = 64): Picture =
     polygon(ellipsePoints(center, rx, ry, rotation, 0, 360, segments))
@@ -354,7 +362,8 @@ object Picture:
   /** An open elliptical arc from `startDegrees` to `endDegrees` (clockwise, since y is down).
     *
     * @throws IllegalArgumentException
-    *   if `segments` is not positive, a radius is negative or not finite, or an angle is not finite.
+    *   if `center` is not finite, `segments` is not positive, a radius is negative or not finite, or an angle
+    *   is not finite.
     */
   def arc(
       center: Point,
@@ -370,7 +379,8 @@ object Picture:
   /** A filled pie slice: the arc from `startDegrees` to `endDegrees` closed back through the centre.
     *
     * @throws IllegalArgumentException
-    *   if `segments` is not positive, a radius is negative or not finite, or an angle is not finite.
+    *   if `center` is not finite, `segments` is not positive, a radius is negative or not finite, or an angle
+    *   is not finite.
     */
   def sector(
       center: Point,

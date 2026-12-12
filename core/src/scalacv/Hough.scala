@@ -87,7 +87,9 @@ extension (mat: Mat)
     * @param maxTheta
     *   upper bound on the reported angle, in radians.
     * @throws IllegalArgumentException
-    *   if the receiver is not a non-empty 8-bit single-channel image.
+    *   if the receiver is not a non-empty 8-bit single-channel image, if `threshold`, `rho`, or `theta` is
+    *   not positive (and finite), if `srn` or `stn` is negative or non-finite, or if `minTheta > maxTheta` or
+    *   either angle bound is non-finite.
     */
   def houghLines(
       threshold: Int,
@@ -99,6 +101,7 @@ extension (mat: Mat)
       maxTheta: Double = math.Pi
   ): Seq[PolarLine] =
     Preconditions.requireGray8("houghLines", mat)
+    Hough.requireStandard("houghLines", threshold, rho, theta, srn, stn, minTheta, maxTheta)
     Hough.decoding("houghLines"): out =>
       Imgproc.HoughLines(mat, out, rho, theta, threshold, srn, stn, minTheta, maxTheta)
       Hough.rows(out)(v => PolarLine(v(0), v(1)))
@@ -116,7 +119,8 @@ extension (mat: Mat)
     * @param maxLineGap
     *   largest gap, in pixels, that will still be bridged into one segment.
     * @throws IllegalArgumentException
-    *   if the receiver is not a non-empty 8-bit single-channel image.
+    *   if the receiver is not a non-empty 8-bit single-channel image, if `threshold`, `rho`, or `theta` is
+    *   not positive (and finite), or if `minLineLength` or `maxLineGap` is negative or non-finite.
     */
   def houghLinesP(
       threshold: Int,
@@ -126,6 +130,7 @@ extension (mat: Mat)
       maxLineGap: Double = 0.0
   ): Seq[Segment] =
     Preconditions.requireGray8("houghLinesP", mat)
+    Hough.requireProbabilistic("houghLinesP", threshold, rho, theta, minLineLength, maxLineGap)
     Hough.decoding("houghLinesP"): out =>
       Imgproc.HoughLinesP(mat, out, rho, theta, threshold, minLineLength, maxLineGap)
       // CV_32SC4: these doubles are widened int32s, so toInt is exact rather than a rounding choice.
@@ -134,7 +139,9 @@ extension (mat: Mat)
   /** As [[houghLines]], but keeps each line's accumulator score.
     *
     * @throws IllegalArgumentException
-    *   if the receiver is not a non-empty 8-bit single-channel image.
+    *   if the receiver is not a non-empty 8-bit single-channel image, if `threshold`, `rho`, or `theta` is
+    *   not positive (and finite), if `srn` or `stn` is negative or non-finite, or if `minTheta > maxTheta` or
+    *   either angle bound is non-finite.
     */
   def houghLinesWithAccumulator(
       threshold: Int,
@@ -146,12 +153,54 @@ extension (mat: Mat)
       maxTheta: Double = math.Pi
   ): Seq[PolarLineWithVotes] =
     Preconditions.requireGray8("houghLinesWithAccumulator", mat)
+    Hough.requireStandard("houghLinesWithAccumulator", threshold, rho, theta, srn, stn, minTheta, maxTheta)
     Hough.decoding("houghLinesWithAccumulator"): out =>
       Imgproc.HoughLinesWithAccumulator(mat, out, rho, theta, threshold, srn, stn, minTheta, maxTheta)
       Hough.rows(out)(v => PolarLineWithVotes(v(0), v(1), v(2).toInt))
 
 /** Shared plumbing for the three transforms. Not part of the public API. */
 private object Hough:
+
+  private def requireCommon(op: String, threshold: Int, rho: Double, theta: Double): Unit =
+    require(threshold > 0, s"$op threshold must be > 0, got $threshold")
+    require(rho.isFinite && rho > 0, s"$op rho must be finite and > 0, got $rho")
+    require(theta.isFinite && theta > 0, s"$op theta must be finite and > 0, got $theta")
+
+  def requireStandard(
+      op: String,
+      threshold: Int,
+      rho: Double,
+      theta: Double,
+      srn: Double,
+      stn: Double,
+      minTheta: Double,
+      maxTheta: Double
+  ): Unit =
+    requireCommon(op, threshold, rho, theta)
+    require(srn.isFinite && srn >= 0, s"$op srn must be finite and >= 0, got $srn")
+    require(stn.isFinite && stn >= 0, s"$op stn must be finite and >= 0, got $stn")
+    require(
+      minTheta.isFinite && maxTheta.isFinite && minTheta <= maxTheta,
+      s"$op requires finite minTheta <= maxTheta, got minTheta=$minTheta maxTheta=$maxTheta"
+    )
+
+  def requireProbabilistic(
+      op: String,
+      threshold: Int,
+      rho: Double,
+      theta: Double,
+      minLineLength: Double,
+      maxLineGap: Double
+  ): Unit =
+    requireCommon(op, threshold, rho, theta)
+    require(
+      minLineLength.isFinite && minLineLength >= 0,
+      s"$op minLineLength must be finite and >= 0, got $minLineLength"
+    )
+    require(
+      maxLineGap.isFinite && maxLineGap >= 0,
+      s"$op maxLineGap must be finite and >= 0, got $maxLineGap"
+    )
 
   /** Runs `f` against a fresh output Mat and guarantees the Mat is freed.
     *

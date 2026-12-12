@@ -24,7 +24,7 @@ object BackgroundEffect:
     * borrowed and must share the image size; `fg` and `bg` are `CV_8UC3`, `mask` is `CV_8UC1`. Returns a new
     * owned `CV_8UC3` Mat.
     */
-  private[vision] def alphaBlend(fg: Mat, bg: Mat, mask: Mat, feather: Int): Managed[Mat] =
+  private def requireCompositeInputs(fg: Mat, mask: Mat, feather: Int): Size =
     require(
       mask.rows == fg.rows && mask.cols == fg.cols,
       s"the mask (${mask.cols}x${mask.rows}) must match the image (${fg.cols}x${fg.rows})"
@@ -35,22 +35,25 @@ object BackgroundEffect:
       mask.depth() == CvType.CV_8U && mask.channels() == 1,
       s"the mask must be CV_8UC1, got ${CvType.typeToString(mask.`type`())}"
     )
-    require(
-      bg.rows == fg.rows && bg.cols == fg.cols,
-      s"the background (${bg.cols}x${bg.rows}) must match the image (${fg.cols}x${fg.rows})"
-    )
     // Checked here rather than left to the float blend: a 16-bit image would convert, blend and saturate
     // back to 8-bit without complaint, and a grey or BGRA one dies on the 3-channel multiply.
     require(
       fg.`type`() == CvType.CV_8UC3,
       s"the image must be CV_8UC3, got ${CvType.typeToString(fg.`type`())}"
     )
+    require(feather >= 0, s"feather cannot be negative, got $feather")
+    Preconditions.squareKernel("alphaBlend", feather, "feather")
+
+  private[vision] def alphaBlend(fg: Mat, bg: Mat, mask: Mat, feather: Int): Managed[Mat] =
+    val featherKernel = requireCompositeInputs(fg, mask, feather)
+    require(
+      bg.rows == fg.rows && bg.cols == fg.cols,
+      s"the background (${bg.cols}x${bg.rows}) must match the image (${fg.cols}x${fg.rows})"
+    )
     require(
       bg.`type`() == fg.`type`(),
       s"the background must be CV_8UC3, got ${CvType.typeToString(bg.`type`())}"
     )
-    require(feather >= 0, s"feather cannot be negative, got $feather")
-    val featherKernel = Preconditions.squareKernel("alphaBlend", feather, "feather")
     // One `orThrow` around the whole block rather than eight around the individual calls. Every step below
     // is part of one operation from a caller's point of view, and OpenCV's own message already quotes the
     // failing C++ expression; what it cannot say is which scalacv call it came from. A `CvError` raised
@@ -83,12 +86,19 @@ object BackgroundEffect:
   /** Blurs the background behind `mask`, keeping the person sharp. Borrows `image` and `mask`. */
   private[vision] def blur(image: Mat, mask: Mat, strength: Int, feather: Int): Managed[Mat] =
     require(strength >= 1, s"blur strength must be ≥ 1, got $strength")
+    requireCompositeInputs(image, mask, feather): Unit
     image
       .gaussianBlur(Preconditions.squareKernel("blurBackground", strength, "strength"))
       .replacing(bg => alphaBlend(image, bg, mask, feather))
 
   /** Replaces the background behind `mask` with `background` (resized to fit). Borrows all three. */
   private[vision] def replace(image: Mat, mask: Mat, background: Mat, feather: Int): Managed[Mat] =
+    requireCompositeInputs(image, mask, feather): Unit
+    require(!background.empty(), "the background cannot be empty")
+    require(
+      background.`type`() == CvType.CV_8UC3,
+      s"the background must be CV_8UC3, got ${CvType.typeToString(background.`type`())}"
+    )
     background
       .resize(Size(image.cols.toDouble, image.rows.toDouble))
       .replacing(bg => alphaBlend(image, bg, mask, feather))
@@ -110,6 +120,8 @@ object Segmenter:
     *
     * @param threshold
     *   the probability above which a pixel is the person.
+    * @throws CvError.NativeCall
+    *   if OpenCV rejects the tensor reshape or resize.
     * @throws IllegalArgumentException
     *   if `imageSize` is not finite and at least one pixel, `output` is not a nonempty contiguous
     *   single-channel CV_32F tensor with positive extents, its rank is not 3 or 4, its batch size is not one,
@@ -127,13 +139,14 @@ object Segmenter:
     val w = shape(dims - 1)
     val foreground = c - 1 // the last plane is foreground for any C >= 1 (validated above)
     Producing[Image]: keep =>
-      Managed.use(output.reshape(1, c)): flat => // c rows x (h*w)
-        val plane = Array.ofDim[Float](h * w)
-        flat.get(foreground, 0, plane)
-        Managed.use(Mat(h, w, CvType.CV_8UC1)): small =>
-          val bytes = plane.map(p => (if p >= threshold then 255 else 0).toByte)
-          small.put(0, 0, bytes)
-          keep(Image.wrap(small.resize(imageSize, Interpolation.Nearest)))
+      Cv.orThrow("Segmenter.decodeMask"):
+        Managed.use(output.reshape(1, c)): flat => // c rows x (h*w)
+          val plane = Array.ofDim[Float](h * w)
+          flat.get(foreground, 0, plane)
+          Managed.use(Mat(h, w, CvType.CV_8UC1)): small =>
+            val bytes = plane.map(p => (if p >= threshold then 255 else 0).toByte)
+            small.put(0, 0, bytes)
+            keep(Image.wrap(small.resize(imageSize, Interpolation.Nearest)))
 
   /** Checks a foreground-probability `threshold` is a finite value in `[0, 1]`. Shared by [[decodeMask]] and
     * `Image.segment`, which checks it before running the network.
@@ -165,6 +178,8 @@ extension (img: Image)
     *   the spatial size the network expects, e.g. `Size(256, 256)`.
     * @param threshold
     *   the foreground probability above which a pixel is the person.
+    * @throws CvError.NativeCall
+    *   if the network forward pass or mask decode fails in OpenCV.
     * @throws IllegalArgumentException
     *   if `threshold` is outside `[0, 1]` (checked before the network runs), or the network's output is not a
     *   tensor [[Segmenter.decodeMask]] accepts.

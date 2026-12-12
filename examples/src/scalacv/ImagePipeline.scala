@@ -1,5 +1,7 @@
 package scalacv
 
+import scala.util.Using
+
 import scalacv.vision.*
 
 /** The high-level [[Image]] API end to end, on programmatically drawn scenes — no image asset, fully
@@ -20,13 +22,12 @@ import scalacv.vision.*
     .getOrThrow
 
   // 2. Query (borrows) then annotate (consumes): find an ArUco marker and label it.
-  val marker = Image.wrap(Fixtures.arucoMarker(id = 7))
-  // Borrow — marker stays alive. Nothing has consumed it yet, so a failed query must free it here.
-  val found = Cleanup.releasingOnFailure(marker.close())(marker.arucoMarkers())
-  println(s"aruco markers found: ${found.size}")
-  marker
-    .drawText(s"${found.size} marker(s)", Point(10, 20), Scalar.Red)
-    .bytes(".png")
-    .map(bytes => println(s"annotated: ${bytes.length} bytes"))
-    .getOrThrow
+  Using.resource(Image.wrap(Fixtures.arucoMarker(id = 7))): marker =>
+    val found = marker.arucoMarkers()
+    println(s"aruco markers found: ${found.size}")
+    marker
+      .drawText(s"${found.size} marker(s)", Point(10, 20), Scalar.Red)
+      .bytes(".png")
+      .map(bytes => println(s"annotated: ${bytes.length} bytes"))
+      .getOrThrow
   println("OK")

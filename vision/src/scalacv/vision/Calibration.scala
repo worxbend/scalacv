@@ -60,9 +60,14 @@ final case class ChessboardPattern(columns: Int, rows: Int, squareSize: Double =
   * The `intrinsics` are the same [[Intrinsics]] that [[Ar]], [[HeadPose]] and [[Localizer]] take — so a real
   * calibration drops straight into the pose stack in place of [[Intrinsics.approx]]'s field-of-view guess,
   * and an [[Image]] can be undistorted with [[Image.undistort]].
+  * @throws IllegalArgumentException
+  *   if `reprojectionError` is negative or non-finite.
   */
 final case class Calibration(intrinsics: Intrinsics, imageSize: Size, reprojectionError: Double):
-  require(reprojectionError >= 0, s"reprojectionError cannot be negative, got $reprojectionError")
+  require(
+    reprojectionError.isFinite && reprojectionError >= 0,
+    s"reprojectionError must be finite and non-negative, got $reprojectionError"
+  )
 
 /** Camera calibration from chessboard captures — the foundation the metric parts of the vision stack were
   * built to sit on.
