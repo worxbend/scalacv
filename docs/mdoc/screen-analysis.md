@@ -218,12 +218,18 @@ tool for a before/after assertion in a visual test, or for polling a screen ever
 ```scala
 // Poll pattern: capture, diff against the last frame, act on change.
 var last: Image = grabScreenshot()
-while running do
-  val now = grabScreenshot()
-  val regions = Screen.diff(last, now)
-  if regions.nonEmpty then react(regions)
-  last.close()
-  last = now
+try
+  while running do
+    val now = grabScreenshot()
+    var handedOff = false
+    try
+      val regions = Screen.diff(last, now)
+      if regions.nonEmpty then react(regions)
+      last.close()
+      last = now
+      handedOff = true
+    finally if !handedOff then now.close()
+finally last.close()
 ```
 
 For a *continuous* feed — a camera or screen recorder where you want motion tracked frame after frame
@@ -247,9 +253,9 @@ def waitFor(template: Image, timeoutMs: Long): Option[TemplateMatch] =
   val deadline = System.currentTimeMillis() + timeoutMs
   var found = Option.empty[TemplateMatch]
   while found.isEmpty && System.currentTimeMillis() < deadline do
-    val shot = grabScreenshot()
-    found = Screen.locate(shot, template, minScore = 0.85)
-    shot.close()
+    found = scala.util.Using.resource(grabScreenshot()) { shot =>
+      Screen.locate(shot, template, minScore = 0.85)
+    }
   found
 
 // waitFor(buttonTemplate, 5000).foreach(m => clickAt(m.location.topLeft))

@@ -33,17 +33,18 @@ Three lines: build a detector, feed a baseline, feed a frame where something cha
 nothing to compare against, so it reports [`Motion.still`](#the-motion-result) and becomes the reference.
 
 ```scala mdoc:silent
-val hello = MotionDetector.frameDifference()
+val (baselineMoving, jumpedMoving) =
+  scala.util.Using.resource(MotionDetector.frameDifference()) { hello =>
+    val baseline =
+      val f = frame(20)
+      try hello.detect(f).moving finally f.close() // first frame — becomes the baseline
 
-val baselineMoving =
-  val f = frame(20)
-  try hello.detect(f).moving finally f.close() // first frame — becomes the baseline
+    val jumped =
+      val f = frame(90)
+      try hello.detect(f).moving finally f.close() // square jumped — motion
 
-val jumpedMoving =
-  val f = frame(90)
-  try hello.detect(f).moving finally f.close() // square jumped — motion
-
-hello.close()
+    (baseline, jumped)
+  }
 ```
 
 ```scala mdoc
@@ -87,20 +88,23 @@ reports [`Motion.still`](#the-motion-result) and becomes the baseline. An identi
 motion; a frame where the square has moved reports `moving = true` with the changed regions.
 
 ```scala mdoc:silent
-val fd = MotionDetector.frameDifference()
+val (baseline, unchanged, moved) =
+  scala.util.Using.resource(MotionDetector.frameDifference()) { fd =>
+    // detect(image) BORROWS the frame (it does not consume it), so close each one you build.
+    val b =
+      val f = frame(20)
+      try fd.detect(f) finally f.close()   // first frame -> Motion.still, becomes the baseline
 
-// detect(image) BORROWS the frame (it does not consume it), so close each one you build.
-val baseline =
-  val f = frame(20)
-  try fd.detect(f) finally f.close()   // first frame -> Motion.still, becomes the baseline
+    val u =
+      val f = frame(20)
+      try fd.detect(f) finally f.close()   // same square -> nothing moved
 
-val unchanged =
-  val f = frame(20)
-  try fd.detect(f) finally f.close()   // same square -> nothing moved
+    val m =
+      val f = frame(90)
+      try fd.detect(f) finally f.close()   // square jumped -> motion
 
-val moved =
-  val f = frame(90)
-  try fd.detect(f) finally f.close()   // square jumped -> motion
+    (b, u, m)
+  }
 ```
 
 ```scala mdoc
@@ -111,10 +115,6 @@ The moved frame carries the detail — the fraction of the frame that changed an
 
 ```scala mdoc
 (moved.moving, moved.regionCount, moved.ratio)
-```
-
-```scala mdoc:invisible
-fd.close()
 ```
 
 The four knobs, all with sensible defaults:
@@ -140,23 +140,25 @@ against sensor speckle and swaying leaves: a real intruder is hundreds of pixels
 a small movement produces small blobs — a lenient gate keeps them, a strict gate discards them:
 
 ```scala mdoc:silent
-val lenient = MotionDetector.frameDifference(minArea = 50)
-val strict = MotionDetector.frameDifference(minArea = 5000)
+val (lenientRegions, strictRegions) =
+  scala.util.Using.Manager { use =>
+    val lenient = use(MotionDetector.frameDifference(minArea = 50))
+    val strict = use(MotionDetector.frameDifference(minArea = 5000))
 
-for det <- Seq(lenient, strict) do
-  val a = frame(20)
-  try det.detect(a) finally a.close() // baseline for each
+    for det <- Seq(lenient, strict) do
+      val a = frame(20)
+      try det.detect(a) finally a.close() // baseline for each
 
-val lenientRegions =
-  val f = frame(30)
-  try lenient.detect(f).regionCount finally f.close() // a small 10px shift
+    val lRegions =
+      val f = frame(30)
+      try lenient.detect(f).regionCount finally f.close() // a small 10px shift
 
-val strictRegions =
-  val f = frame(30)
-  try strict.detect(f).regionCount finally f.close()
+    val sRegions =
+      val f = frame(30)
+      try strict.detect(f).regionCount finally f.close()
 
-lenient.close()
-strict.close()
+    (lRegions, sRegions)
+  }.get
 ```
 
 ```scala mdoc
@@ -188,19 +190,17 @@ flags only pixels that depart from it. It is heavier and **needs a few frames to
 it may over-report — but then it shrugs off gradual lighting and repetitive background motion.
 
 ```scala mdoc:silent
-val bg = MotionDetector.backgroundSubtraction(minArea = 100)
-
-// Warm up on a still scene so the model learns the background...
-for _ <- 1 to 40 do
-  val f = frame(20)
-  try bg.detect(f) finally f.close()
-
-// ...then a frame where the square has moved stands out as foreground.
 val bgMotion =
-  val f = frame(90)
-  try bg.detect(f) finally f.close()
+  scala.util.Using.resource(MotionDetector.backgroundSubtraction(minArea = 100)) { bg =>
+    // Warm up on a still scene so the model learns the background...
+    for _ <- 1 to 40 do
+      val f = frame(20)
+      try bg.detect(f) finally f.close()
 
-bg.close()
+    // ...then a frame where the square has moved stands out as foreground.
+    val f = frame(90)
+    try bg.detect(f) finally f.close()
+  }
 ```
 
 ```scala mdoc
@@ -234,9 +234,10 @@ decodable image.
 val jpegFrames: Seq[Array[Byte]] =
   Seq(20, 20, 60, 90).map(x => frame(x).bytes(".jpg").toOption.get)
 
-val stream = MotionDetector.frameDifference()
-val streamResults: Seq[Either[CvError, Motion]] = jpegFrames.map(stream.detect)
-stream.close()
+val streamResults: Seq[Either[CvError, Motion]] =
+  scala.util.Using.resource(MotionDetector.frameDifference()) { stream =>
+    jpegFrames.map(stream.detect)
+  }
 ```
 
 ```scala mdoc
@@ -278,17 +279,16 @@ Because `regions` is just a `Seq[Rect]`, annotating a frame with what moved is o
 [`drawRects`](/drawing) paints them all in a single pass:
 
 ```scala mdoc:silent
-val annotator = MotionDetector.frameDifference()
-
 val overlay: Either[CvError, Array[Byte]] =
-  val warm = frame(20)
-  try annotator.detect(warm) finally warm.close()  // baseline
+  scala.util.Using.resource(MotionDetector.frameDifference()) { annotator =>
+    val warm = frame(20)
+    try annotator.detect(warm) finally warm.close()  // baseline
 
-  val f = frame(90)
-  val motion = annotator.detect(f)                 // borrows f — f is still alive
-  f.drawRects(motion.regions).bytes(".png")        // ...so we can draw on it, then encode
-
-annotator.close()
+    scala.util.Using.resource(frame(90)) { f =>
+      val motion = annotator.detect(f)                // borrows f — f is still alive
+      f.drawRects(motion.regions).bytes(".png")       // ...so we can draw on it, then encode
+    }
+  }
 ```
 
 Since `detect` only borrows, the frame is still yours after the call — that is what lets you draw on it and
@@ -302,22 +302,23 @@ subtraction is the better source here because it marks only the object's current
 differencing would double every object). Feed each frame's regions straight into the tracker:
 
 ```scala mdoc:silent
-val watcher = MotionDetector.backgroundSubtraction(minArea = 50)
-val idTracker = ObjectTracker.create(iouThreshold = 0.1, maxAge = 5)
+val objectsSeen =
+  scala.util.Using.Manager { use =>
+    val watcher = use(MotionDetector.backgroundSubtraction(minArea = 50))
+    val idTracker = use(ObjectTracker.create(iouThreshold = 0.1, maxAge = 5))
 
-// Learn the empty background first.
-for _ <- 1 to 40 do
-  val f = frame(20)
-  try watcher.detect(f) finally f.close()
+    // Learn the empty background first.
+    for _ <- 1 to 40 do
+      val f = frame(20)
+      try watcher.detect(f) finally f.close()
 
-// Then follow the square as it moves; each frame's regions feed the tracker.
-for x <- Seq(30, 45, 60, 75, 90) do
-  val f = frame(x)
-  try idTracker.update(watcher.detect(f).regions) finally f.close()
+    // Then follow the square as it moves; each frame's regions feed the tracker.
+    for x <- Seq(30, 45, 60, 75, 90) do
+      val f = frame(x)
+      try idTracker.update(watcher.detect(f).regions) finally f.close()
 
-val objectsSeen = idTracker.count // running count of distinct blobs the tracker has stitched together
-watcher.close()
-idTracker.close()
+    idTracker.count // running count of distinct blobs the tracker has stitched together
+  }.get
 ```
 
 ```scala mdoc
@@ -335,18 +336,19 @@ as motion. For `frameDifference` it clears the retained frame; MOG2 adapts on it
 no-op.
 
 ```scala mdoc:silent
-val rd = MotionDetector.frameDifference()
+val (movedBefore, afterReset) =
+  scala.util.Using.resource(MotionDetector.frameDifference()) { rd =>
+    val a = frame(20); try rd.detect(a) finally a.close()                  // baseline
+    val before =
+      val f = frame(90); try rd.detect(f).moving finally f.close()         // motion vs. baseline
 
-val a = frame(20); try rd.detect(a) finally a.close()                      // baseline
-val movedBefore =
-  val f = frame(90); try rd.detect(f).moving finally f.close()             // motion vs. baseline
+    rd.reset()                                                             // forget everything
 
-rd.reset()                                                                 // forget everything
+    val after =
+      val f = frame(90); try rd.detect(f).moving finally f.close()         // fresh baseline -> still
 
-val afterReset =
-  val f = frame(90); try rd.detect(f).moving finally f.close()             // fresh baseline -> still
-
-rd.close()
+    (before, after)
+  }
 ```
 
 ```scala mdoc

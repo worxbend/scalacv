@@ -153,7 +153,7 @@ poses.size
 `drawMarkerAxes` overlays a 3D coordinate frame at every tag — **X red, Y green, Z blue** (Z points out
 of the plane toward the camera) — the classic "is my pose right?" check:
 
-```scala mdoc:silent
+```scala mdoc:compile-only
 markerScene()
   .drawMarkerAxes(Intrinsics.approx(Size(400, 400)), markerLength = 0.05)
   .write("axes.png")
@@ -161,7 +161,7 @@ markerScene()
 
 `drawMarkerCube` stands a wireframe cube on each tag — the hello-world of AR:
 
-```scala mdoc:silent
+```scala mdoc:compile-only
 markerScene()
   .drawMarkerCube(Intrinsics.approx(Size(400, 400)), markerLength = 0.05, color = Scalar.Green)
   .write("cube.png")

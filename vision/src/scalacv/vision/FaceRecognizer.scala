@@ -135,7 +135,7 @@ object Gallery:
   val empty: Gallery = new Gallery(Vector.empty)
 
   /** One enrolled face: the name it answers to and its embedding. */
-  private final case class Enrolled(name: String, embedding: FaceEmbedding)
+  private[vision] final case class Enrolled(name: String, embedding: FaceEmbedding)
 
 /** Face recognition via `org.opencv.objdetect.FaceRecognizerSF` (SFace) — turns an aligned face into an
   * embedding you can compare or look up in a [[Gallery]].

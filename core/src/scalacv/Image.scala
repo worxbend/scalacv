@@ -579,7 +579,7 @@ final class Image private (private val handle: Managed[Mat]) extends AutoCloseab
     *
     * @throws IllegalArgumentException
     *   as the mid-level `drawText`: if the image is empty, `at` is not finite or exceeds `Int` range, or
-    *   `scale` is not finite.
+    *   `scale` is negative or not finite.
     */
   def drawText(text: String, at: Point, color: Scalar = Scalar.White, scale: Double = 1.0): Image =
     Preconditions.requireDrawText(at, scale)

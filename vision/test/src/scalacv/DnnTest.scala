@@ -178,6 +178,13 @@ class DnnTest extends munit.FunSuite:
       )
       assert(over.getMessage.contains("Int.MaxValue"), over.getMessage)
 
+  test("blobFromImage rejects a non-finite scaleFactor or mean"):
+    Managed.use(bgrFixture()): src =>
+      for bad <- Seq(Double.NaN, Double.PositiveInfinity, Double.NegativeInfinity) do
+        Rejects.rejects("finite scaleFactor")(Dnn.blobFromImage(src, scaleFactor = bad))
+        for mean <- Seq(Scalar(bad, 0, 0), Scalar(0, bad, 0), Scalar(0, 0, bad), Scalar(0, 0, 0, bad)) do
+          Rejects.rejects("finite mean")(Dnn.blobFromImage(src, mean = mean))
+
   // ------------------------------------------------------------------ forward
 
   test("forward runs the graph — a Relu clamps the negatives its input carries"):

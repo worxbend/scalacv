@@ -515,3 +515,14 @@ Both are `Left`s or retries you already count. Alert on your own `CvError` rate 
 - Codecs, backends and the frame loop in depth: [Video & the camera](/video).
 - What the fallback detector can and cannot do: [Object detection](/object-detection).
 - Measuring the memory the ceiling is guarding: [Performance](/performance#measuring-memory-do-it-right).
+
+```scala mdoc:invisible
+if java.nio.file.Files.exists(outDir) then
+  val paths = scala.util.Using.resource(java.nio.file.Files.walk(outDir)) { stream =>
+    stream.sorted(java.util.Comparator.reverseOrder()).toList
+  }
+  paths.forEach { p =>
+    java.nio.file.Files.deleteIfExists(p)
+    ()
+  }
+```

@@ -214,18 +214,21 @@ scene().gray.colorMap(Colormap.Turbo).close()
 pass a single-channel mask that is white where the image should be repaired.
 
 ```scala mdoc:silent
-val holed =
-  Image.blank(80, 80, Scalar.White).drawRect(Rect(30, 30, 20, 20), Scalar.Black, Thickness.Filled)
-val mask =
-  Image.blank(80, 80, Scalar.Black, channels = 1).drawRect(Rect(30, 30, 20, 20), Scalar.White, Thickness.Filled)
-holed.inpaint(mask).close()
-mask.close()
+scala.util.Using.Manager { use =>
+  val holed = use(
+    Image.blank(80, 80, Scalar.White).drawRect(Rect(30, 30, 20, 20), Scalar.Black, Thickness.Filled)
+  )
+  val mask = use(
+    Image.blank(80, 80, Scalar.Black, channels = 1).drawRect(Rect(30, 30, 20, 20), Scalar.White, Thickness.Filled)
+  )
+  holed.inpaint(mask).close()
+}.get
 ```
 
 :::warning[The mask is borrowed; the receiver is consumed]
 `inpaint`, `seamlessCloneInto`, `applyMask` and `blend` all follow the same ownership rule: the
 **receiver `Image` is consumed** (it becomes the result), but the mask / background you pass is
-**borrowed** — scalacv does not close it for you. Close it yourself, as the snippets above and below do.
+**borrowed** — scalacv does not close it for you. Close it yourself (or scope it with `Using.Manager`), as the snippets above and below do.
 See [Mat lifecycle](/mat-lifecycle) for the full ownership model.
 :::
 
@@ -233,26 +236,30 @@ See [Mat lifecycle](/mat-lifecycle) for the full ownership model.
 seam disappears (Poisson cloning). The result is background-sized.
 
 ```scala mdoc:silent
-val patch = Image.blank(30, 30, Scalar(40, 60, 220))
-val patchMask = Image.blank(30, 30, Scalar.White, channels = 1)
-val background = Image.blank(120, 120, Scalar(180, 180, 180))
-patch.seamlessCloneInto(background, patchMask, Point(60, 60)).close()
-patchMask.close()
-background.close()
+scala.util.Using.Manager { use =>
+  val patch      = use(Image.blank(30, 30, Scalar(40, 60, 220)))
+  val patchMask  = use(Image.blank(30, 30, Scalar.White, channels = 1))
+  val background = use(Image.blank(120, 120, Scalar(180, 180, 180)))
+  patch.seamlessCloneInto(background, patchMask, Point(60, 60)).close()
+}.get
 ```
 
 `applyMask` keeps this image only where the mask is non-zero (the rest goes black), and `blend` is a
 weighted average of two images — a cross-fade in one call:
 
 ```scala mdoc:silent
-val base   = Image.blank(80, 80, Scalar(200, 120, 60))
-val circle = Image.blank(80, 80, Scalar.Black, channels = 1).drawCircle(Point(40, 40), 30, Scalar.White, Thickness.Filled)
-base.applyMask(circle).close() // keep a disc, black elsewhere
-circle.close()
+scala.util.Using.Manager { use =>
+  val base   = use(Image.blank(80, 80, Scalar(200, 120, 60)))
+  val circle = use(
+    Image.blank(80, 80, Scalar.Black, channels = 1).drawCircle(Point(40, 40), 30, Scalar.White, Thickness.Filled)
+  )
+  base.applyMask(circle).close() // keep a disc, black elsewhere
+}.get
 
-val white = Image.blank(160, 120, Scalar.White)
-scene().blend(white, weight = 0.7).close() // 70% scene, 30% white — `white` is borrowed
-white.close()
+scala.util.Using.Manager { use =>
+  val white = use(Image.blank(160, 120, Scalar.White))
+  use(scene()).blend(white, weight = 0.7).close() // 70% scene, 30% white — `white` is borrowed
+}.get
 ```
 
 ## Named, composable filters
@@ -327,12 +334,12 @@ when you want to stay on the low-level surface. The verb and the op share a name
 noted below), and the op *borrows* its receiver and hands back a fresh owned `Mat`:
 
 ```scala mdoc:silent
-val src = sceneMat()
-val warmed: Either[CvError, Array[Byte]] =
-  src.temperature(0.5).use(Images.encode(_, ".png"))
-val heat: Either[CvError, Array[Byte]] =
-  src.colorMap(Colormap.Inferno).use(Images.encode(_, ".png"))
-src.release()
+val (warmed, heat): (Either[CvError, Array[Byte]], Either[CvError, Array[Byte]]) =
+  Managed.use(sceneMat()) { src =>
+    val w = src.temperature(0.5).use(Images.encode(_, ".png"))
+    val h = src.colorMap(Colormap.Inferno).use(Images.encode(_, ".png"))
+    (w, h)
+  }
 ```
 
 | High-level `Image` verb | Mid-level `Mat` op | Note |
@@ -347,10 +354,10 @@ Chain mid-level ops with [`pipe`](/low-level) so each intermediate is released t
 stage consumes it — the same ownership discipline the high-level verbs give you for free:
 
 ```scala mdoc:silent
-val graded = sceneMat()
 val out: Either[CvError, Array[Byte]] =
-  graded.temperature(0.4).pipe(_.saturate(1.2)).pipe(_.gamma(0.9)).use(Images.encode(_, ".png"))
-graded.release()
+  Managed.use(sceneMat()) { graded =>
+    graded.temperature(0.4).pipe(_.saturate(1.2)).pipe(_.gamma(0.9)).use(Images.encode(_, ".png"))
+  }
 ```
 
 :::note[Optimise only with a benchmark]

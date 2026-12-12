@@ -86,12 +86,12 @@ One step down, `adjust` is `convertScaleAbs(alpha = contrast, beta = brightness)
 identically named mid-level ops, each returning an owned `Managed[Mat]`:
 
 ```scala mdoc:silent
-val src = colourMat()
-val punchy: Either[CvError, Array[Byte]] =
-  src.convertScaleAbs(alpha = 1.2, beta = 30).use(Images.encode(_, ".png"))
-val stretched: Either[CvError, Array[Byte]] =
-  src.normalize(0, 255).use(Images.encode(_, ".png"))
-src.release()
+val (punchy, stretched): (Either[CvError, Array[Byte]], Either[CvError, Array[Byte]]) =
+  Managed.use(colourMat()) { src =>
+    val p = src.convertScaleAbs(alpha = 1.2, beta = 30).use(Images.encode(_, ".png"))
+    val s = src.normalize(0, 255).use(Images.encode(_, ".png"))
+    (p, s)
+  }
 ```
 
 ## Stylistic colour
@@ -204,23 +204,24 @@ alive, so you close it yourself. Branch the scene with `copy` because one path b
 the other supplies the pixels to keep:
 
 ```scala mdoc:silent
-val scene = colourScene()
-val mask = scene.copy.toHsv.inRange(Scalar(35, 80, 80), Scalar(85, 255, 255))
 val justGreen: Either[CvError, Array[Byte]] =
-  scene.applyMask(mask).bytes(".png") // keep the original pixels only where the mask is white
-mask.close()                          // applyMask borrowed it — close it ourselves
+  scala.util.Using.Manager { use =>
+    val scene = use(colourScene())
+    val mask  = use(scene.copy.toHsv.inRange(Scalar(35, 80, 80), Scalar(85, 255, 255)))
+    scene.applyMask(mask).bytes(".png") // keep the original pixels only where the mask is white
+  }.get
 ```
 
 The green disc survives; the red bar and grey background go black. The same two ops exist mid-level
 as `inRange(lo, hi)` and `masked(mask)` on a `Mat`, each an owned `Managed[Mat]`:
 
 ```scala mdoc:silent
-val bgr = colourMat()
 val segmented: Either[CvError, Array[Byte]] =
-  bgr.cvtColor(ColorConversion.BgrToHsv)
-    .use(hsvMat => hsvMat.inRange(Scalar(35, 80, 80), Scalar(85, 255, 255)))
-    .use(m => bgr.masked(m).use(Images.encode(_, ".png")))
-bgr.release()
+  Managed.use(colourMat()) { bgr =>
+    bgr.cvtColor(ColorConversion.BgrToHsv)
+      .use(hsvMat => hsvMat.inRange(Scalar(35, 80, 80), Scalar(85, 255, 255)))
+      .use(m => bgr.masked(m).use(Images.encode(_, ".png")))
+  }
 ```
 
 :::warning[Red wraps around the hue wheel]
@@ -254,11 +255,12 @@ image and 40% of `other`. Both images must match in size and type, and `other` i
 `Image` you pass stays alive, so close it yourself:
 
 ```scala mdoc:silent
-val base = colourScene()
-val over = Image.blank(160, 120, Scalar.White)
 val mixed: Either[CvError, Array[Byte]] =
-  base.blend(over, weight = 0.6).bytes(".png")
-over.close() // blend borrowed it
+  scala.util.Using.Manager { use =>
+    val base = use(colourScene())
+    val over = use(Image.blank(160, 120, Scalar.White))
+    base.blend(over, weight = 0.6).bytes(".png")
+  }.get
 ```
 
 `applyMask` is the other compositing move — composite an image *through* a shape rather than over
@@ -266,13 +268,16 @@ another image. Build a single-channel mask (here by [drawing](/drawing) a filled
 black canvas) and everything outside it becomes black:
 
 ```scala mdoc:silent
-val photo = colourScene()
-val hole = Image
-  .blank(160, 120, Scalar.Black, channels = 1)
-  .drawCircle(Point(80, 60), 40, Scalar.White, Thickness.Filled)
 val throughMask: Either[CvError, Array[Byte]] =
-  photo.applyMask(hole).bytes(".png")
-hole.close() // applyMask borrowed it
+  scala.util.Using.Manager { use =>
+    val photo = use(colourScene())
+    val hole = use(
+      Image
+        .blank(160, 120, Scalar.Black, channels = 1)
+        .drawCircle(Point(80, 60), 40, Scalar.White, Thickness.Filled)
+    )
+    photo.applyMask(hole).bytes(".png")
+  }.get
 ```
 
 Underneath, `blend` is `addWeighted` and `applyMask` is `masked`, both on a `Mat` with `other` /
@@ -304,10 +309,10 @@ red = 2; for HSV it is hue = 0, saturation = 1, value = 2. The mid-level op is `
 on a `Mat`, returning an owned `Managed[Mat]`:
 
 ```scala mdoc:silent
-val planeSrc = colourMat()
 val bluePlane: Either[CvError, Array[Byte]] =
-  planeSrc.extractChannel(0).use(Images.encode(_, ".png")) // BGR: channel 0 is blue
-planeSrc.release()
+  Managed.use(colourMat()) { planeSrc =>
+    planeSrc.extractChannel(0).use(Images.encode(_, ".png")) // BGR: channel 0 is blue
+  }
 ```
 
 ## Smoothing & thresholding that pair with masks
@@ -345,12 +350,12 @@ rather than a radius), `bilateralFilter(diameter, sigmaColor, sigmaSpace)`, and 
 with its [`AdaptiveMethod`](/geometry) (`Gaussian` or `Mean`) knob:
 
 ```scala mdoc:silent
-val docSrc = colourMat()
 val document: Either[CvError, Array[Byte]] =
-  docSrc.cvtColor(ColorConversion.BgrToGray)
-    .pipe(_.adaptiveThreshold(blockSize = 15, c = 4, method = AdaptiveMethod.Mean))
-    .use(Images.encode(_, ".png"))
-docSrc.release()
+  Managed.use(colourMat()) { docSrc =>
+    docSrc.cvtColor(ColorConversion.BgrToGray)
+      .pipe(_.adaptiveThreshold(blockSize = 15, c = 4, method = AdaptiveMethod.Mean))
+      .use(Images.encode(_, ".png"))
+  }
 ```
 
 ## Next

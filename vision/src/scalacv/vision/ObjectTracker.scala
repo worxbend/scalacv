@@ -158,18 +158,19 @@ final class ObjectTracker private (
 
   /** Greedy IoU association: track index → detection index, each used at most once. */
   private def greedyMatch(detections: IndexedSeq[Rect]): Map[Int, Int] =
+    final case class Candidate(iou: Double, track: Int, detection: Int)
     val candidates =
       for
         ti <- tracks.indices
         di <- detections.indices
         iou = ObjectTracker.iou(tracks(ti).box, detections(di))
         if iou > 0 && iou >= iouThreshold
-      yield ObjectTracker.Candidate(iou, ti, di)
+      yield Candidate(iou, ti, di)
     val (matched, _) =
       candidates
         .sortBy(candidate => -candidate.iou)
         .foldLeft((Map.empty[Int, Int], Set.empty[Int])):
-          case ((matched, usedDets), ObjectTracker.Candidate(_, ti, di)) =>
+          case ((matched, usedDets), Candidate(_, ti, di)) =>
             if matched.contains(ti) || usedDets(di) then (matched, usedDets)
             else (matched.updated(ti, di), usedDets + di)
     matched
@@ -213,9 +214,6 @@ object ObjectTracker:
     // rather than let `hits >= minHits` quietly pass for every fresh track.
     require(minHits >= 1, s"minHits must be at least 1, got $minHits")
     new ObjectTracker(iouThreshold, maxAge, minHits)
-
-  /** A track-detection pairing whose overlap clears the threshold, ranked by `iou` during association. */
-  private final case class Candidate(iou: Double, track: Int, detection: Int)
 
   private def center(r: Rect): Point = Point(r.x + r.width / 2.0, r.y + r.height / 2.0)
 

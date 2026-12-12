@@ -207,28 +207,37 @@ The end-to-end shape is: detect faces once to enrol your known people, then for 
 detect, embed, and `identify`. Both `faces` and `embed` borrow the frame, so no `.copy` is needed:
 
 ```scala mdoc:compile-only
-FaceRecognizer.load("sface.onnx").foreach { rec =>
-  val detector = FaceDetect.create("yunet.onnx", Size(320, 320)).toOption.get
+val recognition: Either[CvError, Unit] =
+  FaceRecognizer.load("sface.onnx").flatMap { recognizer =>
+    scala.util.Using.resource(recognizer) { rec =>
+      FaceDetect.create("yunet.onnx", Size(320, 320)).flatMap { detector =>
+        detector.use { yunet =>
+          // Enrol from labelled reference photos.
+          val enrolled = Seq("ada" -> "ada.jpg", "grace" -> "grace.jpg")
+            .foldLeft[Either[CvError, Gallery]](Right(Gallery.empty)) {
+              case (acc, (name, path)) =>
+                acc.flatMap { gallery =>
+                  Image.reading(path) { ref =>
+                    ref.faces(yunet).headOption
+                      .fold(gallery)(f => gallery.enroll(name, rec.embed(ref, f)))
+                  }
+                }
+            }
 
-  // Enrol from labelled reference photos.
-  var gallery = Gallery.empty
-  for (name, path) <- Seq("ada" -> "ada.jpg", "grace" -> "grace.jpg") do
-    Image.reading(path) { ref =>
-      ref.faces(detector).headOption.foreach(f => gallery = gallery.enroll(name, rec.embed(ref, f)))
+          // Identify everyone in a new frame.
+          enrolled.flatMap { gallery =>
+            Image.reading("group.jpg") { frame =>
+              for face <- frame.faces(yunet) do
+                val embedding = rec.embed(frame, face)
+                gallery.identify(embedding) match
+                  case Some(FaceMatch(name, s)) => println(f"$name ($s%.2f)")
+                  case None                     => println("stranger")
+            }
+          }
+        }
+      }
     }
-
-  // Identify everyone in a new frame.
-  Image.reading("group.jpg") { frame =>
-    for face <- frame.faces(detector) do
-      val embedding = rec.embed(frame, face)
-      gallery.identify(embedding) match
-        case Some(FaceMatch(name, s)) => println(f"$name ($s%.2f)")
-        case None                     => println("stranger")
   }
-
-  detector.release()
-  rec.close()
-}
 ```
 
 :::danger[Threading]

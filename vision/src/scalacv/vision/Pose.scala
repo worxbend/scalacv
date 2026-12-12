@@ -37,6 +37,13 @@ final case class PoseTopology(names: Seq[String], edges: Seq[(Int, Int)]):
 
 object PoseTopology:
 
+  /** Builds and validates a `PoseTopology`, copying `names` and `edges` so later edits to the caller's
+    * storage cannot bypass the construction-time edge checks. `Vector.toVector` is the identity, so the
+    * common path allocates nothing.
+    */
+  def apply(names: Seq[String], edges: Seq[(Int, Int)]): PoseTopology =
+    new PoseTopology(names.toVector, edges.toVector)
+
   /** The 17-keypoint COCO body layout used by MoveNet and OpenPose(COCO). */
   val CocoBody17: PoseTopology = PoseTopology(
     names = Seq(
@@ -149,9 +156,19 @@ final case class Pose(keypoints: Seq[Keypoint], topology: PoseTopology):
     */
   def bones(minScore: Float = DefaultPoseMinScore): Seq[(Point, Point)] =
     require(!minScore.isNaN, "minScore cannot be NaN")
-    topology.edges.collect:
-      case (a, b) if keypoints(a).score >= minScore && keypoints(b).score >= minScore =>
-        (keypoints(a).point, keypoints(b).point)
+    // Keep `collect` over `this.keypoints` on the IndexedSeq path so Pose$$anon$1 retains its
+    // (Float, Pose) JVM constructor for v0.4.x binary compatibility.
+    keypoints match
+      case _: IndexedSeq[?] =>
+        topology.edges.collect:
+          case (a, b) if keypoints(a).score >= minScore && keypoints(b).score >= minScore =>
+            (keypoints(a).point, keypoints(b).point)
+      case _ =>
+        val indexed = keypoints.toIndexedSeq
+        topology.edges.flatMap: (a, b) =>
+          val ka = indexed(a)
+          val kb = indexed(b)
+          Option.when(ka.score >= minScore && kb.score >= minScore)((ka.point, kb.point))
 
 /** The five fingers of a [[PoseTopology.Hand21]] hand, in landmark order (thumb first). Pass one to
   * [[PoseTopology.hand21Tip]] or [[PoseTopology.hand21Pip]] for its landmark indices.

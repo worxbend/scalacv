@@ -196,14 +196,6 @@ class FiltersTest extends munit.FunSuite:
           assert(!colour.empty() && colour.dataAddr() == beforeAddr, s"$op with $bad must preserve Mat")
 
   test("edgePreserving flattens noise inside a region while keeping the edge between regions"):
-    val m = Mat(60, 60, CvType.CV_8UC3, cv.Scalar(60, 60, 60))
-    val noisy = Cleanup.releasingOnFailure(m.release()):
-      Imgproc.rectangle(m, cv.Point(30, 0), cv.Point(60, 60), cv.Scalar(200, 200, 200), -1)
-      Managed.use(Mat(60, 60, CvType.CV_8UC3)): noise =>
-        cv.Core.setRNGSeed(4242) // a fixed seed, so a failure reproduces on the same noise
-        cv.Core.randu(noise, 0, 40)
-        cv.Core.add(m, noise, m)
-      Image.wrap(Managed(m))
     def spread(img: Image): Double =
       Managed.scope: own =>
         val region = own(img.mat.submat(5, 55, 5, 25))
@@ -211,14 +203,25 @@ class FiltersTest extends munit.FunSuite:
         val stddev = own(cv.MatOfDouble())
         cv.Core.meanStdDev(region, mean, stddev)
         stddev.get(0, 0)(0)
-    val before = spread(noisy)
-    val smoothed = noisy.edgePreserving()
-    try
-      assert(spread(smoothed) < before * 0.7, s"noise spread ${spread(smoothed)} not well below $before")
+    Using.Manager { use =>
+      val m = Mat(60, 60, CvType.CV_8UC3, cv.Scalar(60, 60, 60))
+      val noisy = use(
+        Cleanup.releasingOnFailure(m.release()):
+          Imgproc.rectangle(m, cv.Point(30, 0), cv.Point(60, 60), cv.Scalar(200, 200, 200), -1)
+          Managed.use(Mat(60, 60, CvType.CV_8UC3)): noise =>
+            cv.Core.setRNGSeed(4242) // a fixed seed, so a failure reproduces on the same noise
+            cv.Core.randu(noise, 0, 40)
+            cv.Core.add(m, noise, m)
+          Image.wrap(Managed(m))
+      )
+      val before = spread(noisy)
+      val smoothed = use(noisy.edgePreserving())
+      val after = spread(smoothed)
+      assert(after < before * 0.7, s"noise spread $after not well below $before")
       val dark = smoothed.mat.get(30, 10)(0)
       val bright = smoothed.mat.get(30, 50)(0)
       assert(bright - dark > 100, s"the edge between the regions was smeared: dark $dark, bright $bright")
-    finally smoothed.close()
+    }.get
 
   test("inpaint fills a masked hole from its surroundings"):
     val holed = Image

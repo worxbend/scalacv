@@ -60,8 +60,9 @@ jobs:
         # Explicit module list, not __: examples-gui pulls a per-host OpenJFX and must never be
         # built in CI. __ would drag it in. vision and graphs are named explicitly rather than left
         # to examples to pull in transitively -- a refactor that drops the examples->vision/graphs
-        # edge must not silently stop compiling two published modules. benchmarks is never run in CI,
-        # but it and its harness tests are compiled so an API change cannot silently break the perf harness.
+        # edge must not silently stop compiling two published modules. Benchmark `runMain` runners are
+        # excluded from CI, while `benchmarks` is still compiled (so API changes cannot break the perf
+        # harness) and `benchmarks.test` runs its unit/equivalence checks in the Test step.
         run: ./mill core.compile vision.compile graphs.compile zio.compile examples.compile benchmarks.compile benchmarks.test.compile
 
       - name: Assert the build really ran on JDK ${{ matrix.jdk }}
@@ -77,7 +78,7 @@ jobs:
         # test-name filters (matching nothing) and zio/examples never run at all -- green in 2 s.
         # vision/graphs run their owning suites; core keeps the integration/property/API/POM gates.
         # ScalacvTests rejects empty suite discovery instead of silently passing an unwired module.
-        run: ./mill core.test + vision.test + graphs.test + zio.test + examples.test
+        run: ./mill core.test + vision.test + graphs.test + zio.test + examples.test + benchmarks.test
 
       - name: Docs snippets still compile
         # The docs are a gate, not a courtesy: a code change that breaks an example fails here.

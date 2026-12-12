@@ -196,7 +196,6 @@ pixel thresholds, a strongest 5×5 local mean (smaller on tiny bands), and treat
 blocked. This conservative demonstration policy has no robot footprint, braking-distance or
 uncertainty model; application-specific acceptance tests are still required. The legacy display
 API below is retained without silently converting its thresholds to metres or pixel disparity.
- {#stereo-depth-obstacles}
 
 From a rectified stereo pair, `StereoDepth.disparity` produces a map where **brighter is nearer**, and
 `Obstacles.fromDisparity` reads the near-field blobs off it — the obstacle detector for a robot or drone:

@@ -559,28 +559,6 @@ final class scalacv.vision.ObjectTracker
   def close(): void
   def count(): int
   def update(scala.collection.immutable.Seq<scalacv.Rect>): scala.collection.immutable.Seq<scalacv.vision.ObjectTrack>
-final class scalacv.vision.ObjectTracker.Candidate
-  extends java.lang.Object
-  implements java.io.Serializable, scala.Product
-  def <init>(double, int, int): void
-  def _1(): double
-  def _2(): int
-  def _3(): int
-  def canEqual(java.lang.Object): boolean
-  def copy$default$1(): double
-  def copy$default$2(): int
-  def copy$default$3(): int
-  def copy(double, int, int): scalacv.vision.ObjectTracker$Candidate
-  def detection(): int
-  def equals(java.lang.Object): boolean
-  def hashCode(): int
-  def iou(): double
-  def productArity(): int
-  def productElement(int): java.lang.Object
-  def productElementName(int): java.lang.String
-  def productPrefix(): java.lang.String
-  def toString(): java.lang.String
-  def track(): int
 final class scalacv.vision.ObjectTracker.Trk
   extends java.lang.Object
   def <init>(int, scalacv.vision.Kalman, scala.Tuple2<java.lang.Object, java.lang.Object>, scalacv.Rect, int, int, int): void
@@ -1194,7 +1172,7 @@ object scalacv.vision.Gallery
   implements java.io.Serializable
   def CosineThreshold(): double
   def empty(): scalacv.vision.Gallery
-  static final val scalacv$vision$Gallery$$$Enrolled: scalacv.vision.Gallery$Enrolled$
+  static final val Enrolled: scalacv.vision.Gallery$Enrolled$
 object scalacv.vision.Gallery.Enrolled
   extends java.lang.Object
   implements java.io.Serializable, scala.deriving.Mirror$Product
@@ -1362,15 +1340,6 @@ object scalacv.vision.ObjectTracker
   def iou(scalacv.Rect, scalacv.Rect): double
   def scalacv$vision$ObjectTracker$$$center(scalacv.Rect): scalacv.Point
   def scalacv$vision$ObjectTracker$$$centeredRect(scalacv.Point, scala.Tuple2<java.lang.Object, java.lang.Object>): scalacv.Rect
-  static final val scalacv$vision$ObjectTracker$$$Candidate: scalacv.vision.ObjectTracker$Candidate$
-object scalacv.vision.ObjectTracker.Candidate
-  extends java.lang.Object
-  implements java.io.Serializable, scala.deriving.Mirror$Product
-  def <init>(): void
-  def apply(double, int, int): scalacv.vision.ObjectTracker$Candidate
-  def fromProduct(scala.Product): scalacv.vision.ObjectTracker$Candidate
-  def toString(): java.lang.String
-  def unapply(scalacv.vision.ObjectTracker$Candidate): scalacv.vision.ObjectTracker$Candidate
 object scalacv.vision.ObjectTracker.package
   extends java.lang.Object
   implements java.io.Serializable

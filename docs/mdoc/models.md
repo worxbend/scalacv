@@ -615,3 +615,16 @@ reading a file.
 - [The native cache](/native-cache) and [Deploying to production](/deploying-to-production) — where models
   live in a container, and how to warm everything before the first request.
 - [Run a neural network (ONNX)](/tutorial-dnn) — the tutorial this page unblocks.
+
+```scala mdoc:invisible
+Seq(sourceDir, modelDir, rejectedDir).foreach { dir =>
+  if Files.exists(dir) then
+    val paths = scala.util.Using.resource(Files.walk(dir)) { stream =>
+      stream.sorted(java.util.Comparator.reverseOrder()).toList
+    }
+    paths.forEach { p =>
+      Files.deleteIfExists(p)
+      ()
+    }
+}
+```

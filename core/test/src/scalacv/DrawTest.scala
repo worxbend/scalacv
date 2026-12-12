@@ -187,10 +187,18 @@ class DrawTest extends munit.FunSuite:
       rejects("drawContours: points(0)")(m.drawContours(Seq(Contour(Seq(Point(Double.NaN, 0), Point(1, 1))))))
       assertEquals(Core.countNonZero(m), 0, "a rejected draw must not touch the canvas")
 
-  test("a non-finite text scale is rejected, for drawing and for measuring"):
+  test("a negative or non-finite text scale is rejected, for drawing and for measuring"):
     canvas(): m =>
-      rejects("drawText: scale must be finite")(m.drawText("x", Point(10, 50), scale = Double.NaN))
-    rejects("textSize: scale must be finite")(Draw.textSize("x", scale = Double.PositiveInfinity))
+      rejects("drawText: scale must be finite and non-negative")(
+        m.drawText("x", Point(10, 50), scale = Double.NaN)
+      )
+      rejects("drawText: scale must be finite and non-negative")(
+        m.drawText("x", Point(10, 50), scale = -1.0)
+      )
+    rejects("textSize: scale must be finite and non-negative")(
+      Draw.textSize("x", scale = Double.PositiveInfinity)
+    )
+    rejects("textSize: scale must be finite and non-negative")(Draw.textSize("x", scale = -0.5))
 
   test("a valid line still draws after the raster-range check"):
     canvas(): m =>

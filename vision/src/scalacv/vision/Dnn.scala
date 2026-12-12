@@ -117,8 +117,9 @@ object Dnn:
     * @throws CvError.NativeCall
     *   if OpenCV rejects the input or returns no blob.
     * @throws IllegalArgumentException
-    *   if `mat` is empty, or if `size` is given but is not finite or lies outside `1..Int.MaxValue` pixels
-    *   each way (OpenCV takes whole pixels and treats a zero extent as "do not resize").
+    *   if `mat` is empty, if `scaleFactor` or any channel of `mean` is not finite, or if `size` is given but
+    *   is not finite or lies outside `1..Int.MaxValue` pixels each way (OpenCV takes whole pixels and treats
+    *   a zero extent as "do not resize").
     */
   def blobFromImage(
       mat: Mat,

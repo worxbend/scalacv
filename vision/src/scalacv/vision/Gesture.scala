@@ -41,12 +41,15 @@ object GestureRecognizer:
       val wrist = wristKp.point
 
       // A finger is extended when its tip sits farther from the wrist than its middle joint — orientation
-      // independent, so it holds whichever way the hand is turned. BOTH landmarks must clear `minScore`:
-      // comparing against a joint the model could not actually see (score below the gate, point meaningless)
-      // would let a confident tip alone read a curled finger as extended.
+      // independent, so it holds whichever way the hand is turned. BOTH landmarks must clear `minScore` and
+      // be finite: comparing against an unseen or non-finite landmark (e.g., an infinite tip coordinate whose
+      // distance to the wrist is +Inf) would read a curled or corrupted finger as extended.
       def extended(tip: Int, joint: Int): Boolean =
-        kp(tip).score >= minScore && kp(joint).score >= minScore &&
-          kp(tip).point.distanceTo(wrist) > kp(joint).point.distanceTo(wrist)
+        val tipKp = kp(tip)
+        val jointKp = kp(joint)
+        tipKp.score >= minScore && jointKp.score >= minScore &&
+        tipKp.point.isFinite && jointKp.point.isFinite &&
+        tipKp.point.distanceTo(wrist) > jointKp.point.distanceTo(wrist)
 
       def fingerExtended(finger: Hand21Finger): Boolean =
         extended(PoseTopology.hand21Tip(finger), PoseTopology.hand21Pip(finger))

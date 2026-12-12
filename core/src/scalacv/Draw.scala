@@ -66,7 +66,7 @@ object Draw:
     * The arguments are the same ones [[drawText]] takes, and must match for the answer to be meaningful.
     *
     * @throws IllegalArgumentException
-    *   if `scale` is NaN or infinite.
+    *   if `scale` is negative or not finite.
     */
   def textSize(
       text: String,
@@ -209,7 +209,8 @@ extension (mat: Mat)
     * drawn as `?`.
     *
     * @throws IllegalArgumentException
-    *   if the receiver Mat is empty, `at` is not finite or exceeds `Int` range, or `scale` is not finite.
+    *   if the receiver Mat is empty, `at` is not finite or exceeds `Int` range, or `scale` is negative or not
+    *   finite.
     */
   def drawText(
       text: String,

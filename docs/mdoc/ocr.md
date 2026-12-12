@@ -44,10 +44,9 @@ no fixture file needed. In your own program the page comes from [`Image.read("sc
 back a clean, upright, single-channel binary image:
 
 ```scala mdoc
-val prepared = scan().forOcr()
-val shape = s"${prepared.channels} channel, ${prepared.width}x${prepared.height}, upright & binarised"
-prepared.close()
-shape
+val shape = scala.util.Using.resource(scan().forOcr()) { prepared =>
+  s"${prepared.channels} channel, ${prepared.width}x${prepared.height}, upright & binarised"
+}
 ```
 
 One channel, binarised, and straightened — exactly what a recogniser wants. Each step earns its place:
@@ -71,8 +70,9 @@ The defaults suit a typical document scan; three parameters let you adapt to a h
 
 ```scala mdoc:silent
 // A gentler prep for a clean render: no denoise, smaller neighbourhood.
-val custom = scan().forOcr(denoise = 0, blockSize = 11, c = 8)
-custom.close()
+scala.util.Using.resource(scan().forOcr(denoise = 0, blockSize = 11, c = 8)) { custom =>
+  custom.size
+}
 ```
 
 :::note[Build your own variant]
@@ -97,8 +97,9 @@ it by a wrong guess is worse than leaving it alone. A blank page (no ink to meas
 
 ```scala mdoc:silent
 // Only correct small tilts; ignore anything the estimator reports beyond 20°.
-val straightened = scan().deskew(maxAngle = 20.0)
-straightened.close()
+scala.util.Using.resource(scan().deskew(maxAngle = 20.0)) { straightened =>
+  straightened.size
+}
 ```
 
 ## The engine contract
@@ -115,7 +116,7 @@ val engine: OcrEngine = new OcrEngine:
 ```
 
 ```scala mdoc
-Ocr.read(scan(), engine).text
+scala.util.Using.resource(scan())(img => Ocr.read(img, engine).text)
 ```
 
 ### `preprocess = false` — when you did the prep yourself
@@ -126,9 +127,9 @@ already prepared (you called `forOcr` yourself, or the source is already a clean
 not want a second, redundant pass:
 
 ```scala mdoc:silent
-val ready = scan().forOcr()          // prepare once, explicitly
-val text = Ocr.read(ready, engine, preprocess = false).text
-ready.close()                        // preprocess = false borrows; the caller still closes
+val text = scala.util.Using.resource(scan().forOcr()) { ready => // prepare once, explicitly
+  Ocr.read(ready, engine, preprocess = false).text
+} // preprocess = false borrows; Using closes ready
 ```
 
 :::warning[Who closes what]

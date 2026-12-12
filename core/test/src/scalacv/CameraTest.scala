@@ -375,8 +375,8 @@ class CameraTest extends SuiteTempDirectories:
     val file = recordFixture()
     val out = suiteTempDirectory("scalacv-camera-float").resolve("out.avi")
     var processed: Option[Image] = None
-    val e = intercept[IllegalArgumentException]:
-      Camera.usingFile(file.toString): cam =>
+    val e = Using.resource(Camera.openFile(file.toString).orFail): cam =>
+      intercept[IllegalArgumentException]:
         cam.recordTo(out.toString, codec = Codec.Mjpg, attemptsPerFrame = 1): frame =>
           val widened = Image.wrap(Managed(Mat(frame.height, frame.width, CvType.CV_32FC3, cv.Scalar.all(0))))
           frame.close()
@@ -391,8 +391,8 @@ class CameraTest extends SuiteTempDirectories:
     val file = recordFixture()
     val dir = suiteTempDirectory("scalacv-camera-invalid-first")
     val floatOut = dir.resolve("float.avi")
-    val floatErr = intercept[IllegalArgumentException]:
-      Camera.usingFile(file.toString): cam =>
+    val floatErr = Using.resource(Camera.openFile(file.toString).orFail): cam =>
+      intercept[IllegalArgumentException]:
         cam.recordTo(floatOut.toString, fps = 10.0, codec = Codec.Mjpg, attemptsPerFrame = 1): frame =>
           Image.wrap(Managed(Mat(frame.height, frame.width, CvType.CV_32FC3, cv.Scalar.all(0))))
     assert(floatErr.getMessage.contains("8-bit"), floatErr.getMessage)

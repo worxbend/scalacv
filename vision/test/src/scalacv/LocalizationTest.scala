@@ -58,9 +58,10 @@ class LocalizationTest extends munit.FunSuite:
     val fromPoints = Localizer.locate(world.map((x, y, z) => Point3(x, y, z)), image, intrinsics)
     assert(fromPoints.isDefined, "solvePnP should converge")
     assertEquals(fromPoints, Localizer.locate(world, image, intrinsics))
-    intercept[IllegalArgumentException](
-      Localizer.locate(Seq(Point3(0, 0, 1)), Seq.empty[Point], intrinsics)
-    )
+    val mismatchedWorld = Seq(Point3(0, 0, 1))
+    val emptyImage = Seq.empty[Point]
+    val e = intercept[IllegalArgumentException](Localizer.locate(mismatchedWorld, emptyImage, intrinsics))
+    assert(e.getMessage.contains("need one image point per world point, got 1 and 0"), e.getMessage)
 
   test("CameraPose.location is position as a Point3"):
     val pose = CameraPose(
@@ -147,13 +148,11 @@ class LocalizationTest extends munit.FunSuite:
         for i <- 0 until 3 do assertEqualsDouble(pose.translation(i), t(i), 1e-3, s"translation($i)")
 
   test("localizer rejects mismatched correspondence counts as a programmer error"):
-    intercept[IllegalArgumentException](
-      Localizer.locate(
-        world.take(4),
-        world.take(3).map((x, y, z) => project(x, y, z)),
-        Intrinsics(focal, focal, cx, cy)
-      )
-    )
+    val worldPoints = world.take(4)
+    val imagePoints = world.take(3).map((x, y, z) => project(x, y, z))
+    val intrinsics = Intrinsics(focal, focal, cx, cy)
+    val e = intercept[IllegalArgumentException](Localizer.locate(worldPoints, imagePoints, intrinsics))
+    assert(e.getMessage.contains("need one image point per world point, got 4 and 3"), e.getMessage)
 
   // -- Visual odometry -----------------------------------------------------------------------------
 
@@ -212,13 +211,11 @@ class LocalizationTest extends munit.FunSuite:
         )
 
   test("visual odometry rejects mismatched correspondence counts as a programmer error"):
-    intercept[IllegalArgumentException](
-      VisualOdometry.estimate(
-        Seq.fill(6)(Point(1, 1)),
-        Seq.fill(5)(Point(1, 1)),
-        Intrinsics(focal, focal, cx, cy)
-      )
-    )
+    val from = Seq.fill(6)(Point(1, 1))
+    val to = Seq.fill(5)(Point(1, 1))
+    val intrinsics = Intrinsics(focal, focal, cx, cy)
+    val e = intercept[IllegalArgumentException](VisualOdometry.estimate(from, to, intrinsics))
+    assert(e.getMessage.contains("from and to must be the same length, got 6 and 5"), e.getMessage)
 
   test("visual odometry never surfaces a raw CvException or a pose for five coincident correspondences"):
     // What findEssentialMat does on coincident points is solver-dependent (an empty E, a NaN E, a stack of

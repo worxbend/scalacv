@@ -1,5 +1,6 @@
 package scalacv
 
+import scala.collection.immutable.ArraySeq
 import scala.util.Using
 
 import org.opencv.core as cv
@@ -41,6 +42,15 @@ class PoseTest extends munit.FunSuite:
     assertEquals(PoseTopology.Hand21.size, 21)
     assertEquals(PoseTopology.Hand21.edges.size, 20) // 5 fingers x (1 base link + 3 joints)
     // the require in PoseTopology already guarantees edge indices are in range for both
+
+  test("PoseTopology construction copies Seq over mutable storage, so a later edit cannot bypass validation"):
+    val namesBacking = Array("a", "b")
+    val edgesBacking = Array((0, 1))
+    val topo = PoseTopology(ArraySeq.unsafeWrapArray(namesBacking), ArraySeq.unsafeWrapArray(edgesBacking))
+    namesBacking(0) = "mutated"
+    edgesBacking(0) = (0, 99)
+    assertEquals(topo.names, Seq("a", "b"))
+    assertEquals(topo.edges, Seq((0, 1)))
 
   test("the public Hand21 index accessors pin MediaPipe's wrist, tip and PIP numbering"):
     val names = PoseTopology.Hand21.names
@@ -163,6 +173,7 @@ class PoseTest extends munit.FunSuite:
     assertEquals(pose.confident(0.3f).map(_.name), Seq("a", "b"))
     // edge (0,1) survives (both confident); edge (1,2) drops (c is not confident)
     assertEquals(pose.bones(0.3f), Seq((Point(0, 0), Point(10, 0))))
+    assertEquals(Pose(pose.keypoints.toList, topo).bones(0.3f), Seq((Point(0, 0), Point(10, 0))))
     rejects("minScore cannot be NaN")(pose.confident(Float.NaN))
     rejects("minScore cannot be NaN")(pose.bones(Float.NaN))
 

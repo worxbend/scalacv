@@ -133,7 +133,7 @@ is a value you can pattern-match, not a defect you hope someone catches.
 
 ```scala mdoc:silent
 val cascadeFile: _root_.zio.IO[CvError, java.io.File] =
-  fromCv(Cascades.resolve(CascadeName.FrontalFaceDefault))
+  ZIO.blocking(fromCv(Cascades.resolve(CascadeName.FrontalFaceDefault)))
 ```
 
 `imageScoped` reads on acquire and closes when the scope ends — on success, failure, *and*
@@ -155,7 +155,7 @@ val edgesToDisk: _root_.zio.ZIO[Any, CvError, Unit] =
     for
       _   <- loadNatives.orElseFail(CvError.LoadFailed("natives", "could not load OpenCV"))
       img <- imageScoped("photo.jpg")
-      _   <- fromCv(img.copy.gray.canny(80, 160).write("edges.png"))
+      _   <- ZIO.blocking(fromCv(Cv.attempt("edges")(img.copy.gray.canny(80, 160).write("edges.png")).flatten))
     yield ()
   }
 ```

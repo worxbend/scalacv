@@ -176,15 +176,16 @@ import org.opencv.objdetect.FaceDetectorYN
 val detector: FaceDetectorYN = ??? // from FaceDetect.create(model, size); see /object-detection
 
 Camera.usingFile("clip.mp4") { cam =>
-  Recorder.using("faces.avi", cam.size, cam.fps, Codec.Mjpg) { rec =>
+  val fps = if cam.fps > 0 then cam.fps else 30.0
+  Recorder.using("faces.avi", cam.size, fps, Codec.Mjpg) { rec =>
     cam.foreach() { frame =>
-      val found = frame.faces(detector)         // query: borrows the frame
+      val found = frame.faces(detector)          // query: borrows the frame
       val marked = frame.markFaces(found)        // transform: consumes it, returns a new Image
-      rec.write(marked)                          // write borrows
-      marked.close()
+      try rec.write(marked).fold(e => throw e, identity) // write borrows; Left fails Recorder.using
+      finally marked.close()
     }
   }
-}
+}.flatten
 ```
 
 :::warning[Ownership inside the loop]
@@ -378,8 +379,8 @@ import scalacv.*
 Recorder.using("out.avi", Size(640, 480), fps = 30, codec = Codec.Mjpg) { rec =>
   (0 until 90).foreach { i =>
     val frame = Image.blank(640, 480, if i % 2 == 0 then Scalar.Black else Scalar.White)
-    rec.write(frame)   // borrows — the frame is not consumed
-    frame.close()
+    try rec.write(frame).fold(e => throw e, identity) // borrows — the frame is not consumed
+    finally frame.close()
   }
 }
 ```
@@ -397,9 +398,10 @@ import org.opencv.videoio.VideoCapture
 Video.open("clip.mp4").flatMap { capture =>
   capture.use { c =>
     val meta = Video.info(c)
-    Recorder.using("copy.avi", meta.size, meta.fps, Codec.Mjpg) { rec =>
+    val fps = if meta.fps > 0 then meta.fps else 30.0
+    Recorder.using("copy.avi", meta.size, fps, Codec.Mjpg) { rec =>
       Video.frames(c) { frames =>
-        frames.foreach(frame => rec.write(frame.mat))
+        frames.foreach(frame => rec.write(frame.mat).fold(e => throw e, identity))
       }
     }
   }

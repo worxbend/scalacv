@@ -47,6 +47,27 @@ class GestureTest extends munit.FunSuite:
       val pose = Pose(base.keypoints.updated(PoseTopology.Hand21Wrist, badWrist), base.topology)
       assertEquals(GestureRecognizer.recognize(pose, minScore = 0.3f), HandGesture.Unknown)
 
+  test("non-finite finger tip or joint coordinates are never classified as extended"):
+    val curled = Hands.pose(Set.empty)
+    val extended = Hands.pose(Set(Index))
+    val indexTip = PoseTopology.hand21Tip(Index)
+    val indexPip = PoseTopology.hand21Pip(Index)
+    val nonFinitePoints = Seq(
+      Point(Double.PositiveInfinity, 20),
+      Point(42, Double.PositiveInfinity),
+      Point(Double.NegativeInfinity, 20),
+      Point(42, Double.NegativeInfinity),
+      Point(Double.NaN, 20)
+    )
+    for badPoint <- nonFinitePoints do
+      for
+        base <- Seq(curled, extended)
+        index <- Seq(indexTip, indexPip)
+      do
+        val updated = base.keypoints.updated(index, base.keypoints(index).copy(point = badPoint))
+        val pose = Pose(updated, base.topology)
+        assertEquals(GestureRecognizer.recognize(pose), HandGesture.Fist)
+
   test("NaN minScore is rejected"):
     val pose = Hands.pose(Set.empty)
     intercept[IllegalArgumentException](GestureRecognizer.recognize(pose, minScore = Float.NaN))

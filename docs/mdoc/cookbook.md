@@ -686,25 +686,24 @@ histogram and chooses the cutoff that best splits it into two groups. The catch 
 The mid-level `threshold` on a `Mat` returns both.
 
 ```scala mdoc:silent
-val ciBimodal =
+val (ciOtsuPick, ciTrianglePick) = scala.util.Using.resource(
   Image
     .blank(80, 80, Scalar(40), channels = 1) // a dark background...
     .drawRect(Rect(20, 20, 40, 40), Scalar(200), Thickness.Filled) // ...and a bright block
+) { ciBimodal =>
+  // `.mat` borrows the Mat inside the Image. The mid-level `threshold` hands back a `Thresholded`:
+  // the Managed[Mat] holding the mask (ours to release) as `image`, and the computed value as
+  // `computed` — the number Otsu or Triangle chose, which is often the reason you called it.
+  val otsu =
+    val Thresholded(mask, result) = ciBimodal.mat.threshold(0, 255, Threshold.otsu())
+    mask.use(_ => result.value)
 
-// `.mat` borrows the Mat inside the Image. The mid-level `threshold` hands back a `Thresholded`:
-// the Managed[Mat] holding the mask (ours to release) as `image`, and the computed value as
-// `computed` — the number Otsu or Triangle chose, which is often the reason you called it.
-val ciOtsuPick: Double =
-  val Thresholded(mask, result) = ciBimodal.mat.threshold(0, 255, Threshold.otsu())
-  mask.release()
-  result.value
+  val triangle =
+    val Thresholded(mask, result) = ciBimodal.mat.threshold(0, 255, Threshold.triangle())
+    mask.use(_ => result.value)
 
-val ciTrianglePick: Double =
-  val Thresholded(mask, result) = ciBimodal.mat.threshold(0, 255, Threshold.triangle())
-  mask.release()
-  result.value
-
-ciBimodal.close()
+  (otsu, triangle)
+}
 ```
 
 ```scala mdoc
@@ -736,25 +735,26 @@ You have contours — from a threshold, a colour key, or a filter on size — an
 as a mask, which is exactly what `applyMask`, `inpaint` and `blurBackground` all take.
 
 ```scala mdoc:silent
-val ciObjects =
-  Image
-    .blank(200, 120, Scalar(20, 20, 20))
-    .drawCircle(Point(55, 60), 26, Scalar(180, 180, 180), Thickness.Filled)
-    .drawRect(Rect(120, 35, 55, 50), Scalar(180, 180, 180), Thickness.Filled)
+val (ciBigShapes, ciKeptOnly) = scala.util.Using.Manager { use =>
+  val ciObjects = use(
+    Image
+      .blank(200, 120, Scalar(20, 20, 20))
+      .drawCircle(Point(55, 60), 26, Scalar(180, 180, 180), Thickness.Filled)
+      .drawRect(Rect(120, 35, 55, 50), Scalar(180, 180, 180), Thickness.Filled)
+  )
 
-val ciObjectMaskSrc = ciObjects.copy.gray.threshold(128)
-val ciObjectShapes = ciObjectMaskSrc.contours()
-ciObjectMaskSrc.close()
+  val ciObjectShapes = scala.util.Using.resource(ciObjects.copy.gray.threshold(128))(_.contours())
 
-val ciBigShapes = ciObjectShapes.filter(_.area > 500) // whatever your keep-rule is
+  val bigShapes = ciObjectShapes.filter(_.area > 500) // whatever your keep-rule is
 
-val ciRebuiltMask =
-  Image
-    .blank(200, 120, Scalar.Black, channels = 1) // single channel, same size as the image
-    .drawContours(ciBigShapes, Scalar.White, Thickness.Filled)
+  val ciRebuiltMask = use(
+    Image
+      .blank(200, 120, Scalar.Black, channels = 1) // single channel, same size as the image
+      .drawContours(bigShapes, Scalar.White, Thickness.Filled)
+  )
 
-val ciKeptOnly: Either[CvError, Array[Byte]] = ciObjects.applyMask(ciRebuiltMask).bytes(".png")
-ciRebuiltMask.close()
+  (bigShapes, ciObjects.applyMask(ciRebuiltMask).bytes(".png"))
+}.get
 ```
 
 ```scala mdoc
@@ -779,10 +779,11 @@ mask is not — so `ciRebuiltMask.close()` is yours to call.
 and type.
 
 ```scala mdoc:silent
-val base = Image.blank(100, 100, Scalar(255, 0, 0)) // blue
-val over = Image.blank(100, 100, Scalar(0, 0, 255)) // red
-val blended: Either[CvError, Array[Byte]] = base.blend(over, weight = 0.5).bytes(".png")
-over.close() // `over` is borrowed by blend; `base` was consumed by it
+val blended: Either[CvError, Array[Byte]] = scala.util.Using.Manager { use =>
+  val base = use(Image.blank(100, 100, Scalar(255, 0, 0))) // blue
+  val over = use(Image.blank(100, 100, Scalar(0, 0, 255))) // red
+  base.blend(over, weight = 0.5).bytes(".png") // `over` is borrowed by blend; `base` is consumed by it
+}.get
 ```
 
 ### Erase an object (inpaint)
@@ -1464,7 +1465,6 @@ takes [`Image`](/image-api)s, and the images can be drawn ones, so a clip is a l
 
 ```scala mdoc:silent
 val vvDir: java.nio.file.Path = java.nio.file.Files.createTempDirectory("scalacv-cookbook-video")
-vvDir.toFile.deleteOnExit()
 
 val vvClip: java.nio.file.Path = vvDir.resolve("bounce.avi")
 val vvSize = Size(320, 240)
@@ -2627,3 +2627,16 @@ val faces: Either[CvError, Seq[Rect]] =
 - [Mat lifecycle](/mat-lifecycle) — move semantics, borrowing vs. consuming, and diagnosing use-after-move.
 - [Image processing](/image-processing) — the mid-level `Mat` operations and the ownership contract behind them.
 - [Sample inputs](/sample-inputs) — how to generate the images, clips and markers these recipes feed on.
+
+```scala mdoc:invisible
+Seq(vvDir, advLadderDir).foreach { dir =>
+  if java.nio.file.Files.exists(dir) then
+    val paths = scala.util.Using.resource(java.nio.file.Files.walk(dir)) { stream =>
+      stream.sorted(java.util.Comparator.reverseOrder()).toList
+    }
+    paths.forEach { p =>
+      java.nio.file.Files.deleteIfExists(p)
+      ()
+    }
+}
+```

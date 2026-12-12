@@ -144,7 +144,6 @@ and `Codec.Avc1` give much smaller files when the platform can encode them, and 
 import java.nio.file.{Files, Path}
 
 val sampleDir: Path = Files.createTempDirectory("scalacv-sample-inputs")
-sampleDir.toFile.deleteOnExit()
 
 val clip: Path = sampleDir.resolve("clip.avi")
 val clipSize = Size(320, 240)
@@ -502,8 +501,12 @@ start adjusting thresholds.
 
 ```scala mdoc:invisible
 Seq(tray, lineDemo, marker, poster, board, drawnFace).foreach(_.close())
-Seq(edgesOut, clip, sampleDir).foreach { p =>
-  Files.deleteIfExists(p)
-  ()
-}
+if Files.exists(sampleDir) then
+  val paths = scala.util.Using.resource(Files.walk(sampleDir)) { stream =>
+    stream.sorted(java.util.Comparator.reverseOrder()).toList
+  }
+  paths.forEach { p =>
+    Files.deleteIfExists(p)
+    ()
+  }
 ```
