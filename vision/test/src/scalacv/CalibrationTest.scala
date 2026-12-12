@@ -230,20 +230,23 @@ class CalibrationTest extends munit.FunSuite:
 
   test("undistort of a distortion-free calibration is a size-preserving pass-through"):
     val calib = Calibration(Intrinsics(fx, fy, cx, cy), Size(imgW.toDouble, imgH.toDouble), 0.2)
-    val src = Image.blank(imgW, imgH, Scalar(30, 60, 90))
-    val out = src.undistort(calib)
-    try
+    scala.util.Using.Manager { use =>
+      val ref = use(Image.blank(imgW, imgH, Scalar(30, 60, 90)))
+      val out = use(ref.copy.undistort(calib))
       assertEquals(out.width, imgW)
       assertEquals(out.height, imgH)
-    finally out.close()
+      assertEqualsDouble(org.opencv.core.Core.norm(out.mat, ref.mat, org.opencv.core.Core.NORM_INF), 0.0, 0.0)
+    }.get
 
   test("undistort with real distortion coefficients runs and preserves size"):
     val i = Intrinsics(fx, fy, cx, cy, distortion = Seq(-0.25, 0.08, 0.0, 0.0, 0.0))
     val calib = Calibration(i, Size(imgW.toDouble, imgH.toDouble), 0.3)
-    val src = flatBoard().resizeTo(Size(imgW.toDouble, imgH.toDouble))
-    val out = src.undistort(calib)
-    try assertEquals(Size(out.width.toDouble, out.height.toDouble), Size(imgW.toDouble, imgH.toDouble))
-    finally out.close()
+    scala.util.Using.Manager { use =>
+      val ref = use(flatBoard().resizeTo(Size(imgW.toDouble, imgH.toDouble)))
+      val out = use(ref.copy.undistort(calib))
+      assertEquals(Size(out.width.toDouble, out.height.toDouble), Size(imgW.toDouble, imgH.toDouble))
+      assert(org.opencv.core.Core.norm(out.mat, ref.mat, org.opencv.core.Core.NORM_INF) > 0.0)
+    }.get
 
   test("ChessboardPattern rejects a degenerate grid or non-positive square"):
     rejects("at least a 2×2 inner grid, got 1×6")(ChessboardPattern(1, 6))

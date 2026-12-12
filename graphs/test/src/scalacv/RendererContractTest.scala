@@ -73,7 +73,9 @@ class RendererContractTest extends munit.FunSuite:
     val bounds = renderer.layout.bounds(picture).orFail("picture bounds")
     assertBoundsNear(bounds, Bounds(60, -4, 120, 22))
     picture.renderWith(renderer)
-    val Recorded(RenderPrimitive.Text(text, at), style) = renderer.commands.head: @unchecked
+    val (text, at, style) = renderer.commands.toList match
+      case List(Recorded(RenderPrimitive.Text(t, p), s)) => (t, p, s)
+      case other => fail(s"expected single Text command, got $other")
     assertEquals(text, "ab")
     assertEqualsDouble(at.x, 60, 1e-9)
     assertEqualsDouble(at.y, 20, 1e-9)
@@ -97,7 +99,9 @@ class RendererContractTest extends munit.FunSuite:
     val renderer = RecordingRenderer(10, 8)
     val picture = Picture.rectangle(Rect(0, 0, 20, 10)).rotate(45)
     picture.renderWith(renderer)
-    val Recorded(RenderPrimitive.Path(corners, true), _) = renderer.commands.head: @unchecked
+    val corners = renderer.commands.toList match
+      case List(Recorded(RenderPrimitive.Path(pts, true), _)) => pts
+      case other => fail(s"expected single closed Path command, got $other")
     val bounds = renderer.layout.bounds(picture).orFail("picture bounds")
     assertBoundsNear(
       bounds,
@@ -109,7 +113,9 @@ class RendererContractTest extends munit.FunSuite:
     for picture <- Seq(Picture.rectangle(rect), Picture.roundedRectangle(rect, radius = 2)) do
       val renderer = RecordingRenderer(10, 8)
       picture.renderWith(renderer)
-      val Recorded(RenderPrimitive.Path(corners, true), _) = renderer.commands.head: @unchecked
+      val corners = renderer.commands.toList match
+        case List(Recorded(RenderPrimitive.Path(pts, true), _)) => pts
+        case other => fail(s"expected single closed Path command, got $other")
       val bounds = renderer.layout.bounds(picture).orFail("picture bounds")
       assertBoundsNear(
         bounds,
@@ -159,15 +165,18 @@ class RendererContractTest extends munit.FunSuite:
     val leftWing = Point(8, -2 * math.sqrt(3))
     val rightWing = Point(8, 2 * math.sqrt(3))
     val expected = List(Seq(tip, rightWing), Seq(tip, leftWing), Seq(Point(0, 0), tip))
-    for (actualPath, expectedPath) <- paths.zip(expected); (actual, wanted) <- actualPath.zip(expectedPath) do
-      assertEqualsDouble(actual.x, wanted.x, 1e-9)
-      assertEqualsDouble(actual.y, wanted.y, 1e-9)
+    for (actualPath, expectedPath) <- paths.zip(expected) do
+      assertEquals(actualPath.size, expectedPath.size)
+      for (actual, wanted) <- actualPath.zip(expectedPath) do
+        assertEqualsDouble(actual.x, wanted.x, 1e-9)
+        assertEqualsDouble(actual.y, wanted.y, 1e-9)
 
   test("a cross is two diagonals spanning size either side of its centre"):
     val renderer = RecordingRenderer(10, 8)
     val cross = Picture.cross(Point(10, 20), size = 3)
     cross.renderWith(renderer)
-    assertEquals(renderer.primitives.size, 2)
+    val paths = renderer.primitives.toList.collect { case RenderPrimitive.Path(points, false) => points }
+    assertEquals(paths.toSet, Set(Seq(Point(7, 17), Point(13, 23)), Seq(Point(7, 23), Point(13, 17))))
     assertEquals(cross.bounds, Some(Bounds(7, 17, 13, 23)))
 
   test("dotted sets the dotted dash and an inner solidStroke overrides an outer dotted"):

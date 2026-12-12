@@ -72,3 +72,7 @@ class InFlightGateTest extends munit.FunSuite:
     drainer.join(TimeUnit.SECONDS.toMillis(10))
     assert(drained.get, "the body must run once the call exits")
     assert(flagAfter.get, "the swallowed interrupt must be restored")
+
+  test("exit without a matching enter throws IllegalStateException instead of underflowing"):
+    val gate = InFlightGate()
+    intercept[IllegalStateException](gate.exit())

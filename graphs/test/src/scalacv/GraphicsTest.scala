@@ -214,6 +214,6 @@ class GraphicsTest extends munit.FunSuite:
     // OpenCV's drawing functions accept at most 4 channels, so a filled circle on 5 fails natively.
     val fiveChannel = Image.wrap(Managed(Mat(8, 8, CvType.CV_8UC(5))))
     val error = intercept[CvError.NativeCall]:
-      fiveChannel.draw(Picture.circle(Point(4, 4), 2).fillColor(Color.Red).noStroke)
+      fiveChannel.draw(Picture.circle(Point(4, 4), 2).fillColor(Color.Red).noStroke).close()
     assertEquals(error.operation, "draw picture")
     intercept[IllegalStateException](fiveChannel.width) // consumed and released on failure

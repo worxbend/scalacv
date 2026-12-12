@@ -64,10 +64,11 @@ object Navigator:
     val measured = disparity.borrowPixels
     val validity = disparity.borrowValidity
     // The measurement's own buffers are only read: the float map converts into a fresh owned Mat, so no
-    // clone of either buffer is needed per frame.
-    Managed.use(Mat()): pixels =>
-      Managed.use(Mat()): invalid =>
-        Cv.orThrow("Navigator.steerMeasured"):
+    // clone of either buffer is needed per frame. Normalize to [0, 1] before box-filtering so a large
+    // `blockedPixels` cannot overflow the 5x5 sum in CV_64F.
+    Cv.orThrow("Navigator.steerMeasured"):
+      Managed.use(Mat()): pixels =>
+        Managed.use(Mat()): invalid =>
           measured.convertTo(pixels, CvType.CV_64F)
           Core.bitwise_not(validity, invalid)
           Imgproc.threshold(
@@ -77,8 +78,9 @@ object Navigator:
             blockedPixels,
             Imgproc.THRESH_TRUNC
           )
-          Mats.fill(pixels, CvScalar(blockedPixels), invalid)
-        guidance(pixels, dangerPixels / blockedPixels, 1.0, blockedPixels)
+          Core.divide(pixels, CvScalar(blockedPixels), pixels)
+          Mats.fill(pixels, CvScalar(1.0), invalid)
+          guidance(pixels, dangerPixels / blockedPixels, 1.0, 1.0, "Navigator.steerMeasured")
 
   /** Suggests steering from an 8-bit display map. Thresholds remain brightness fractions, NOT distances. Uses
     * the strongest 5x5 local mean (smaller on tiny bands), rather than a whole-band mean. Display
@@ -111,46 +113,35 @@ object Navigator:
         (if mat.empty() then " (empty)" else "")
     )
     // `guidance` only reads its input, so a single-channel map is used as-is instead of cloned.
-    Mats.withGrayscale(mat)(gray => guidance(gray, dangerNearness, blockedNearness, 255.0))
+    Mats.withGrayscale(mat)(gray =>
+      guidance(gray, dangerNearness, blockedNearness, MaxByteScale, "Navigator.steer")
+    )
+
+  private val BandCount = 3
+  private val MaxByteScale = 255.0
 
   /** Below three columns the thirds collapse: width 1/2 give a right band of negative or zero width, which is
     * a raw CvException from submat, not a steering answer. A real disparity map is hundreds of px wide.
     */
   private def requireSteerableWidth(width: Int): Unit =
-    require(width >= 3, s"steer needs a disparity map at least 3 px wide, got ${width}px")
+    require(width >= BandCount, s"steer needs a disparity map at least $BandCount px wide, got ${width}px")
 
   /** Reads `mat` (borrowed, never written) into a [[Guidance]]. */
   private def guidance(
       mat: Mat,
       dangerNearness: Double,
       blockedNearness: Double,
-      scale: Double
+      scale: Double,
+      operation: String
   ): Guidance =
     val width = mat.cols
     val height = mat.rows
     requireSteerableWidth(width)
-    val third = width / 3
+    val third = width / BandCount
 
-    def nearness(x0: Int, x1: Int): Double =
-      val value = Cv.orThrow("Navigator.steer"):
-        Managed.use(mat.submat(Rect(x0, 0, x1 - x0, height).toCv)): band =>
-          Managed.use(Mat()): local =>
-            // Fixed local support, not whole-band dilution or a noise-sensitive single-pixel maximum.
-            Imgproc.boxFilter(
-              band,
-              local,
-              CvType.CV_64F,
-              CvSize(math.min(LocalWindow, band.cols), math.min(LocalWindow, band.rows)),
-              CvPoint(-1, -1),
-              true,
-              Core.BORDER_DEFAULT | Core.BORDER_ISOLATED
-            )
-            Core.minMaxLoc(local).maxVal / scale
-      if value >= 1.0 - SaturationEpsilon then 1.0 else math.max(0.0, value)
-
-    val left = nearness(0, third)
-    val centre = nearness(third, third * 2)
-    val right = nearness(third * 2, width)
+    val left = bandNearness(mat, 0, third, height, scale, operation)
+    val centre = bandNearness(mat, third, third * 2, height, scale, operation)
+    val right = bandNearness(mat, third * 2, width, height, scale, operation)
 
     val steering =
       if centre < dangerNearness then Steering.Straight // clear ahead
@@ -159,3 +150,27 @@ object Navigator:
       else Steering.Right
 
     Guidance(steering, 1.0 - centre, left, centre, right)
+
+  private def bandNearness(
+      mat: Mat,
+      x0: Int,
+      x1: Int,
+      height: Int,
+      scale: Double,
+      operation: String
+  ): Double =
+    val value = Cv.orThrow(operation):
+      Managed.use(mat.submat(Rect(x0, 0, x1 - x0, height).toCv)): band =>
+        Managed.use(Mat()): local =>
+          // Fixed local support, not whole-band dilution or a noise-sensitive single-pixel maximum.
+          Imgproc.boxFilter(
+            band,
+            local,
+            CvType.CV_64F,
+            CvSize(math.min(LocalWindow, band.cols), math.min(LocalWindow, band.rows)),
+            CvPoint(-1, -1),
+            true,
+            Core.BORDER_DEFAULT | Core.BORDER_ISOLATED
+          )
+          Core.minMaxLoc(local).maxVal / scale
+    if value >= 1.0 - SaturationEpsilon then 1.0 else math.max(0.0, value)

@@ -77,16 +77,21 @@ using its five landmarks, and returns the embedding. The image must be the **BGR
 detected in** — the landmarks are coordinates into that exact image.
 
 ```scala mdoc:compile-only
-FaceRecognizer.load("sface.onnx").foreach { recognizer =>
-  val detector = FaceDetect.create("yunet.onnx", Size(320, 320)).toOption.get
-  Image.reading("photo.jpg") { img =>
-    val face = img.faces(detector).head // Managed overload — no `.get`
-    val embedding: FaceEmbedding = recognizer.embed(img, face)
-    embedding.values.size // 128
+for
+  recognizer <- FaceRecognizer.load("sface.onnx")
+  _ <- scala.util.Using.resource(recognizer) { rec =>
+    FaceDetect.create("yunet.onnx", Size(320, 320)).map { detector =>
+      try
+        Image.reading("photo.jpg") { img =>
+          img.faces(detector).headOption.foreach { face =>
+            val embedding: FaceEmbedding = rec.embed(img, face)
+            embedding.values.size // 128
+          }
+        }
+      finally detector.release()
+    }
   }
-  detector.release()
-  recognizer.close()
-}
+yield ()
 ```
 
 Both `faces` and `embed` **borrow** the image — neither consumes it — so you can detect and then

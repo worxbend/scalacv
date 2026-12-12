@@ -132,29 +132,31 @@ object Images:
     */
   def encode(mat: Mat, ext: String = ".png"): Either[CvError, Array[Byte]] =
     val dotted = if ext.startsWith(".") then ext else s".$ext"
-    val channels = mat.channels()
-    for
-      // haveImageWriter keys off the filename's extension, so hand it a name, not a bare ".png".
-      _ <- requireWriter(s"x$dotted", dotted)
-      _ <- Either.cond(
-        !mat.empty(),
-        (),
-        CvError.EncodeFailed(dotted, "the image is empty; there is nothing to encode")
-      )
-      _ <- Either.cond(
-        Preconditions.isImageChannelCount(channels),
-        (),
-        CvError.EncodeFailed(dotted, s"$channels-channel images cannot be encoded; use 1, 3 or 4 channels")
-      )
-      bytes <- imencode(mat, dotted)
-    yield bytes
+    Cv.attempt(s"imencode('$dotted')"):
+      val channels = mat.channels()
+      for
+        // haveImageWriter keys off the filename's extension, so hand it a name, not a bare ".png".
+        _ <- requireWriter(s"x$dotted", dotted)
+        _ <- Either.cond(
+          !mat.empty(),
+          (),
+          CvError.EncodeFailed(dotted, "the image is empty; there is nothing to encode")
+        )
+        _ <- Either.cond(
+          Preconditions.isImageChannelCount(channels),
+          (),
+          CvError.EncodeFailed(dotted, s"$channels-channel images cannot be encoded; use 1, 3 or 4 channels")
+        )
+        bytes <- imencode(mat, dotted)
+      yield bytes
+    .flatten
 
   /** Runs `imencode` into a scratch buffer released before returning, after [[encode]]'s checks passed. */
   private def imencode(mat: Mat, dotted: String): Either[CvError, Array[Byte]] =
     Managed.use(MatOfByte()): buffer =>
-      val encoded = Cv.attempt(s"imencode('$dotted')"):
-        Option.when(Imgcodecs.imencode(dotted, mat, buffer))(buffer.toArray)
-      encoded.flatMap(_.toRight(CvError.EncodeFailed(dotted, "imencode returned false")))
+      Option
+        .when(Imgcodecs.imencode(dotted, mat, buffer))(buffer.toArray)
+        .toRight(CvError.EncodeFailed(dotted, "imencode returned false"))
 
   /** Decodes an image from bytes already in memory — an HTTP response body, a BLOB, a test fixture.
     *
@@ -166,16 +168,18 @@ object Images:
     if bytes.isEmpty then Left(CvError.DecodeFailed("<bytes>", "the byte array is empty"))
     else
       // A decoded Mat must not be stranded when releasing the scratch buffer throws after it was owned.
-      Cleanup.producing[Managed[Mat], Either[CvError, Managed[Mat]]](_.release()): keep =>
-        Managed.use(MatOfByte()): encoded =>
-          val decoded = Cv.attempt("imdecode"):
+      Cv.attempt("imdecode"):
+        Cleanup.producing[Managed[Mat], Either[CvError, Managed[Mat]]](_.release()): keep =>
+          Managed.use(MatOfByte()): encoded =>
             encoded.fromArray(bytes*)
-            Imgcodecs.imdecode(encoded, flags.cvValue)
-          decoded
-            .flatMap(
-              own(_, s"<${bytes.length} bytes>", "the bytes are not an image in a format OpenCV can decode")
+            val decoded = Imgcodecs.imdecode(encoded, flags.cvValue)
+            own(
+              decoded,
+              s"<${bytes.length} bytes>",
+              "the bytes are not an image in a format OpenCV can decode"
             )
-            .map(keep)
+              .map(keep)
+      .flatten
 
   /** Reads and decodes `file`, naming it `label` in every [[CvError.DecodeFailed]]. */
   private def readFile(file: Path, label: String, flags: ImreadFlags): Either[CvError, Managed[Mat]] =
@@ -242,10 +246,11 @@ object Images:
     * handle, and leaking one per failed read in a retry loop is a leak like any other.
     */
   private def own(mat: Mat, source: String, details: String): Either[CvError, Managed[Mat]] =
-    if mat.empty() then
-      mat.release()
-      Left(CvError.DecodeFailed(source, details))
-    else Right(Managed(mat))
+    Cleanup.releasingOnFailure(mat.release()):
+      if mat.empty() then
+        mat.release()
+        Left(CvError.DecodeFailed(source, details))
+      else Right(Managed(mat))
 
   /** Turns a `String` path into a `java.nio.file.Path` as data rather than as a throw.
     *

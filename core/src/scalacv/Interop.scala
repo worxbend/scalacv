@@ -21,6 +21,7 @@ private[scalacv] object Interop:
         "it to 0–255 grey, `colorMap` renders it in false colour."
     )
     require(!mat.empty(), "toBufferedImage needs a non-empty image")
+    require(mat.dims == 2, s"toBufferedImage needs a 2-D image, got ${mat.dims} dims")
     require(
       Preconditions.isImageChannelCount(mat.channels),
       s"toBufferedImage supports 1, 3 or 4 channels, got unsupported channel count: ${mat.channels}"

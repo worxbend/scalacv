@@ -249,6 +249,9 @@ object Color:
   * dependency on this graphics-layer palette.
   */
 extension (self: Scalar)
+  /** @throws IllegalArgumentException if any BGR channel is NaN. */
   def toColor: Color =
-    def channel(v: Double): Int = Color.clampChannel(v.round)
+    def channel(v: Double): Int =
+      require(!v.isNaN, s"scalar channel must not be NaN, got $self")
+      Color.clampChannel(v.round)
     Color(red = channel(self.v2), green = channel(self.v1), blue = channel(self.v0))

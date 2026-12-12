@@ -122,48 +122,49 @@ object OpenCv:
     // which is the object's own load-completion flag a few lines up. Two different things under one name in
     // one file is a trap for the next reader even though the scopes never actually collide.
     val dependenciesLoaded = mutable.Set.empty[String]
-    var bulkTried = false
 
-    // `lastMissing` is threaded as a parameter, not shared: each retry chain carries its own last-missing
-    // soname, so satisfying a dependency on one path cannot mask a genuine repeat on another.
-    def attempt(load: () => Unit, what: String, lastMissing: String): Unit =
+    // `lastMissing` and `bulkTried` are threaded as parameters, not shared: each retry chain carries its own
+    // last-missing soname, so satisfying a dependency on one path cannot mask a genuine repeat on another.
+    def attempt(load: () => Unit, what: String, lastMissing: String, bulkTried: Boolean): Unit =
       try load()
       catch
         case e: UnsatisfiedLinkError =>
           missingSoname(e.getMessage) match
             case Some(missing) =>
-              if missing == lastMissing then
-                // Asking for the same library twice means loading it did not help.
-                throw CvError.NativesMissing(
-                  s"$what needs $missing, which is in the payload but does not satisfy it",
-                  e
-                )
-              val dep = payloadDependency(payload, missing, what, e)
-              if !dependenciesLoaded.add(dep.getName) then
-                throw CvError.NativesMissing(
-                  s"$what needs $missing, which was already loaded from the payload (${dep.getName}) but does not satisfy it",
-                  e
-                )
-              // Load the dependency on its own fresh path, then retry the original load — remembering this
-              // round's missing soname, so a repeat of it means loading the dependency did not help.
-              attempt(() => Loader.loadGlobal(dep.getAbsolutePath), dep.getName, "")
-              attempt(load, what, missing)
+              resolveDependency(missing, what, lastMissing, e)
+              attempt(load, what, missing, bulkTried)
             case None =>
-              // The error named no library. Only Windows reaches here legitimately, and only there is a
-              // bulk load safe; everywhere else an unparseable message means the shim failed for a reason
-              // no amount of extra loading can fix (already loaded in another classloader, undefined
-              // symbol, noexec mount, wrong ELF class), and sweeping the payload with RTLD_GLOBAL would
-              // map a system OpenCV of a different major version over ours — the crash described above.
-              // So off Windows the original error is rethrown untouched.
-              if !bulkLoadIsSafe(Loader.getPlatform) then throw e
-              // Bulk-load the payload once, then retry. If we have already bulk-loaded and still cannot
-              // satisfy the shim, it is a real error.
-              if bulkTried then throw e
-              bulkTried = true
-              bulkLoad(payload.values)
-              attempt(load, what, lastMissing)
+              retryWithBulkLoad(bulkTried, e)
+              attempt(load, what, lastMissing, bulkTried = true)
 
-    attempt(() => System.load(target.getAbsolutePath), target.getName, "")
+    def resolveDependency(missing: String, what: String, lastMissing: String, e: UnsatisfiedLinkError): Unit =
+      if missing == lastMissing then
+        // Asking for the same library twice means loading it did not help.
+        throw CvError.NativesMissing(
+          s"$what needs $missing, which is in the payload but does not satisfy it",
+          e
+        )
+      val dep = payloadDependency(payload, missing, what, e)
+      if !dependenciesLoaded.add(dep.getName) then
+        throw CvError.NativesMissing(
+          s"$what needs $missing, which was already loaded from the payload (${dep.getName}) but does not satisfy it",
+          e
+        )
+      // Load the dependency on its own fresh path, then retry the original load — remembering this round's
+      // missing soname, so a repeat of it means loading the dependency did not help.
+      attempt(() => Loader.loadGlobal(dep.getAbsolutePath), dep.getName, "", bulkTried = false)
+
+    def retryWithBulkLoad(bulkTried: Boolean, e: UnsatisfiedLinkError): Unit =
+      // The error named no library. Only Windows reaches here legitimately, and only there is a bulk load
+      // safe; everywhere else an unparseable message means the shim failed for a reason no amount of extra
+      // loading can fix (already loaded in another classloader, undefined symbol, noexec mount, wrong ELF
+      // class), and sweeping the payload with RTLD_GLOBAL would map a system OpenCV of a different major
+      // version over ours — the crash described above. So off Windows the original error is rethrown
+      // untouched.
+      if !bulkLoadIsSafe(Loader.getPlatform) || bulkTried then throw e
+      bulkLoad(payload.values)
+
+    attempt(() => System.load(target.getAbsolutePath), target.getName, "", bulkTried = false)
 
   /** The payload file for the `missing` soname. Absent from the payload, it throws [[CvError.NativesMissing]]
     * for `what` with `cause` attached.

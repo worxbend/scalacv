@@ -81,6 +81,8 @@ private[scalacv] object Pnp:
     * with the decoded pose otherwise. The caller picks the policy: fold the `Left` into `None` where the
     * contract is "`None` on failure" (`HeadPose.estimate`, `Localizer.locate`), or rethrow it where a native
     * failure is a bug worth naming (`Ar.estimatePose`).
+    * @throws IllegalArgumentException
+    *   if `objectPoints` and `imagePoints` have different lengths.
     */
   def solve[A](
       objectPoints: Seq[Point3],
@@ -93,12 +95,7 @@ private[scalacv] object Pnp:
       s"need one image point per object point, got ${objectPoints.size} object and " +
         s"${imagePoints.size} image points"
     )
-    val world = objectPoints.map(p => Vector(p.x, p.y, p.z))
-    val pixels = imagePoints.map(p => Vector(p.x, p.y, 0.0))
-    val minimum = if solver == PnpSolver.SQPnP then MinPointsSqPnP else MinPointsDefault
-    val wellPosed = world.distinct.size >= minimum && pixels.distinct.size >= minimum &&
-      hasPlane(world) && hasPlane(pixels)
-    if !wellPosed then Right(None)
+    if !isWellPosed(objectPoints, imagePoints, solver) then Right(None)
     else
       // The whole scope runs inside the attempt: staging the intrinsics, the output vectors and the point
       // Mats is native work that can fail too, and so can the scope's releases.
@@ -108,28 +105,42 @@ private[scalacv] object Pnp:
           val distortion = own(intrinsics.distCoeffs)
           val rvec = own(Mat())
           val tvec = own(Mat())
-
-          // Whether the solved pose puts every point in front of the camera and reprojects onto
-          // `imagePoints`.
-          def isAcceptable(obj: MatOfPoint3f): Boolean =
-            val rotation = own(Mat())
-            Calib3d.Rodrigues(rvec, rotation)
-            val r = Mats.readMatrix(rotation, 3, 3)
-            val t = Mats.readColumn(tvec, 3)
-            val inFront =
-              obj.toArray.forall(p => r(2)(0) * p.x + r(2)(1) * p.y + r(2)(2) * p.z + t(2) > InFrontEpsilon)
-            val projected = own(MatOfPoint2f())
-            Calib3d.projectPoints(obj, rvec, tvec, camera, distortion, projected)
-            inFront && withinReprojectionGate(projected, imagePoints)
-
           val obj = own(MatOfPoint3f())
           obj.fromArray(objectPoints.iterator.map(_.toCv).toArray*)
           val img = own(MatOfPoint2f())
           img.fromArray(imagePoints.iterator.map(_.toCv).toArray*)
           val ok = Calib3d.solvePnP(obj, img, camera, distortion, rvec, tvec, false, solver.cvValue)
           val accepted = ok && Mats.readColumn(rvec, 3).forall(_.isFinite) &&
-            Mats.readColumn(tvec, 3).forall(_.isFinite) && isAcceptable(obj)
+            Mats.readColumn(tvec, 3).forall(_.isFinite) &&
+            isPoseAcceptable(own, obj, rvec, tvec, camera, distortion, imagePoints)
           Option.when(accepted)(decode(own, rvec, tvec))
+
+  private def isWellPosed(objectPoints: Seq[Point3], imagePoints: Seq[Point], solver: PnpSolver): Boolean =
+    val world = objectPoints.map(p => Vector(p.x, p.y, p.z))
+    val pixels = imagePoints.map(p => Vector(p.x, p.y, 0.0))
+    val minimum = if solver == PnpSolver.SQPnP then MinPointsSqPnP else MinPointsDefault
+    world.distinct.size >= minimum && pixels.distinct.size >= minimum &&
+    hasPlane(world) && hasPlane(pixels)
+
+  /** Whether the solved pose puts every point in front of the camera and reprojects onto `imagePoints`. */
+  private def isPoseAcceptable(
+      own: Managed.Scope,
+      obj: MatOfPoint3f,
+      rvec: Mat,
+      tvec: Mat,
+      camera: Mat,
+      distortion: org.opencv.core.MatOfDouble,
+      imagePoints: Seq[Point]
+  ): Boolean =
+    val rotation = own(Mat())
+    Calib3d.Rodrigues(rvec, rotation)
+    val r = Mats.readMatrix(rotation, 3, 3)
+    val t = Mats.readColumn(tvec, 3)
+    val inFront =
+      obj.toArray.forall(p => r(2)(0) * p.x + r(2)(1) * p.y + r(2)(2) * p.z + t(2) > InFrontEpsilon)
+    val projected = own(MatOfPoint2f())
+    Calib3d.projectPoints(obj, rvec, tvec, camera, distortion, projected)
+    inFront && withinReprojectionGate(projected, imagePoints)
 
   // Require rank >= 2, not rank 3: planar markers are a supported and important case.
   private def hasPlane(points: Seq[Vector[Double]]): Boolean =

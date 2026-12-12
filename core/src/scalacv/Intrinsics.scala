@@ -92,4 +92,8 @@ object Intrinsics:
       s"field of view must be in (0, 180), got $horizontalFovDegrees"
     )
     val f = (imageSize.width / 2.0) / math.tan(math.toRadians(horizontalFovDegrees / 2.0))
+    require(
+      f.isFinite && f > 0,
+      s"cannot compute a finite positive focal length for size=$imageSize and horizontalFovDegrees=$horizontalFovDegrees"
+    )
     Intrinsics(f, f, imageSize.width / 2.0, imageSize.height / 2.0)

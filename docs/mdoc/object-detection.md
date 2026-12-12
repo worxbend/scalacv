@@ -212,7 +212,9 @@ the image stays alive:
 ```scala mdoc:compile-only
 Cascades.load(CascadeName.FrontalFaceAlt).map { classifier =>
   classifier.use { c =>
-    Image.reading("portrait.jpg")(_.gray.equalizeHist.detectHaar(c, minNeighbors = 5))
+    Image.reading("portrait.jpg") { img =>
+      scala.util.Using.resource(img.gray.equalizeHist)(_.detectHaar(c, minNeighbors = 5))
+    }
   }
 }
 ```
@@ -226,7 +228,7 @@ which is what preserves the spent-handle guard. To draw the boxes you get back, 
 Cascades.load(CascadeName.FrontalFaceAlt).map { classifier =>
   classifier.use { c =>
     Image.reading("portrait.jpg") { img =>
-      val boxes = img.copy.gray.equalizeHist.detectHaar(c)
+      val boxes = scala.util.Using.resource(img.copy.gray.equalizeHist)(_.detectHaar(c))
       img.drawRects(boxes, color = Scalar.Green).write("faces.png")
     }
   }
@@ -405,10 +407,12 @@ path, since the spent-handle guard travels with the argument):
 
 ```scala mdoc:compile-only
 FaceDetect.create("model.onnx", Size(320, 320)).map { detector =>
-  Image.reading("crowd.jpg") { img =>
-    val found = img.faces(detector) // Managed overload — no `.get`
-    img.markFaces(found).write("annotated.png")
-  }
+  try
+    Image.reading("crowd.jpg") { img =>
+      val found = img.faces(detector) // Managed overload — no `.get`
+      img.markFaces(found).write("annotated.png")
+    }
+  finally detector.release()
 }
 ```
 

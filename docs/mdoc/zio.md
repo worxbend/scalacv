@@ -132,8 +132,8 @@ is a value you can pattern-match, not a defect you hope someone catches.
 `fromCv` is the general bridge for any `Either[CvError, A]` the synchronous API returns:
 
 ```scala mdoc:silent
-val loadCascade: _root_.zio.IO[CvError, Unit] =
-  fromCv(Cascades.load(CascadeName.FrontalFaceDefault)).unit
+val cascadeFile: _root_.zio.IO[CvError, java.io.File] =
+  fromCv(Cascades.resolve(CascadeName.FrontalFaceDefault))
 ```
 
 `imageScoped` reads on acquire and closes when the scope ends — on success, failure, *and*

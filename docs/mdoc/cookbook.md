@@ -2430,7 +2430,8 @@ so a stale or half-swapped download is returned forever. If you must use it, put
 [Notebooks](/notebooks).
 
 ```scala mdoc:silent
-val awt: java.awt.image.BufferedImage = Image.blank(48, 24, Scalar.Blue).toBufferedImage
+val awt: java.awt.image.BufferedImage =
+  scala.util.Using.resource(Image.blank(48, 24, Scalar.Blue))(_.toBufferedImage)
 val back: Image = Image.fromBufferedImage(awt)
 val backChannels = back.channels
 back.close()

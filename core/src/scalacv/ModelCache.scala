@@ -52,6 +52,7 @@ private[scalacv] object ModelCache:
     val local = locks(Math.floorMod(lockPath.hashCode, StripeCount))
     local.lockInterruptibly()
     try
+      rejectLink(lockPath)
       Using.resource(
         FileChannel
           .open(lockPath, StandardOpenOption.CREATE, StandardOpenOption.WRITE, LinkOption.NOFOLLOW_LINKS)

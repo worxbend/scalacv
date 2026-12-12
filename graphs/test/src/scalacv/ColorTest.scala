@@ -80,7 +80,10 @@ class ColorTest extends munit.FunSuite:
     val c = Color(200, 40, 40)
     val spun = c.spin(360)
     // Round-trip through HSL can shift a channel by one unit; allow it.
-    assert(math.abs(spun.red - c.red) <= 1 && math.abs(spun.green - c.green) <= 1)
+    assert(
+      math.abs(spun.red - c.red) <= 1 && math.abs(spun.green - c.green) <= 1 &&
+        math.abs(spun.blue - c.blue) <= 1 && spun.alpha == c.alpha
+    )
     assertEquals(c.complement, c.spin(180))
 
   test("saturate raises and desaturate lowers HSL saturation; desaturate(1) is grey"):
@@ -91,11 +94,21 @@ class ColorTest extends munit.FunSuite:
 
   test("wheel produces n evenly spaced hues"):
     assertEquals(Color.wheel(0), Seq.empty)
-    assertEquals(Color.wheel(5).size, 5)
+    val wheel5 = Color.wheel(5)
+    assertEquals(wheel5.size, 5)
+    val hues = wheel5.map(_.hsl._1)
+    for i <- 0 until hues.size - 1 do
+      val step = (hues(i + 1) - hues(i) + 360.0) % 360.0
+      assertEqualsDouble(step, 72.0, 2.0)
     intercept[IllegalArgumentException](Color.wheel(-1))
     assertEquals(Color.categorical.size, 8)
     // Distinct hues: no two of the eight categorical colours are equal.
     assertEquals(Color.categorical.distinct.size, 8)
+
+  test("Scalar.toColor rejects NaN channels"):
+    intercept[IllegalArgumentException](Scalar(Double.NaN, 0, 0).toColor)
+    intercept[IllegalArgumentException](Scalar(0, Double.NaN, 0).toColor)
+    intercept[IllegalArgumentException](Scalar(0, 0, Double.NaN).toColor)
 
   test("ramp blends evenly from end to end"):
     intercept[IllegalArgumentException](Color.ramp(Color.Black, Color.White, -1))

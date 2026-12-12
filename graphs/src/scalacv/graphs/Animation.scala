@@ -47,6 +47,19 @@ object Animation:
   /** Converts a frame rate in frames per second to a per-frame duration in milliseconds. */
   private val MillisPerSecond = 1000.0
 
+  private val DefaultVideoFps = 30.0
+  private val DefaultGifFps = 15.0
+
+  private def deletingPartialOnFailure[A](path: String)(body: => Either[CvError, A]): Either[CvError, A] =
+    try
+      val result = body
+      result.left.foreach(deletePartial(path, _))
+      result
+    catch
+      case failure: Throwable =>
+        deletePartial(path, failure)
+        throw failure
+
   /** Rejects a negative frame count, naming the parameter `name`. */
   private def requireFrameCount(name: String, n: Int): Unit =
     require(n >= 0, s"$name cannot be negative, got $n")
@@ -97,7 +110,7 @@ object Animation:
       frames: Int,
       width: Int,
       height: Int,
-      fps: Double = 30,
+      fps: Double = DefaultVideoFps,
       background: Color = Color.Black,
       codec: Codec = Codec.Mjpg
   )(frame: Int => Picture): Either[CvError, Long] =
@@ -113,18 +126,12 @@ object Animation:
           // wins over a recorded CvError instead of being lost. Cv.attempt turns a CvError or raw native
           // failure (a failed render, encode or close) into a Left; a bad Picture's IllegalArgumentException
           // stays a throw. The partial file is deleted on both paths.
-          try
-            val written = Cv.attempt(s"Animation.record('$path')"):
+          deletingPartialOnFailure(path):
+            Cv.attempt(s"Animation.record('$path')"):
               Cleanup.releasingAfter(recorder.close())(
                 writeAll(recorder, frames)(renderer(width, height, background)(frame))
               )
               frames.toLong
-            written.left.foreach(deletePartial(path, _))
-            written
-          catch
-            case failure: Throwable =>
-              deletePartial(path, failure)
-              throw failure
 
   /** The `String` [[record]] for a `java.nio.file.Path`, with the default fps, background and codec. OpenCV
     * writes video by native path string, so the `Path` must be on the default filesystem.
@@ -239,7 +246,7 @@ object Animation:
       frames: Int,
       width: Int,
       height: Int,
-      fps: Double = 15,
+      fps: Double = DefaultGifFps,
       background: Color = Color.Black,
       loop: Boolean = true
   )(frame: Int => Picture): Either[CvError, Long] =
@@ -249,15 +256,7 @@ object Animation:
     else
       val images = renderAll(frames)(renderer(width, height, background)(frame))
       Cleanup.releasingAfter(closeAll(images)):
-        try
-          val result = encodeGif(path, images, fps, loop)
-          // A returned-false or CvException encode can still leave a half-written GIF behind; drop it.
-          result.left.foreach(deletePartial(path, _))
-          result
-        catch
-          case failure: Throwable =>
-            deletePartial(path, failure)
-            throw failure
+        deletingPartialOnFailure(path)(encodeGif(path, images, fps, loop))
 
   /** The `String` [[gif]] for a `java.nio.file.Path`, with the default fps, background and loop. OpenCV
     * writes images by native path string, so the `Path` must be on the default filesystem.

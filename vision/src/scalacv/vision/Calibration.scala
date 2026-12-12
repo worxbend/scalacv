@@ -123,7 +123,8 @@ object Calibration:
     */
   def findCorners(image: Image, pattern: ChessboardPattern): Option[Seq[Point]] =
     detectIn(image.mat, pattern).map: corners =>
-      Cleanup.releasingAfter(corners.release())(corners.toArray.map(Point.from).toSeq)
+      Cleanup.releasingAfter(corners.release()):
+        Cv.orThrow("Calibration.findCorners")(corners.toArray.map(Point.from).toSeq)
 
   /** Calibrates a pinhole camera from several `views` of the same chessboard `pattern`. The views are
     * **borrowed** (read only), not consumed — closing them stays the caller's job.
@@ -271,25 +272,27 @@ object Calibration:
     * or `None`. Kept separate from [[findCorners]] because [[fromChessboard]] needs the Mat, not a copy.
     */
   private def detect(gray: Mat, pattern: ChessboardPattern): Option[MatOfPoint2f] =
-    val corners = MatOfPoint2f()
-    // Cv.attempt folds only native failures; any other throw escaping it must not strand `corners`. Every
-    // outcome but a refined board (a Right) frees `corners` here, in one place.
-    Cleanup
-      .releasingUnlessRight(corners.release()):
-        // A view that makes OpenCV throw (a degenerate or oversized frame) is a view that yielded no usable
-        // corners, not a reason to abort the whole multi-view calibration — fold the throw into `None`, the
-        // same outcome as "no board found", and let `fromChessboard` decide if too few views survived.
-        val found = Cv
-          .attempt("findChessboardCorners")(
-            Calib3d.findChessboardCorners(gray, pattern.patternSize, corners, DetectFlags)
-          )
-          .getOrElse(false)
-        if !found then Left(())
-        else
-          Cv.attempt("cornerSubPix")(
-            Imgproc.cornerSubPix(gray, corners, RefineHalfWindow, NoDeadZone, RefineCriteria)
-          ).fold(_ => Left(()), _ => Right(corners))
+    Cv.attempt("findChessboardCorners")(MatOfPoint2f())
       .toOption
+      .flatMap: corners =>
+        // Cv.attempt folds only native failures; any other throw escaping it must not strand `corners`. Every
+        // outcome but a refined board (a Right) frees `corners` here, in one place.
+        Cleanup
+          .releasingUnlessRight(corners.release()):
+            // A view that makes OpenCV throw (a degenerate or oversized frame) is a view that yielded no usable
+            // corners, not a reason to abort the whole multi-view calibration — fold the throw into `None`, the
+            // same outcome as "no board found", and let `fromChessboard` decide if too few views survived.
+            val found = Cv
+              .attempt("findChessboardCorners")(
+                Calib3d.findChessboardCorners(gray, pattern.patternSize, corners, DetectFlags)
+              )
+              .getOrElse(false)
+            if !found then Left(())
+            else
+              Cv.attempt("cornerSubPix")(
+                Imgproc.cornerSubPix(gray, corners, RefineHalfWindow, NoDeadZone, RefineCriteria)
+              ).fold(_ => Left(()), _ => Right(corners))
+          .toOption
 
 /** Undistort an [[Image]] straight from a [[Calibration]] — unwraps its [[Intrinsics]] and delegates to
   * `Image.undistort(intrinsics)`. An extension method (in the vision layer) rather than a member of the core

@@ -222,5 +222,16 @@ class OpenCvLoaderTest extends munit.FunSuite:
         List(real.toFile.getName)
       )
 
+  test("collectLibs terminates on a directory symlink cycle"):
+    withTempTree: dir =>
+      val root = Files.createDirectory(dir.resolve("linux-x86_64"))
+      val sub = Files.createDirectory(root.resolve("sub"))
+      val real = Files.createFile(root.resolve("libopencv_core.so.413"))
+      val _ = TempDirs.symbolicLink(sub.resolve("loop"), root)
+      assertEquals(
+        OpenCv.collectLibs(root.toFile, root.toFile).map(_.getName).sorted,
+        List(real.toFile.getName)
+      )
+
   private final class CanonicalFailure(path: String, failure: IOException) extends File(path):
     override def getCanonicalPath: String = throw failure
