@@ -15,7 +15,7 @@ object Deps {
   val openblas = "0.3.34-1.5.14"
   val zio = "2.1.26"
   val javafx = "27.0.1.1"
-  val munit = "1.3.6"
+  val munit = "1.3.7"
   val munitScalacheck = "1.3.1"
   val mdoc = "2.9.2"
 
@@ -85,8 +85,8 @@ object Deps {
     *
     *   - `--enable-native-access` silences the JEP 472 warning `System.load` emits (JDK 24+).
     *   - `--sun-misc-unsafe-memory-access=allow` silences four lines that scala3-library 3.3.8's `LazyVals$`
-    *     provokes — a direct consequence of publishing on the LTS while building on JDK 25, and
-    *     cosmetic, but otherwise a preface to every example run.
+    *     provokes — a direct consequence of publishing on the LTS while building on JDK 25, and cosmetic, but
+    *     otherwise a preface to every example run.
     */
   def runtimeJvmArgs(jvmMajor: Int): Seq[String] =
     if (jvmMajor >= 24) Seq("--enable-native-access=ALL-UNNAMED", "--sun-misc-unsafe-memory-access=allow")
@@ -244,8 +244,7 @@ trait ScalacvTestModule extends ScalacvTestIsolation with ScalafixModule {
   override def defaultTask(): String = "testForked"
 }
 
-/** munit test settings. Every munit suite in this build touches OpenCV, so the natives come with the
-  * trait.
+/** munit test settings. Every munit suite in this build touches OpenCV, so the natives come with the trait.
   */
 trait ScalacvTests extends TestModule.Munit with ScalacvTestModule {
   def mvnDeps = Seq(mvn"org.scalameta::munit:${Deps.munit}") ++ Deps.opencvNatives
@@ -269,12 +268,12 @@ trait SharedPixelHash extends JavaModule {
   def sources = Task(super.sources() :+ sharedPixelHash())
 }
 
-/** Compiles core.test's `TempDirs.scala`, `ChildJvm.scala`, `TestEither.scala` (with the `TestResources.scala`
-  * it closes leftovers through), `TestPlatform.scala` and `Rejects.scala` (rejection assertions that release
-  * an unexpected success) into a test module that does not depend on core.test, so every suite deletes temp
-  * trees, starts probe JVMs, unwraps results, asserts rejections and reads platform facts one way. Same
-  * source-only sharing as [[SharedPixelHash]]; `TempDirs.scala` holds a munit trait, so the module must be a
-  * munit test module.
+/** Compiles core.test's `TempDirs.scala`, `ChildJvm.scala`, `TestEither.scala` (with the
+  * `TestResources.scala` it closes leftovers through), `TestPlatform.scala` and `Rejects.scala` (rejection
+  * assertions that release an unexpected success) into a test module that does not depend on core.test, so
+  * every suite deletes temp trees, starts probe JVMs, unwraps results, asserts rejections and reads platform
+  * facts one way. Same source-only sharing as [[SharedPixelHash]]; `TempDirs.scala` holds a munit trait, so
+  * the module must be a munit test module.
   */
 trait SharedTestSupport extends JavaModule {
   def sharedTestSupport = Task.Sources(
@@ -484,8 +483,8 @@ object leaks extends HeadlessApp {
 }
 
 /** Performance benchmarks. Never published and never a CI gate — a developer-facing harness for measuring the
-  * wins the perf work claims. Depends on core, vision and graphs plus the natives, and reuses the same
-  * JVM flags as `examples`. Run with `./mill benchmarks.runMain scalacv.bench.<Name>`.
+  * wins the perf work claims. Depends on core, vision and graphs plus the natives, and reuses the same JVM
+  * flags as `examples`. Run with `./mill benchmarks.runMain scalacv.bench.<Name>`.
   *
   * Deliberately a plain-JVM harness rather than JMH: JMH's compile-time annotation processor is awkward to
   * wire into Mill 1.1.x alongside the JNI natives, and the wins measured here (whole-Mat allocations and
@@ -516,10 +515,10 @@ object `examples-gui` extends ScalacvModule {
 }
 
 /** A unified API reference across the published non-effect modules: core in `scalacv`, vision in
-  * `scalacv.vision`, graphs in `scalacv.graphs`. Unpublished; it exists only so the docs site can present
-  * ONE Scaladoc site instead of three, matching the site's `/api/core/scalacv/…` deep links (many of which
-  * point at vision/graphs types like `FaceRecognizer`, `Color`, `Calibration`). `zio` is excluded for its
-  * effect dependency, so it gets its own `/api/zio`.
+  * `scalacv.vision`, graphs in `scalacv.graphs`. Unpublished; it exists only so the docs site can present ONE
+  * Scaladoc site instead of three, matching the site's `/api/core/scalacv/…` deep links (many of which point
+  * at vision/graphs types like `FaceRecognizer`, `Color`, `Calibration`). `zio` is excluded for its effect
+  * dependency, so it gets its own `/api/zio`.
   */
 object apidocs extends ScalacvModule {
   def moduleDeps = Seq(core, vision, graphs)
@@ -567,8 +566,8 @@ object docs extends ScalacvModule {
   }
 
   /** Everything one mdoc subprocess needs: the natives runtime classpath, the markdown sources, and the
-    * module JDK and headless JVM flags — the same ones `examples` forks with, so a snippet runs on the JDK the
-    * CI matrix rung selected and can never open a window.
+    * module JDK and headless JVM flags — the same ones `examples` forks with, so a snippet runs on the JDK
+    * the CI matrix rung selected and can never open a window.
     */
   private def mdocRun = Task.Anon(
     MdocRun(runClasspath(), mdocSources(), javaHome().map(_.path), Deps.headlessJvmArgs(jvmMajor()))
